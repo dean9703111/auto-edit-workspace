@@ -399,6 +399,10 @@
   .course-line:hover { border-color: var(--accent); }
   .course-line b { color: var(--text); font-weight: 800; }
   .course-line span { color: var(--accent-text); font-weight: 800; white-space: nowrap; }
+  .video { max-width: 880px; margin: 28px 0 0; }
+  .video .yt { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .video .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  .video figcaption { margin-top: 12px; font-size: 17px; color: var(--muted); }
   .course-box { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; max-width: 880px; margin-top: 28px; padding: 20px; background: var(--card); border: 1px solid var(--accent); border-radius: 12px; }
   .course-box > div { flex: 1 1 420px; }
   .course-box h3 { margin: 0 0 6px; font-size: 24px; font-weight: 900; }
@@ -938,7 +942,7 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
   <div class="agents">
     <div class="agent"><h3>Claude Code</h3><p>自動讀 <code>AGENTS.md</code>。</p><p>環境檢測時把 Skill 裝進工作區的 <code>.claude/skills/</code>。</p></div>
     <div class="agent"><h3>ChatGPT（Codex）</h3><p>自動讀 <code>AGENTS.md</code>。</p><p>直接讀 <code>.agents/skills/</code> 的 Skill 原始檔，不用安裝。</p></div>
-    <div class="agent"><h3>MiniMax Code</h3><p>自動讀 <code>AGENTS.md</code>。</p><p>環境檢測時把 Skill 裝進工作區的 <code>.minimax/skills/</code>。影片教學用的就是它。</p></div>
+    <div class="agent"><h3>MiniMax Code</h3><p>自動讀 <code>AGENTS.md</code>。</p><p>環境檢測時把 Skill 裝進工作區的 <code>.minimax/skills/</code>。<a href="#video">影片教學</a>用的就是它。</p></div>
     <div class="agent"><h3>Cursor</h3><p>自動讀 <code>AGENTS.md</code>。</p><p>直接讀 <code>.agents/skills/</code> 的 Skill 原始檔，不用安裝。</p></div>
   </div>
   <p class="note">其他 Agent：開工時先跟它說「先讀 AGENTS.md」。ChatGPT 網頁版沒辦法在你的電腦上跑指令，要用 Codex。</p>
@@ -956,6 +960,10 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
     <li><h3>檢測環境</h3><p>說 <span class="say">「幫我檢測環境」</span>。AI 會先列出要裝的工具（git、Node.js、ffmpeg、whisper、auto-editor、HyperFrames）問你，同意後一步一步裝好。</p></li>
     <li><h3>開始剪</h3><p>說 <span class="say">「剪乾淨 @projects/example」</span>，接著是 <span class="say">「做出完成影片」</span>、<span class="say">「可以了，輸出完成影片」</span>。每到停點 AI 會停下來等你決定。完整提示詞在 <a href="https://github.com/dean9703111/auto-edit-workspace/blob/main/PROMPTS.md">PROMPTS.md</a>。</p></li>
   </ol>
+  <figure class="video" id="video">
+    <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/6XuU0K1WHOk" loading="lazy" title="影片教學：AI 自動剪輯 EP1" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <figcaption>影片教學「AI 自動剪輯 EP1」：用 MiniMax Code 照著做一遍，影片裡貼的提示詞都在 <a href="https://github.com/dean9703111/auto-edit-workspace/blob/main/PROMPTS.md">PROMPTS.md</a>。</figcaption>
+  </figure>
   <div class="course-box">
     <div>
       <h3>想跟著影片做一遍？</h3>

@@ -41,6 +41,7 @@
 - [README](https://github.com/dean9703111/auto-edit-workspace/blob/main/README.md)：開始使用、能做什麼、剪輯與修改單、構圖與動畫預覽、本集背景設計、風格包、常見問題
 - [AGENTS.md](https://github.com/dean9703111/auto-edit-workspace/blob/main/AGENTS.md)：AI Agent 的守則、停點、規則
 - [PROMPTS.md](https://github.com/dean9703111/auto-edit-workspace/blob/main/PROMPTS.md)：可以直接貼的提示詞
+- [影片教學「AI 自動剪輯 EP1」](https://youtu.be/6XuU0K1WHOk)：用 MiniMax Code 照 PROMPTS.md 做一遍
 - [CONTENTS.md](https://github.com/dean9703111/auto-edit-workspace/blob/main/CONTENTS.md)：模板、工具、文件總覽
 - [EDITOR.md](https://github.com/dean9703111/auto-edit-workspace/blob/main/shared/template/EDITOR.md)：剪輯、構圖、AI 背景設計與修改單怎麼用
 - [情境庫](https://deanlin.net/auto-edit-workspace/shared/template/)：18 種情境模板與情境動畫的即時預覽
