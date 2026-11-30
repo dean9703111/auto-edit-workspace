@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://deanlin.net/auto-edit-workspace/">官網</a> ·
+  <a href="https://youtu.be/6XuU0K1WHOk">影片教學</a> ·
   <a href="https://deanlin.net/auto-edit-workspace/shared/template/">情境庫</a> ·
   <a href="https://deanlin.net/auto-edit-workspace/shared/template/fx/">字卡動態</a> ·
   <a href="PROMPTS.md">提示詞</a> ·
@@ -24,6 +25,11 @@
   <a href="#常見問題">常見問題</a>
 </p>
 
+> [!TIP]
+> 先看影片教學「[AI 自動剪輯 EP1](https://youtu.be/6XuU0K1WHOk)」：用 MiniMax Code 從素材剪到完成影片，影片裡貼的提示詞都在 [PROMPTS.md](PROMPTS.md)。
+>
+> <a href="https://youtu.be/6XuU0K1WHOk"><img src="https://img.youtube.com/vi/6XuU0K1WHOk/maxresdefault.jpg" alt="影片教學：AI 自動剪輯 EP1（點了在 YouTube 播放）" width="480"></a>
+
 準備好影片、聲音、圖片這些素材，**用白話文跟 AI 說「剪乾淨」「做出完成影片」**，它就幫你剪掉講錯的地方、上字幕、加字卡和動畫、配音效。每一步都會停下來給你看；不滿意的地方，說一句話、在剪輯台自己拖，或勾在修改單上交給 AI 重做。
 
 Claude Code、ChatGPT（Codex）、MiniMax Code、Cursor 都能用。工作區開源免費，轉檔、轉字幕、render 都在你自己的電腦上做。
@@ -31,12 +37,6 @@ Claude Code、ChatGPT（Codex）、MiniMax Code、Cursor 都能用。工作區�
 三步驟剪出第一支片不難，難的是下一支還像你。這裡的規則、模板、音效對照表都是純文字檔，你改過的地方，下一集照用（見[剪得像你](#剪得像你五層都能改)）。
 
 > **English** — An open-source AI video editing workspace for talking-head videos. Drop in your footage, voice-over, screen recordings and images, then tell your AI agent (Claude Code, Codex, MiniMax Code or Cursor) in plain language to "cut it clean" or "make the final cut": it removes flubbed takes, aligns subtitles to your script, adds info cards, scene animations and sound effects, and renders an MP4 (or CapCut-ready layers). A browser-based editor lets you trim, fix subtitles and card text, and queue redo requests for the agent. The framing page previews your footage in animations, with custom colors, uploaded backgrounds and AI-generated background options applied per project. Built on [HyperFrames](https://github.com/heygen-com/hyperframes); docs are in Traditional Chinese.
-
-影片教學「[AI 自動剪輯 EP1](https://youtu.be/6XuU0K1WHOk)」：用 MiniMax Code 照著做一遍，影片裡貼的提示詞都在 [PROMPTS.md](PROMPTS.md)。
-
-<p align="center">
-  <a href="https://youtu.be/6XuU0K1WHOk"><img src="https://img.youtube.com/vi/6XuU0K1WHOk/maxresdefault.jpg" alt="影片教學：AI 自動剪輯 EP1（點了在 YouTube 播放）" width="640"></a>
-</p>
 
 線上課程「[AI 負責剪片，你負責驗收](https://academy.aiposthub.com/p/skill-shot-27-ai-auto-video-editing)」：從建立工作區、剪乾淨、剪好看，到橫式與直式實戰、把流程調成自己的風格，跟著影片做一遍，也會講每一道關卡為什麼這樣設計。**12/9 前早鳥優惠 300 元**（原價 500 元）。工作區本身免費，不買課也能用。
 
