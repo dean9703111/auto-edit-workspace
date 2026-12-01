@@ -848,6 +848,37 @@ app.onVideoError = (m) => {
   videoWait = setTimeout(check, 0);
 };
 app.onLiveSound = () => renderMode();   // 058 播放器裡的聲音接上了、或接不上（退回「按更新預覽才聽得到」）
+// 092 分章預覽：載入了哪一章（預覽下面那一行講）
+app.onPlayerWindow = () => renderModeNote();
+// 092 章節下拉：build --check 的 chapters（編號、標題、rough 時間 start）；第一章不是從頭開始就多一個「開場」。不到兩項不顯示
+function chapterList() {
+  const ch = (app.reportReady ? app.report?.data?.chapters : null) || [];
+  const list = ch.filter((c) => Number.isFinite(c?.start)).map((c) => ({ t: c.start, label: `${c.num ? `${c.num} ` : ''}${c.title || c.id || ''}` }));
+  if (list.length && list[0].t > 1) list.unshift({ t: 0, label: '開場' });
+  return list.length >= 2 ? list : [];
+}
+let chapterKey = '';
+function renderChapterSel() {
+  const sel = $('#chapterSel');
+  if (!sel) return;
+  const list = roughStage() ? [] : chapterList(), key = JSON.stringify(list);
+  if (key !== chapterKey) {
+    chapterKey = key;
+    sel.innerHTML = list.map((c, i) => `<option value="${i}">${esc(c.label)}（${mmssOf(c.t)}）</option>`).join('');
+    sel._list = list;
+    sel.dataset.at = '';
+  }
+  sel.hidden = !list.length;
+  syncChapterSel();
+}
+// 播放頭在哪一章就選哪一章（使用者正在選的時候不動）
+function syncChapterSel() {
+  const sel = $('#chapterSel'), list = sel?._list;
+  if (!list?.length || document.activeElement === sel) return;
+  let i = 0;
+  for (let k = 0; k < list.length; k++) if (app.t >= list[k].t - 0.05) i = k;
+  if (sel.dataset.at !== String(i)) { sel.dataset.at = String(i); sel.value = String(i); }
+}
 app.onPlayerReady = () => { renderMode(); if (app.pendingFocus != null) { player.seek(app.pendingFocus); app.t = app.pendingFocus; app.pendingFocus = null; } };
 app.onPlayerBlocked = () => toast('瀏覽器擋住了自動播放的聲音：在頁面上點一下，再按播放', 'warn', 5000);
 app.onPlayerError = (m) => {
@@ -893,7 +924,7 @@ function frame() {
   if (app.stopAt != null && e.playing && app.t >= app.stopAt) { e.pause(); app.stopAt = null; }
   if (e.playing && $('#follow').checked) timeline.ensureVisible(app.t);
   const shown = `${app.t.toFixed(3)}|${e.playing}`;
-  if (shown !== lastShown) { lastShown = shown; renderTimes(); renderPlay(); }
+  if (shown !== lastShown) { lastShown = shown; renderTimes(); renderPlay(); syncChapterSel(); }
   if (app.drawRequested) { app.drawRequested = false; timeline.draw(); }
   if (shown !== lastStrip) { lastStrip = shown; tickSpeedStrip(); }
   drawMeter();
@@ -1155,6 +1186,7 @@ function applyReport(rep0) {
   // 002 的 check-json：voiceUncovered＝只有聲音、沒被蓋住（紅色斜線）；uncovered＝沒有任何卡片或素材的講解（灰色斜線）
   const spans = (arr) => (Array.isArray(arr) ? arr.filter((v) => Number.isFinite(v?.start) && Number.isFinite(v?.end) && v.end > v.start).map((v) => [v.start, v.end, v.level || null]) : []);
   app.voiceUncovered = spans(d?.voiceUncovered);
+  renderChapterSel();
   app.uncovered = spans(d?.uncovered);
   if (rough) { app.voiceUncovered = []; app.uncovered = []; }
   if (Array.isArray(d?.cutpoints) && d.cutpoints.length) app.cutpoints = d.cutpoints.filter((c) => Number.isFinite(c?.at)).map((c) => ({ at: c.at, kind: c.kind === 'ng' ? 'ng' : 'pause' }));
@@ -1361,6 +1393,7 @@ function setOff(sel, why) {
 }
 const lastBuildText = () => { const s = app.server?.build?.seconds; return s > 0 ? `（上次花 ${fmtWait(s)}）` : ''; };
 function renderHeader() {
+  renderChapterSel();   // 092：初剪預覽不顯示
   const canSave = !!app.server?.plan?.exists && !app.server?.plan?.error;
   const dirty = isDirty(), rough = roughStage(), pv = app.server?.preview;
   $('#btnUndo').disabled = !app.undoStack.length;
@@ -1747,7 +1780,7 @@ async function pollVersion() {
     }
     // 播放器放的不是最新那一版就換上去。比網址，不能只看 builtMtime 有沒有變：
     // 上面的 loadState 如果剛好在 build 做完時讀到新時間，下一輪就看不出變過，播放器會一直停在舊的
-    const stalePlayer = () => app.mode === 'player' && v.built && !v.build?.running && player.p && player.p.getAttribute('src') !== `${app.server.preview.composition}?v=${Math.floor(app.server.preview.builtMtime || 0)}`;
+    const stalePlayer = () => app.mode === 'player' && v.built && !v.build?.running && player.baseSrc && player.baseSrc !== `${app.server.preview.composition}?v=${Math.floor(app.server.preview.builtMtime || 0)}`;   // 092 分章預覽：比整支的網址（播放器的 src 多帶 &win=）
     if (rebuilt && (!changedOut || fromFraming || !isDirty())) {
       await loadState({ keep: keepIfDirty });
       if (app.mode !== 'player') sim.seek(app.t);
@@ -1994,9 +2027,11 @@ function renderModeNote() {
   if (roughStage()) html = '';   // 上面的提示已經講了
   else if (app.mode === 'player') {
     const live = player.live;
-    html = liveApplied() ? '已即時套用；輸出時會一起做進去'
+    const W = player.windows, w = player.win, wi = w ? W.indexOf(w) : -1;
+    const part = wi >= 0 && W.length > 1 ? `<span class="mute" data-tip="長片的完成影片預覽一次只載入一段（以章為單位，最多 12 分鐘）；拖到別段、播到段尾會自動換下一段，也可以用左邊的章節選單跳">已載入 ${mmssOf(w.a)}–${mmssOf(w.b)}（${wi + 1}/${W.length}）</span> ` : '';
+    html = part + (liveApplied() ? '已即時套用；輸出時會一起做進去'
       : pv?.stale || isDirty() ? `<span class="warn-ink">有新修改</span>，按「更新預覽」才看得到${live && !live.on ? `（不能即時套用：${esc(live.why)}）` : ''}${esc(lastBuildText())}`
-        : fin?.exists && !fin.stale ? `已輸出過：<a href="#" data-play-final="1">播放完成影片</a>` : '';
+        : fin?.exists && !fin.stale ? `已輸出過：<a href="#" data-play-final="1">播放完成影片</a>` : '');
   } else {
     html = !avail ? '<span class="mute">找不到播放器，只能用快速試聽</span>'
       : !built ? `按「更新預覽」做一次，就看得到字卡和動畫${esc(lastBuildText())}` : '這裡沒有字卡和動畫，看完整畫面請切到完成影片預覽';
@@ -3917,6 +3952,15 @@ $('#btnL').addEventListener('click', () => shuttle(1));
 $('#btnIn').addEventListener('click', setIn);
 $('#btnOut').addEventListener('click', setOut);
 capBtn('#btnBuild', buildFromButton);
+// 092 章節下拉：跳到那一章的開頭（完成影片預覽會載入那一章）
+$('#chapterSel').addEventListener('change', (e) => {
+  const c = e.target._list?.[Number(e.target.value)];
+  if (!c) return;
+  e.target.dataset.at = e.target.value;
+  app.seek(c.t);
+  timeline.ensureVisible(c.t, false);
+  e.target.blur();
+});
 capBtn('#btnExport', () => startExportFlow());
 $('#btnSpeakerWarn').addEventListener('click', () => openSpeakerDialog(null));
 $('#spkSave').addEventListener('click', saveSpeakerFromDialog);

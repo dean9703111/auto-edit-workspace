@@ -67,6 +67,7 @@ import { readBedInfo, readEndInfo } from './lib/music.mjs';
 import { ENDING, ENDING_MOTIONS, ENDING_MOTION, MOTION, readEndingSetting } from './lib/ending.mjs';
 import { soundOf, liveFingerprint, liveOk, LIVE_INFO, LIVE_INFO_V } from './editor/live-sound.mjs';
 import { hideChildWindows } from './lib/hide-windows.mjs';
+import { previewWindows, previewIndex } from './lib/incremental.mjs';
 // 091 背景跑的剪輯台（Windows）沒有主控台：叫 ffprobe／ffmpeg 時不跳黑色視窗（lib/hide-windows.mjs）
 if (process.env.AUTO_EDIT_EDITOR_CHILD) hideChildWindows();
 
@@ -639,6 +640,19 @@ function mediaKind(src) {
 // 完成影片預覽是不是最新的：plan.json、字幕（058：改字幕的字也要更新預覽才看得到）、本集風格比 index.html 新就不是。
 // 058 liveOnly＝跟上一次 build 比只差直接套得上的欄位（聲音、字幕樣式、重點字幕；.cache/live.json 的指紋一樣、而且聲音的差在預覽裡套得上）：
 // 頁面直接改播放器，不用按「更新預覽」；sound＝那一次做進去的聲音（頁面算要補多少倍）。live.json 對不上這一份 index.html（舊版 build 沒寫、被換過）就當沒有
+// 092 分章預覽：長片的完成影片預覽一次只載入一章（最多 12 分鐘，lib/incremental.mjs previewWindows），index.html 沒變就沿用上次算的
+function windowsOf(ctx) {
+  const f = path.join(ctx.P.out, 'index.html'), st = statOf(f);
+  if (!st) return [];
+  const key = `${f}:${st.size}:${Math.floor(st.mtimeMs)}`;   // 帶路徑：換專案、換檔一定重算
+  if (ctx.previewWin?.key !== key) {
+    let list = [];
+    try { list = previewWindows(fs.readFileSync(f, 'utf8')); } catch { /* 看不懂就整支載入 */ }
+    ctx.previewWin = { key, list };
+  }
+  return ctx.previewWin.list;
+}
+
 function builtInfo(ctx, plan) {
   const P = ctx.P, idx = statOf(path.join(P.out, 'index.html'));
   const design = statOf(path.join(P.project, 'work', 'design', 'applied.json')), srt = statOf(P.srt);
@@ -835,7 +849,7 @@ async function getState(ctx) {
     speaker: speakerInfo(ctx, plan.data),
     learnPage: fs.existsSync(learnFile(P.project)),   // 091 學習清單做好了：頁面給「打開學習清單」
     captionStyle: captionInfo(ctx),
-    preview: { player: { available: ctx.player.available, version: ctx.player.version ?? null, reason: ctx.player.reason ?? null }, composition: '/composition/index.html', ...builtInfo(ctx, plan) },
+    preview: { player: { available: ctx.player.available, version: ctx.player.version ?? null, reason: ctx.player.reason ?? null }, composition: '/composition/index.html', windows: windowsOf(ctx), ...builtInfo(ctx, plan) },
     build: buildBrief(ctx),
     prerender: prerenderState(ctx),
     limits: LIMITS,
@@ -1508,6 +1522,17 @@ async function handle(ctx, req, res) {
     // 子合成（compositions/fx-*.html）用相對路徑載入 fx-kit.js，被播放器併進主文件後會變成根目錄的 fx-kit.js（npx hyperframes play 也一樣 404）：
     // 根目錄找不到、compositions/ 裡有同名檔就用它
     if (!statOf(f) && !rel.includes('/')) { const alt = path.join(P.out, 'compositions', rel); if (statOf(alt)) f = alt; }
+    // 092 分章預覽：/composition/index.html?win=起,迄 只留那一章（時間基準不變）
+    const win = rel === 'index.html' && ctx.player.available ? /^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(u.searchParams.get('win') || '') : null;
+    if (win) {
+      let html;
+      try { html = previewIndex(fs.readFileSync(f, 'utf8'), Number(win[1]), Number(win[2])); } catch { html = null; }
+      if (html != null) {
+        const body = Buffer.from(injectRuntime(html));
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': body.length });
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
+    }
     if (f.endsWith('.html') && ctx.player.available) return sendFile(req, res, f, { type: 'text/html; charset=utf-8', transform: injectRuntime });
     return sendFile(req, res, f);
   }

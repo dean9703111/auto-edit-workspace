@@ -38,6 +38,8 @@ const HELP = `輸出完成影片（一條指令跑完測試片段、整支、驗
 預先 render：--workers <N>（預設 ${PRERENDER.workers}）。內容的指紋（plan.json、rough.srt、合成、kit、assets）相同且做完 → 直接搬成 final.mp4、跑驗收；
 相同還在跑 → 接著等；只改了幾段 → 跑完自動補上；其他改動 → 取消重來（kit、片長、字幕樣式、版式、主題這類改動使用者存檔後它會自己收掉，再下一次 --prerender 才重開）。失敗不影響正式輸出。
 只改了幾段時，輸出和預先 render 都只重畫改到的時間窗、接回上一支（通常不到一分鐘）；不是局部改動就印一行原因、整支重新 render。--force 一律整支。
+長片分段輸出：片長超過 10 分鐘（1080p＋燒字幕）每 2 分鐘一段、每段自己開 Chrome（同一個 Chrome 截一小時會越截越慢），做好的段存在 work/render-parts/，
+  最後接成一支、聲音整條另外做；中途失敗或被中斷，再跑一次同一條指令只做還沒好的段（預先 render 做好的段正式輸出也直接用）。
 記憶體 8 GB 以下、磁碟剩不到 20 GB 不跑。`;
 
 const VALUE_FLAGS = ['project', 'template', 'quality', 'fps', 'wait', 'workers', 'said', 'say', 'resolution'];
