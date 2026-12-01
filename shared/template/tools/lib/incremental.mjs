@@ -9,6 +9,12 @@
 //   renderIncremental(o)                    → { ok:true, seconds, windows } 或 { full: 原因 }：真的做，成品寫到 o.dest
 //   spliceFinal(o)                          接回去並驗證（總格數、時間戳連續、SPS/PPS 相同），不對就丟例外
 //   reviewHashes(state, items, o)           → { global, segs }｜null：--review 判斷哪幾段內容沒變（沿用上次的量測和截圖）
+//   planChunks(filmSec, o)                  → [[a, b]…]：分段輸出的時間窗（每段 CHUNK_SEC 秒，最後一段到片尾）
+//   renderChunked(o)                        → { ok:true, … }｜{ failed: 訊息, done, total }｜{ full: 原因 }：長片分段輸出（092）
+//
+// 分段輸出（092）：同一個 Chrome 截一小時的片子越截越慢（EP2 51 分鐘：每 10% 從 4 分鐘拖到 58 分鐘），最後一格出事整支白做。
+//   每段用自己的時間窗專案（和只重畫改到的段同一套：pruneIndex＋底片節錄）、自己的 Chrome，做好的段存在 cacheDir/<指紋>/，
+//   失敗或被中斷再跑一次只做還沒好的段；聲音整條另外 render 一次（不分段編 AAC：每段開頭的 priming 會在接縫留空隙），最後視訊 stream copy 接起來。
 //
 // 為什麼要精簡專案（實測 31 分鐘片，HyperFrames 0.9.3）：
 //   --start/--end 會把專案複製到暫存資料夾再抽影格，快取鍵含路徑所以每次都 miss，30 秒的範圍要抽整支（1009 秒），抽完 plan 資料夾超過 2 GB 就丟 PLAN_TOO_LARGE。
@@ -377,13 +383,18 @@ export function planWindows(ranges, keyframes, filmSec, { maxWindow = MAX_WINDOW
 const overlaps = (t, a, b, pad) => t[0] < b + pad && t[1] > a - pad;
 
 // rough：{ file: 'assets/rough.mp4', offset: K }＝底片換成從 K 秒開始的節錄，data-media-start 要扣掉 K
-export function pruneIndex(html, a, b, { pad = WINDOW_PAD, minRoot = MIN_ROOT_SEC, offset = 0 } = {}) {
+// sound：剪輯台的分章預覽（092）要聽得到：窗內的 <audio> 留著、影片不靜音（render 的時間窗聲音另外做，全部拿掉）
+export function pruneIndex(html, a, b, { pad = WINDOW_PAD, minRoot = MIN_ROOT_SEC, offset = 0, sound = false } = {}) {
   const p = parseIndex(html);
   const removed = new Set();
   const kept = [];
   for (const n of p.nodes) {
     const outer = html.slice(n.start, n.end);
-    if (n.tag === 'audio') continue;
+    if (n.tag === 'audio') {
+      const t = sound ? timeOf(outer) : null;
+      if (t && overlaps(t, a, b, pad)) kept.push(outer); else if (sound && n.id) removed.add(n.id);   // render 的時間窗照舊（只拿掉元素）
+      continue;
+    }
     const t = n.id === 'chb' || n.id === 'el-captions' || n.id === 'footage' ? null : timeOf(outer);
     if (t && !overlaps(t, a, b, pad)) {
       // 錄影段的時間軸有 SceneMotion 綁元素（拿掉 DOM 會出錯）：留著元素，只拿掉影片（窗外本來就看不到）
@@ -394,7 +405,7 @@ export function pruneIndex(html, a, b, { pad = WINDOW_PAD, minRoot = MIN_ROOT_SE
     kept.push(n.id === 'footage' ? pruneFootage(outer, a, b, pad) : outer);
   }
   // 留下的影片一律靜音（聲音另外處理）
-  let body = kept.join('\n').replace(/\s+data-has-audio="true"/g, ' muted').replace(/\s+data-(?:volume|fade-in|fade-out)="[^"]*"/g, '');
+  let body = sound ? kept.join('\n') : kept.join('\n').replace(/\s+data-has-audio="true"/g, ' muted').replace(/\s+data-(?:volume|fade-in|fade-out)="[^"]*"/g, '');
   if (offset) body = shiftRoughMedia(body, offset);
   const lines = html.slice(p.scriptAt, html.indexOf('</script>', p.scriptAt)).split('\n');
   const script = [];
@@ -665,7 +676,7 @@ export async function renderIncremental(o) {
       parts.push({ file: part, start: a, end: b });
       doneSec += b - a;
       onPercent(Math.round(90 * doneSec / Math.max(dirtySec, 1e-3)));
-      fs.rmSync(dir, { recursive: true, force: true });
+      rmQuiet(dir);   // 092：Windows 上 render 剛結束刪不掉（EPERM）不能讓整個輸出失敗
     }
     let audio = null;
     if (audioPlan) {
@@ -692,6 +703,203 @@ export async function renderIncremental(o) {
     return { full: e.message };
   } finally {
     fs.rmSync(audioFile, { force: true });
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    rmQuiet(tmp);
   }
+}
+
+// ---------- 分段輸出（092）----------
+
+export const CHUNK_SEC = 120;        // 一段的長度：和 MAX_WINDOW_SEC 一樣（時間窗專案的影格暫存有 2 GB 上限）
+export const CHUNK_MIN_FILM = 600;   // 片長超過這麼久才分段（短片一次 render 比較快：每段要多花半分鐘開 Chrome、量速度）
+export const CHUNK_TAIL_MERGE = 20;  // 最後一段不到這麼久（段長短於 80 秒時是段長的四分之一）就併進前一段
+const MANIFEST = 'manifest.json';
+// Windows：render 剛結束時 Chrome 還抓著檔案，刪暫存會丟 EPERM。刪不掉就算了（系統暫存，下一次 render 會掃 hf-render-*）
+const rmQuiet = (p) => { try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 留著 */ } };
+
+// 時間窗都落在整秒（CHUNK_SEC 的倍數），最後一段到片尾
+export function planChunks(filmSec, { chunkSec = CHUNK_SEC, tailMerge = Math.min(CHUNK_TAIL_MERGE, chunkSec / 4) } = {}) {
+  const out = [];
+  for (let a = 0; a < filmSec - 1e-6; a += chunkSec) out.push([a, Math.min(filmSec, a + chunkSec)]);
+  if (out.length > 1 && out[out.length - 1][1] - out[out.length - 1][0] < tailMerge) { const last = out.pop(); out[out.length - 1][1] = last[1]; }
+  return out;
+}
+
+const readManifest = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')); } catch { return null; } };
+const writeManifest = (dir, m) => { fs.writeFileSync(path.join(dir, `${MANIFEST}.tmp`), JSON.stringify(m, null, 2) + '\n'); fs.renameSync(path.join(dir, `${MANIFEST}.tmp`), path.join(dir, MANIFEST)); };
+
+// 分段做好的片段接成一支：視訊 stream copy（全部同一組 SPS/PPS、同一個 time base），聲音從 audio stream copy；接好驗總格數與時間戳
+export async function concatParts({ parts, audio, dest, run, fps = 30, tmp, frames }) {
+  const first = await videoInfo(run, parts[0]);
+  const want = Math.round(1 / first.tb);
+  const fixed = [];
+  for (let i = 0; i < parts.length; i++) {
+    const pi = i ? await videoInfo(run, parts[i]) : first;
+    if (pi.extra !== first.extra) throw new Error(`第 ${i + 1} 段的 SPS/PPS 和第 1 段不同（${pi.extra} vs ${first.extra}）`);
+    let f = parts[i];
+    if (Math.round(1 / pi.tb) !== want) {
+      f = path.join(tmp, `ts-${i}.mp4`);
+      const r = await run('ffmpeg', ['-y', '-hide_banner', '-v', 'error', '-i', parts[i], '-map', '0:v:0', '-c', 'copy', '-video_track_timescale', String(want), f], {});
+      if (r.code !== 0) throw new Error(`換 timescale 失敗：${String(r.stderr).slice(-200)}`);
+    }
+    fixed.push(f);
+  }
+  const esc = (p) => path.resolve(p).split(path.sep).join('/').replace(/'/g, "'\\''");
+  const list = path.join(tmp, 'concat.txt');
+  fs.writeFileSync(list, `${fixed.map((f) => `file '${esc(f)}'`).join('\n')}\n`);
+  const r = await run('ffmpeg', ['-y', '-hide_banner', '-v', 'error', '-f', 'concat', '-safe', '0', '-auto_convert', '0', '-i', list, '-i', audio, '-map', '0:v:0', '-map', '1:a:0', '-map_metadata', '1', '-c', 'copy', '-movflags', '+faststart', dest], {});
+  if (r.code !== 0) throw new Error(`接起來失敗：${String(r.stderr).slice(-300)}`);
+  const after = await packetsOf(run, dest);
+  if (frames != null && after.length !== frames) throw new Error(`接好的總格數不對（${after.length}，應該 ${frames}）`);
+  const di = await videoInfo(run, dest);
+  const step = (1 / fps) / di.tb;
+  const pts = after.map((p) => p.pts).sort((x, y) => x - y);   // 有 B 格：封包順序不是顯示順序
+  for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i] - pts[i - 1] - step) > 1.5) throw new Error(`接好的時間戳在第 ${i} 格跳動`);
+  return { frames: after.length };
+}
+
+// o：hfDir、dest、run、render(args, { cwd, env, title, onPercent })、say、onPercent、isCanceled、env、quality、fps、
+//    cacheDir（做好的段存這裡，例 work/render-parts）、key（內容指紋：指紋不同的舊段不用、會清掉）、chunkSec、retries（同一段失敗自動再試幾次）
+// 回傳 { ok:true, seconds, chunks, reused }；某一段試過還是失敗回 { failed: 訊息, done: 做好幾段, total }（做好的段留著，再跑一次接著做）；
+// 這支片子不能分段（聲音不能單獨做）回 { full: 原因 }。取消丟 { canceled: true }
+export async function renderChunked(o) {
+  const { hfDir, dest, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, cacheDir, key, chunkSec = CHUNK_SEC, retries = 1 } = o;
+  const t0 = Date.now();
+  const canceledCheck = () => { if (isCanceled()) throw Object.assign(new Error('已取消'), { canceled: true }); };
+  const indexHtml = fs.readFileSync(path.join(hfDir, 'index.html'), 'utf8');
+  const film = parseIndex(indexHtml).rootDur;
+  if (!(film > 0)) return { full: '讀不到片長' };
+  const frames = Math.ceil(film * fps - 1e-6);
+  const audioPlan = audioOnlyHtml(indexHtml);
+  if (!audioPlan) return { full: '這支片子有錄影帶聲音或底片切段，聲音不能單獨做' };
+  const chunks = planChunks(film, { chunkSec });
+  // 做好的段：同一個指紋才用；別的指紋的舊段清掉（一段 1080p 約 100–300 MB）
+  fs.mkdirSync(cacheDir, { recursive: true });
+  for (const name of fs.readdirSync(cacheDir)) if (name !== key) rmQuiet(path.join(cacheDir, name));
+  const dir = path.join(cacheDir, key);
+  fs.mkdirSync(dir, { recursive: true });
+  let man = readManifest(dir);
+  const sameLayout = man && man.fps === fps && man.quality === quality && man.frames === frames && JSON.stringify(man.chunks?.map((c) => [c.a, c.b])) === JSON.stringify(chunks);
+  if (!sameLayout) man = { v: 1, fps, quality, frames, chunks: chunks.map(([a, b]) => ({ a, b, file: null, size: null })), audio: null };
+  const okFile = (rec) => rec?.file && statOf(path.join(dir, rec.file))?.size === rec.size;
+  const doneFrames = () => man.chunks.reduce((n, c) => n + (okFile(c) ? Math.round((c.b - c.a) * fps) : 0), 0);
+  const reused = man.chunks.filter(okFile).length;
+  say(`分段輸出：${chunks.length} 段，每段 ${chunkSec >= 60 ? `${r3(chunkSec / 60)} 分鐘` : `${chunkSec} 秒`}${reused ? `；上次做好的 ${reused} 段直接用` : ''}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-render-chunk-'));
+  fs.writeFileSync(path.join(tmp, 'owner.json'), JSON.stringify({ pid: process.pid }));
+  const tmpEnv = process.platform === 'win32' ? { TEMP: tmp, TMP: tmp } : { TMPDIR: tmp };
+  try {
+    for (let i = 0; i < chunks.length; i++) {
+      const rec = man.chunks[i];
+      if (okFile(rec)) continue;
+      const [a, b] = chunks[i];
+      const want = Math.round((b - a) * fps);
+      let lastErr = null;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        canceledCheck();
+        const pruned0 = pruneIndex(indexHtml, a, b);
+        const span = roughSpan(pruned0.html);
+        const wdir = path.join(tmp, `w${i}`);
+        const wdirUsed = fs.existsSync(wdir);
+        const wd = wdirUsed ? path.join(tmp, `w${i}-${attempt}`) : wdir;   // 上一次的刪不掉：換一個資料夾
+        fs.mkdirSync(path.join(wd, 'assets'), { recursive: true });
+        const K = span ? await excerptRough(run, path.join(hfDir, ROUGH_SRC), path.join(wd, ROUGH_SRC), span[0], span[1]) : null;
+        if (span && K == null) linkOrCopy(path.join(hfDir, ROUGH_SRC), path.join(wd, ROUGH_SRC));
+        const html = K != null ? pruneIndex(indexHtml, a, b, { offset: K }).html : pruned0.html;
+        materializeWindow(hfDir, wd, html);
+        const name = `part-${String(i + 1).padStart(3, '0')}.mp4`, part = path.join(dir, name), partTmp = path.join(dir, `${name}.tmp.mp4`);
+        fs.rmSync(partTmp, { force: true });
+        const base = doneFrames();
+        const r = await render(['render', '--sdr', '--fps', String(fps), '--quality', quality, '--start', String(a), '--end', String(b), '--keyframe-interval', String(KEYFRAME_SEC), '--output', partTmp], {
+          cwd: wd, env: { ...env, ...tmpEnv }, title: `第 ${i + 1}/${chunks.length} 段 ${r3(a)}–${r3(b)} 秒${attempt ? '（再試一次）' : ''}`,
+          onPercent: (p) => onPercent(Math.min(94, Math.round(95 * (base + want * Math.min(p, 100) / 100) / frames))),
+        });
+        rmQuiet(wd);
+        canceledCheck();
+        if (r.code !== 0 || !statOf(partTmp)) { lastErr = `第 ${i + 1} 段（${r3(a)}–${r3(b)} 秒）render 失敗：${String(`${r.stderr || ''}\n${r.stdout || ''}`).split('\n').filter((l) => /error|fail|stalled/i.test(l)).pop()?.trim().slice(0, 200) || `結束代碼 ${r.code}`}`; fs.rmSync(partTmp, { force: true }); continue; }
+        const pk = await packetsOf(run, partTmp);
+        if (pk.length !== want) { lastErr = `第 ${i + 1} 段 ${pk.length} 格，應該 ${want} 格`; fs.rmSync(partTmp, { force: true }); continue; }
+        fs.renameSync(partTmp, part);
+        man.chunks[i] = { a, b, file: name, size: statOf(part).size };
+        writeManifest(dir, man);
+        lastErr = null;
+        break;
+      }
+      if (lastErr) return { failed: lastErr, done: man.chunks.filter(okFile).length, total: chunks.length };
+      onPercent(Math.min(94, Math.round(95 * doneFrames() / frames)));
+    }
+    // 聲音：整條一次做（16×16 的空白合成，很快）
+    if (!okFile(man.audio)) {
+      canceledCheck();
+      const audioFile = path.join(hfDir, AUDIO_COMP);
+      fs.writeFileSync(audioFile, audioPlan.html);
+      const am = path.join(tmp, 'audio.mp4');
+      let r;
+      try { r = await render(['render', '-c', AUDIO_COMP, '--sdr', '--fps', String(audioPlan.fps), '--quality', 'draft', '--workers', '1', '--output', am], { cwd: hfDir, env: { ...env }, title: '整條聲音' }); }
+      finally { fs.rmSync(audioFile, { force: true }); }
+      canceledCheck();
+      if (r.code !== 0 || !statOf(am)) return { failed: `聲音 render 失敗：${String(`${r.stderr || ''}\n${r.stdout || ''}`).split('\n').filter((l) => /error|fail/i.test(l)).pop()?.trim().slice(0, 200) || `結束代碼 ${r.code}`}`, done: chunks.length, total: chunks.length };
+      const c = await run('ffmpeg', ['-y', '-hide_banner', '-v', 'error', '-i', am, '-map', '0:a:0', '-c', 'copy', path.join(dir, 'audio.m4a')], {});
+      if (c.code !== 0) return { failed: `抽聲音失敗：${String(c.stderr).slice(-200)}`, done: chunks.length, total: chunks.length };
+      man.audio = { file: 'audio.m4a', size: statOf(path.join(dir, 'audio.m4a')).size };
+      writeManifest(dir, man);
+    }
+    onPercent(96);
+    canceledCheck();
+    await concatParts({ parts: man.chunks.map((c) => path.join(dir, c.file)), audio: path.join(dir, man.audio.file), dest, run, fps, tmp, frames });
+    // 接好了：段落用不到了（下次內容不同指紋也不同）
+    rmQuiet(dir);
+    onPercent(99);
+    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), chunks: chunks.length, reused };
+  } finally {
+    rmQuiet(tmp);
+  }
+}
+
+// ---------- 分章預覽（092）----------
+
+export const PREVIEW_MAX_SEC = 720;    // 剪輯台的完成影片預覽一次最多載入 12 分鐘
+export const PREVIEW_MIN_FILM = 900;   // 片長超過 15 分鐘才分章（短片整支載入就很快）
+
+// 剪輯台完成影片預覽的分章：章節卡（*-chapter.html）的起點切開，相鄰的章併到不超過 maxSec；一章太長就在段落起點切成差不多長的幾份。
+// 回傳 [{ a, b }]（秒，完成影片時間，接起來蓋滿整支）；片長不到 minFilm 回 []（整支載入）
+export function previewWindows(html, { maxSec = PREVIEW_MAX_SEC, minFilm = PREVIEW_MIN_FILM } = {}) {
+  const p = parseIndex(html);
+  const film = p.rootDur;
+  if (!(film > minFilm)) return [];
+  const startOf = (open) => Number(/\sdata-start="(-?[\d.]+)"/.exec(open)?.[1]);
+  const chapters = [], segs = [];
+  for (const n of p.nodes) {
+    const s = startOf(n.open);
+    if (!Number.isFinite(s) || s <= 0 || s >= film) continue;
+    if (/\sdata-composition-src="[^"]*chapter\.html"/.test(n.open)) chapters.push(s);
+    else if (n.id?.startsWith('el-') && n.id !== 'el-captions') segs.push(s);
+  }
+  const cuts = [...new Set([0, ...chapters, film])].sort((x, y) => x - y);
+  const seg = [...new Set(segs)].sort((x, y) => x - y);
+  // 一章太長：切成 k 份，每個切點挑最接近理想位置的段落起點（離理想位置太遠就直接切在理想位置）
+  const spans = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = cuts[i], b = cuts[i + 1], k = Math.ceil((b - a) / maxSec - 1e-9);
+    let s = a;
+    for (let j = 1; j < k; j++) {
+      const ideal = a + ((b - a) * j) / k;
+      const near = seg.filter((x) => x > s + 60 && x < b - 60 && x - s <= maxSec && Math.abs(x - ideal) <= 90).sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))[0];
+      const c = near ?? Math.min(ideal, s + maxSec);
+      spans.push([s, c]);
+      s = c;
+    }
+    spans.push([s, b]);
+  }
+  // 相鄰的併起來，不超過 maxSec
+  const out = [];
+  for (const [a, b] of spans) {
+    const last = out[out.length - 1];
+    if (last && b - last.a <= maxSec + 1e-6) last.b = b; else out.push({ a, b });
+  }
+  return out.map((w) => ({ a: r3(w.a), b: r3(w.b) }));
+}
+
+// 剪輯台載入分章預覽用的 index.html：只留這一章（前後多留 pad 秒），時間基準、片長不變（播放器的時間就是完成影片時間）
+export function previewIndex(html, a, b, { pad = 2 } = {}) {
+  return pruneIndex(html, a, b, { pad, minRoot: 0, sound: true }).html;
 }

@@ -436,7 +436,20 @@ export class PlayerPreview {
     this.layers = null;
     this.sound = null;            // 058 { list: [{ el, k, raw, base, shown }] } | { fail: 原因 }
     this.live = null;             // 058 聲音即時生效：{ on: true } | { on: false, why }；null＝還沒載好
+    // 092 分章預覽：長片一次只載入一章（伺服器的 preview.windows；/composition/index.html?win=起,迄 只留那一章，時間基準不變）。
+    // 拖到別章、播到這一章結尾就換下一章（接著播）。baseSrc＝整支的網址（剪輯台比對「播放器是不是最新那一版」用它）
+    this.baseSrc = null; this.win = null; this.autoPlay = false; this.attachTimer = null; this.swapping = false;
   }
+  get windows() { return this.app.server?.preview?.windows || []; }
+  winFor(t) {
+    const W = this.windows;
+    if (!W.length) return null;
+    return W.find((w) => t >= w.a - 1e-6 && t < w.b - 1e-6) || (t >= W[W.length - 1].b - 1e-6 ? W[W.length - 1] : W[0]);
+  }
+  srcFor(w) { return w ? `${this.baseSrc}${this.baseSrc.includes('?') ? '&' : '?'}win=${w.a},${w.b}` : this.baseSrc; }
+  // 換章剛載好、還沒跳過去時播放器回報 0 秒：不是這一章的時間不採用（時間軸的游標才不會閃回開頭）
+  inWin(t) { return !this.win || (t >= this.win.a - 1 && t <= this.win.b + 1); }
+  outsideWin(t) { return !!this.win && (t < this.win.a - 1e-6 || (t >= this.win.b - 1e-6 && this.win !== this.windows[this.windows.length - 1])); }
   // 播放器裡的影片：data-start／duration／media-start 換算成完成影片時間（剪輯台的 build 都是 1 倍速，變速已經做進素材檔）
   scanLayers() {
     let doc = null;
@@ -496,19 +509,43 @@ export class PlayerPreview {
     this.unmount();
     this.failed = null;
     await loadPlayerScript();
+    this.baseSrc = src;
+    // 剪輯台都是 mount 完馬上 seek：等一下再接上，才知道要載哪一章
+    clearTimeout(this.attachTimer);
+    this.attachTimer = setTimeout(() => this.attach(), 0);
+  }
+  // 換章：拿掉現在的播放器、載入 t 所在的那一章，好了跳到 t（play＝接著播）
+  swapTo(t, play) {
+    const again = this.swapping;   // 上一章還沒載好又拖到別章：直接換成這一章
+    this.swapping = true;
+    this.detach();
+    this.outT = t; this.pendingSeek = t; this.autoPlay = play || (again && this.autoPlay);
+    this.attach();
+  }
+  detach() { if (this.p) { try { this.p.pause(); } catch { /* 已經停了 */ } this.p.remove(); } this.p = null; this.ready = false; this._playing = false; this.dropLayers(); this.sound = null; this.live = null; }
+  attach() {
+    this.attachTimer = null;
+    if (!this.baseSrc) return;
+    const t = this.pendingSeek ?? this.outT;
+    this.win = this.winFor(t);
+    const src = this.srcFor(this.win);
     const p = document.createElement('hyperframes-player');
     p.setAttribute('runtime-src', '/hf/runtime.js');
     p.setAttribute('src', src);
     p.addEventListener('ready', () => {
+      if (p !== this.p) return;   // 已經換章、拿掉的那一支
       this.ready = true;
       this.dropLayers();
       this.sound = null;   // 058 換了一支 index.html（更新預覽、換專案）：重新找出聲的元素、重新記 build 寫的 data-volume
       this.applySound();
       this.applyTheme();
       if (this.pendingSeek != null) { p.seek(this.pendingSeek); this.outT = this.pendingSeek; this.pendingSeek = null; }
+      this.swapping = false;
+      this.app.onPlayerWindow?.(this.win, this.windows);
       this.app.onPlayerReady?.(p.duration);
+      if (this.autoPlay) { this.autoPlay = false; this.play(); }
     });
-    p.addEventListener('timeupdate', (e) => { const ct = e.detail?.currentTime; if (Number.isFinite(ct)) this.outT = ct; });
+    p.addEventListener('timeupdate', (e) => { const ct = e.detail?.currentTime; if (p === this.p && Number.isFinite(ct) && this.inWin(ct)) this.outT = ct; });
     for (const ev of ['error', 'playbackerror', 'runtimeprotocolerror']) {
       p.addEventListener(ev, (e) => {
         const d = e.detail || {}, er = d.error;
@@ -524,7 +561,7 @@ export class PlayerPreview {
     this.p = p;
     this.ready = false;
   }
-  unmount() { if (this.p) { try { this.p.pause(); } catch { /* 已經停了 */ } this.p.remove(); } this.p = null; this.ready = false; this._playing = false; this.dropLayers(); this.sound = null; this.live = null; }
+  unmount() { clearTimeout(this.attachTimer); this.attachTimer = null; this.detach(); this.baseSrc = null; this.win = null; this.autoPlay = false; this.swapping = false; this.pendingSeek = null; }
   play() {
     if (!this.p) return;
     this.routeSound();
@@ -536,6 +573,7 @@ export class PlayerPreview {
   pause() { this._playing = false; try { this.p?.pause(); } catch { /* 播放器還沒好 */ } }
   seekOut(o) {
     this.outT = Math.max(0, o);
+    if (this.p && this.outsideWin(this.outT)) { this.swapTo(this.outT, this._playing); return; }   // 092 拖到別章
     if (!this.p || !this.ready) { this.pendingSeek = this.outT; return; }
     try { this.p.seek(this.outT); } catch { this.pendingSeek = this.outT; }
   }
@@ -678,9 +716,11 @@ export class PlayerPreview {
     this.applyMarks();
     this.applyEnding();
     const ct = this.p.currentTime;
-    if (Number.isFinite(ct) && this.ready) this.outT = ct;
+    if (Number.isFinite(ct) && this.ready && this.inWin(ct)) this.outT = ct;
     const paused = this.p.paused;
     if (typeof paused === 'boolean' && this.ready) this._playing = !paused;
+    // 092 播到這一章的結尾：換下一章接著播（這一章之後的畫面沒有載入）
+    if (this.ready && this._playing && this.win && this.outT >= this.win.b - 0.04 && this.outsideWin(this.win.b)) { this.swapTo(this.win.b, true); return; }
     this.syncLayers();
   }
 }

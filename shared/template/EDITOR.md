@@ -4,6 +4,7 @@
 
 - 程式：`shared/template/tools/editor.mjs`（頁面在 `shared/template/tools/editor/`）
 - 只需要 Node.js 22、ffmpeg／ffprobe；「完成影片預覽」另外用到 `npx hyperframes` 已經下載過的播放器。不用安裝任何套件，也不連網路。
+- 長片（超過 15 分鐘）的完成影片預覽一次只載入一章（章節卡切開，每份最多 12 分鐘；`/composition/index.html?win=起,迄`）：拖到別章、播到章尾會自動換下一章（換章約 2 秒），「更新預覽」右邊的章節選單（`build.mjs --check` 的 chapters：「01 先懂原理（3:03）」，第一章不是從頭開始時多一個「開場」）選了就跳到那一章的開頭、載入那一段；播放頭到哪一章選單就跟到哪一章。預覽下面那一行寫「已載入 起–迄（N/M）」。時間軸、時間都是整支的，不用另外換算。每個專案的剪輯台各算各的章。
 - `edit` 欄位的格式和 build 怎麼處理它，見 `shared/template/USAGE.md` 第 6 節。
 
 ---

@@ -18,7 +18,8 @@
 //
 // 檔案：work/final-rendering.mp4（整支暫存）、work/final-prerender.part.mp4（預先 render 暫存）、work/final-fingerprint.json（final.mp4 的指紋）、
 //       work/render.log（render 全文）、work/.jobs/deliver.lock（誰在輸出）、work/.jobs/render-<kind>.json（render 的 pid，收孤兒用）、
-//       work/.jobs/final-content.json、prerender-content.json（那支影片當下的內容，增量比對用；沒有就整支）
+//       work/.jobs/final-content.json、prerender-content.json（那支影片當下的內容，增量比對用；沒有就整支）、
+//       work/render-parts/<指紋>/（長片分段輸出做好的段，092）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +33,7 @@ import { lookNeedsRun } from './look.mjs';
 import { speakerGate } from './speaker.mjs';
 import { designFileOf, isBlankDesign } from './custom-fill.mjs';
 import { storyboardDirty } from './storyboard-state.mjs';
-import { captureState, readState, writeState, diffStates, renderIncremental, NOT_IN_FINAL } from './incremental.mjs';
+import { captureState, readState, writeState, diffStates, renderIncremental, renderChunked, parseIndex, CHUNK_MIN_FILM, NOT_IN_FINAL } from './incremental.mjs';
 import { resolveFormat } from './canvas.mjs';
 
 const TOOLS =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,6 +111,7 @@ export function deliverPaths(project) {
     pre: path.join(work, 'final-prerender.mp4'), prePart: path.join(work, 'final-prerender.part.mp4'), preState: path.join(work, 'final-prerender.json'),
     lock: path.join(work, '.jobs', 'deliver.lock'), renderPid: (kind) => path.join(work, '.jobs', `render-${kind}.json`),
     finalContent: path.join(work, '.jobs', 'final-content.json'), preContent: path.join(work, '.jobs', 'prerender-content.json'),
+    parts: path.join(work, 'render-parts'),   // 分段輸出做好的段（092；接好就清掉，失敗時留著下次接著做）
   };
 }
 
@@ -639,12 +641,30 @@ export async function runDeliver(P, job, deps) {
       job.step = 'render';
       percent(0);
       say(`3/4 ${STEPS[2][1]}${plain ? '' : `：${optionsLabel(opts)}`}（全文 log：${path.relative(P.root, F.log)}）`);
-      const parse = progressParser((p) => percent(p));
-      const resArg = is4k ? ['--resolution', resolveFormat({ projectDir: P.project, plan: readJson(P.plan) }).format === 'portrait' ? 'portrait-4k' : 'landscape-4k'] : [];
-      const rendered = await hfRender(P, run, { args: ['render', ...(nocaps ? ['-c', NOCAPS.comp] : []), '--sdr', '--fps', String(opts.fps), '--quality', opts.quality, ...resArg, '--output', F.tmp], logFile: F.log, title: '整支', env: deps.renderEnv, kind: 'final', onChunk: (s) => { addLog(s); parse(s); } });
-      rm(F.renderPid('final'));
-      if (job.canceled) return;
-      if (rendered.code !== 0 || !statOf(F.tmp)) return fail('整支輸出失敗，上一支完成影片沒有被動到：把下面的訊息貼給 AI。', [failLine(rendered)], footageBroken(rendered, P) || `看 ${path.relative(P.root, F.log)} 最後 20 行；重跑一次這條指令，還是失敗就停下來回報`);
+      // 長片分段輸出（092）：每段自己的 Chrome，做好的段留著，失敗再跑一次只做還沒好的段；不能分段（聲音不能單獨做）才整支一次
+      let chunked = null;
+      // 測試用環境變數 AUTO_EDIT_CHUNK_SEC＝段長（0＝不分段）、AUTO_EDIT_CHUNK_MIN_FILM＝片長門檻；deps.chunkSec／chunkMinFilm 優先
+      const envNum = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
+      const chunkSec = deps.chunkSec ?? envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = deps.chunkMinFilm ?? envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
+      if (plain && chunkSec !== 0 && Number.isFinite(filmDur) && filmDur > chunkMin) {
+        chunked = await renderChunked({
+          hfDir: P.out, dest: F.tmp, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, cacheDir: F.parts, key: fp, chunkSec,
+          onPercent: percent, isCanceled: () => job.canceled, say: (s) => say(`  ${s}`),
+          render: (args, o) => { const parse = o.onPercent ? progressParser(o.onPercent) : null; return hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...deps.renderEnv, ...o.env }, kind: 'final', cwd: o.cwd, onChunk: (s) => { addLog(s); parse?.(s); } }); },
+        });
+        rm(F.renderPid('final'));
+        if (job.canceled) return;
+        if (chunked.failed) return fail(`分段輸出到一半失敗（做好 ${chunked.done}/${chunked.total} 段，都留著），上一支完成影片沒有被動到：把下面的訊息貼給 AI。`, [chunked.failed], `看 ${path.relative(P.root, F.log)} 最後 20 行；再跑一次這條指令會從還沒做的段接著做，同一段還是失敗就停下來回報`);
+        if (chunked.full) { say(`  不分段，整支一次輸出：${chunked.full}`); chunked = null; }
+      }
+      if (!chunked) {
+        const parse = progressParser((p) => percent(p));
+        const resArg = is4k ? ['--resolution', resolveFormat({ projectDir: P.project, plan: readJson(P.plan) }).format === 'portrait' ? 'portrait-4k' : 'landscape-4k'] : [];
+        const rendered = await hfRender(P, run, { args: ['render', ...(nocaps ? ['-c', NOCAPS.comp] : []), '--sdr', '--fps', String(opts.fps), '--quality', opts.quality, ...resArg, '--output', F.tmp], logFile: F.log, title: '整支', env: deps.renderEnv, kind: 'final', onChunk: (s) => { addLog(s); parse(s); } });
+        rm(F.renderPid('final'));
+        if (job.canceled) return;
+        if (rendered.code !== 0 || !statOf(F.tmp)) return fail('整支輸出失敗，上一支完成影片沒有被動到：把下面的訊息貼給 AI。', [failLine(rendered)], footageBroken(rendered, P) || `看 ${path.relative(P.root, F.log)} 最後 20 行；重跑一次這條指令，還是失敗就停下來回報`);
+      }
       fs.mkdirSync(path.dirname(F.final), { recursive: true });
       try { fs.renameSync(F.tmp, F.final); } catch (e) {
         // 舊檔被別的程式開著（Windows 的播放器）：這一支不能白做，留成預先 render 的成品，再跑一次直接接手
@@ -803,9 +823,24 @@ export async function runPrerender(P, job, deps) {
       if (frames) capMs = Math.max(capFloor, (frames / opts.fps) * 1000 * PRERENDER.capPerFilm);
       save({ percent: p });
     });
-    let r;
+    // 長片分段（092）：和正式輸出共用 work/render-parts/<指紋>/，預先 render 做好的段正式輸出直接用
+    let filmSec = null;
+    try { filmSec = parseIndex(fs.readFileSync(path.join(P.out, 'index.html'), 'utf8')).rootDur; } catch { /* 讀不到就整支 */ }
+    const envNum = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
+    const chunkSec = deps.chunkSec ?? envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = deps.chunkMinFilm ?? envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
+    let r = null;
     try {
-      r = await hfRender(P, run, { args: ['render', '--sdr', '--fps', String(opts.fps), '--quality', opts.quality, '--workers', String(side.workers), '--output', F.prePart], logFile: F.log, title: '預先 render', env: deps.renderEnv, kind: 'prerender', onChunk: (c) => { lastTick = Date.now(); parse(c); } });
+      if (chunkSec !== 0 && filmSec > chunkMin) {
+        capMs = Math.max(capFloor, filmSec * 1000 * PRERENDER.capPerFilm);
+        const ch = await renderChunked({
+          hfDir: P.out, dest: F.prePart, run, env: incEnv, quality: opts.quality, fps: opts.fps, cacheDir: F.parts, key: fp, chunkSec,
+          onPercent: (p) => { lastTick = Date.now(); save({ percent: p }); }, isCanceled: () => !!stopped, say,
+          render: (args, o) => hfRender(P, run, { args, logFile: F.log, title: `預先 render ${o.title}`, env: { ...incEnv, ...o.env }, kind: 'prerender', cwd: o.cwd, onChunk: () => { lastTick = Date.now(); } }),
+        }).catch((e) => { if (e.canceled) return { canceled: true }; throw e; });
+        if (ch.failed) r = { code: 1, stdout: '', stderr: ch.failed };
+        else if (!ch.full) r = { code: ch.canceled ? 1 : 0 };
+      }
+      if (!r) r = await hfRender(P, run, { args: ['render', '--sdr', '--fps', String(opts.fps), '--quality', opts.quality, '--workers', String(side.workers), '--output', F.prePart], logFile: F.log, title: '預先 render', env: deps.renderEnv, kind: 'prerender', onChunk: (c) => { lastTick = Date.now(); parse(c); } });
     } finally { clearInterval(watch); }
     if (stopped) return end(stopped === '內容改過了' ? 'stale' : 'failed', stopped);
     if (r.code !== 0 || !statOf(F.prePart)) return end('failed', failLine(r), 1);

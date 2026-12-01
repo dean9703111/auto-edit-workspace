@@ -38,7 +38,16 @@ export const FPS = 30;
 // 每支工具照它原本用的那一種匯入，不要互換（dev/tests/032-p3d.test.mjs 逐位元組比對）
 export const r3 = (n) => +Number(n).toFixed(3);
 export const r3Round = (n) => Math.round(n * 1000) / 1000;
-export const floorFrame = (t, fps = FPS) => r3(Math.floor(t * fps + 1e-6) / fps);
+// 捨去到整格，再捨去到毫秒（092）：HyperFrames 的總格數是 Math.ceil(片長 × fps)。92498 格＝3083.26667 秒，四捨五入成 3083.267 會變 92499 格，
+// 多出來的那一格底片沒有影格，render 截完最後一格就卡住（capture_disk stalled … stuck at 92499）。捨去成 3083.266 → ceil 正好 92498。
+// 容差 0.05 格：捨去到毫秒最多少 0.03 格，再算一次還是同一格（floorFrame(floorFrame(t)) 不會少一格）
+// 正好是整毫秒的（8.3 秒＝249 格）浮點數乘回去是 249.00000000000003，ceil 變 250：這種再少 1 毫秒（8.299）
+export const floorFrame = (t, fps = FPS) => {
+  const f = Math.floor(t * fps + 0.05);
+  let ms = Math.floor((f / fps) * 1000 + 1e-6);
+  while (ms > 0 && Math.ceil((ms / 1000) * fps) > f) ms--;
+  return ms / 1000;
+};
 // 時間碼（給人看的）：不先四捨五入，59.96 秒印成 0:60.0（照舊，不改輸出）；clock2r 先四捨五入到 0.01 秒，59.996 → 1:00.00
 export const clock1 = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 export const clock2 = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
