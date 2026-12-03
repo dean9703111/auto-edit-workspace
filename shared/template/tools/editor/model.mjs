@@ -1,5 +1,6 @@
 // 剪輯的時間換算與 edit 處理（純函式，沒有 DOM）
-// 所有時間都是 rough.mp4 的秒數（剪之前），「完成影片時間」＝扣掉前面 cuts 之後的秒數。
+// 所有時間都是 rough.mp4 的秒數（剪之前），「完成影片時間」＝扣掉前面 cuts 之後的秒數（補錄的變速段照比例拉長／縮短，edit.stretch）。
+// 換算用 timing(edit)：cuts 是 [a, b]，變速段是 [a, b, 完成影片裡的長度]——outOf／roughOf 兩種都吃。
 
 export const r3 = (n) => Math.round(n * 1000) / 1000;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -50,7 +51,15 @@ export function normEdit(e) {
     sfxAdjust: (Array.isArray(e.sfxAdjust) ? e.sfxAdjust : []).filter((a) => a && typeof a.id === 'string' && a.id)
       .reduce((list, a) => setAdj({ sfxAdjust: list }, a.id, a).sfxAdjust, []),
     level: e.level === true,   // 人聲大小聲拉平（存檔時關著就不寫）
+    // 補錄台套用時寫的變速段（剪輯台不改；存檔時伺服器照檔案裡原本的留）
+    ...(Array.isArray(e.stretch) && e.stretch.length ? { stretch: e.stretch.filter((s) => s && typeof s.from === 'number' && typeof s.to === 'number' && typeof s.len === 'number' && s.to > s.from && s.len > 0) } : {}),
   };
+}
+// 時間換算用的清單：cuts（[a, b]）＋變速段（[a, b, len]），照起點排
+export function timing(edit) {
+  const st = edit?.stretch;
+  if (!st?.length) return edit?.cuts || [];
+  return [...(edit.cuts || []), ...st.map((s) => [s.from, s.to, s.len])].sort((x, y) => x[0] - y[0]);
 }
 
 // 自己加的音效（edit.sfx，050）：{ at（rough.mp4 秒數，那一刻聽到）, sound, db?, trimIn?, trimOut? }；db 0＝預設音量、不裁＝0，都不寫
@@ -95,21 +104,26 @@ export function ownSfxView(s, conf, globalDb = 0) {
 
 export const cutTotal = (cuts) => cuts.reduce((s, [a, b]) => s + (b - a), 0);
 
-// rough → 完成影片
+// rough → 完成影片（cuts 可以是 timing(edit)：[a, b, len] 的變速段照比例）
 export function outOf(t, cuts) {
   let o = t;
-  for (const [a, b] of cuts) {
+  for (const [a, b, len = 0] of cuts) {
     if (t <= a) break;
-    o -= Math.min(t, b) - a;
+    const w = b - a;
+    o -= t >= b ? w - len : (t - a) * (1 - len / w);
   }
   return o;
 }
-// 完成影片 → rough（落在剪接處時回傳剪掉範圍的終點）
+// 完成影片 → rough（落在剪接處時回傳剪掉範圍的終點；落在變速段裡的照比例）
 export function roughOf(o, cuts) {
-  let r = o;
-  for (const [a, b] of cuts) {
-    if (r >= a - 1e-6) r += b - a;
-    else break;
+  let r = o;   // 目前假設的 rough 秒數（＝o 加上前面剪掉、減掉前面拉長的）
+  for (const [a, b, len = 0] of cuts) {
+    if (r < a - 1e-6) break;
+    if (len > 0) {
+      const oa = a - (r - o);          // 這一段在完成影片的起點
+      if (o < oa + len) return a + Math.max(0, o - oa) * ((b - a) / len);
+      r += (b - a) - len;
+    } else r += b - a;
   }
   return r;
 }

@@ -29,7 +29,7 @@ export { visibleLen, richPlain };
 export const LIMITS = Object.freeze({
   volume: [-60, 12], fade: [0, 10], dipDur: [0.05, 2], speed: [0.5, 4], minMedia: 1, capMax: 18,
   joinTypes: ['none', 'dip', 'punch'], enterExit: ['cut', 'fade', 'slide', 'zoom', 'whip'],
-  editKeys: ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level'], volumeKeys: ['voice', 'sfx', 'media'],
+  editKeys: ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch'], volumeKeys: ['voice', 'sfx', 'media'],   // stretch：補錄台套用時寫的變速段，剪輯台送來的不看（照檔案裡原本的留）
   joinKeys: ['at', 'type', 'dur'], gainKeys: ['from', 'to', 'db'], sfxKeys: ['at', 'sound', 'db', 'trimIn', 'trimOut'], adjustKeys: SFX_ADJUST_KEYS,
   segCommon: ['sfxVolume', 'sfx'], segMedia: ['enter', 'exit', 'volume', 'from', 'to', 'in', 'out', 'speed', 'hold', 'retime', 'anchor'], segScene: ['slots'], segFx: ['vars'],
   bodyKeys: ['base', 'edit', 'media', 'segments', 'srt', 'look', 'theme', 'captionStyle', 'captionMarks', 'frame', 'bed', 'ending'],
@@ -712,6 +712,8 @@ export function applySave(planText, body, ctx = {}) {
     const r = sanitizeEdit(body.edit, { ...ctx, keepSounds: (Array.isArray(plan.edit?.sfx) ? plan.edit.sfx : []).map((x) => x?.sound) });
     errors.push(...r.errors);
     edit = r.edit;
+    // 補錄的變速段歸補錄台管（套用、還原時寫）：剪輯台存檔照檔案裡原本的留，不會被蓋掉
+    if (edit && Array.isArray(plan.edit?.stretch) && plan.edit.stretch.length) edit.stretch = plan.edit.stretch;
   }
   // media（v1 的寫法）併進 segments
   let segments = body.segments;

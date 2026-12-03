@@ -254,7 +254,7 @@ const FX_BG = { dark: '#232733', light: 'var(--fx-light-bg, #f3efe6)', accent: '
 //   { kind: 'seg', id, keepFootage }  只放這一段（含它的子母畫面與音效）；透明底、沒有字幕、角標、主軌聲音、剪輯台過黑／淡入淡出；
 //                                      keepFootage＝側邊欄段（講者被推到右邊）連底片一起放（靜音），剪映疊上去才對得起來
 //   { kind: 'main' }                  主軌：只有底片＋人聲＋剪輯台（跳接放大、過黑、淡入淡出、使用者自己加的音效）＋片尾配樂；沒有情境、字幕、角標、段落音效
-export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, tail = null, userSfx = [] }) {
+export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, tail = null, userSfx = [], retakes = [] }) {
   const C = canvas || CANVAS.landscape, portrait = C.format === 'portrait', W = C.W, H = C.H;
   const segCut = cut?.kind === 'seg', mainCut = cut?.kind === 'main';
   // 027 講者位置：面板在右時底片往左移；容器帶 data-panel-side／data-card-side，kit/scene.css、scene-motion.js 照它鏡像（預設在左時不加屬性，輸出和以前一樣）
@@ -267,6 +267,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     if (segCut) { outro = null; bed = null; editFx = editFx && { ...editFx, punches: [], dips: [], fadeIn: 0, fadeOut: 0 }; zooms = null; }
     moods = [];
     if (segCut) userSfx = [];   // 自己加的音效（050）不屬於任何一段：跟著主軌走
+    if (segCut) retakes = [];   // 疊上去的補錄是人聲：跟著主軌走
     ending = null;   // 剪映素材不放片尾模板（作者剪映的預設組合裡已經有）
     tail = null;     // 剪映素材也不做片尾停留（每段一支透明影片，沒有「整個畫面」）
   }
@@ -341,7 +342,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
         const s = test ? r3(p.s - t0) : p.s;
         const e = test ? r3(Math.min(p.e - t0, DUR)) : p.e;
         if (s >= DUR - 1e-6 || e - s < 1e-3) continue;
-        pieces.push({ s, d: r3(e - s), ms: p.ms, sfx: pieces.length ? `-${pieces.length + 1}` : '', enter: p.enter ?? 'fade', exit: p.exit ?? 'layer', exitDur: p.exitDur || 0, full: !test || p.e - t0 <= DUR + 1e-6, slideFrom: p.slideFrom || null });
+        pieces.push({ s, d: r3(e - s), ms: p.ms, rate: p.rate || null, sfx: pieces.length ? `-${pieces.length + 1}` : '', enter: p.enter ?? 'fade', exit: p.exit ?? 'layer', exitDur: p.exitDur || 0, full: !test || p.e - t0 <= DUR + 1e-6, slideFrom: p.slideFrom || null });
       }
     }
     const ids = (p) => [`#pip-${it.id}${p.sfx}`, `#pipf-${it.id}${p.sfx}`];
@@ -415,7 +416,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
         : `<img id="pipf-${it.id}${p.sfx}" class="clip pip-frame" src="${base}kit/pip-frame.png" alt=""
        data-start="${n3(p.s)}" data-duration="${n3(p.d + pTail)}" data-track-index="${track++}"${shifted ? ` data-layout-allow-overflow style="position:absolute;left:${sdx}px;top:${sdy}px"` : ''}>`;
       pips.push(`  <div class="pip${isRise(p) ? ' pip--rise' : ''}" id="pip-${it.id}${p.sfx}" data-layout-allow-overflow${shifted ? ` style="left:${PB[0] + sdx}px;top:${PB[1] + sdy}px"` : ''}>
-    <video id="pipv-${it.id}${p.sfx}" src="${base}assets/rough.mp4" data-start="${n3(p.s)}" data-duration="${n3(p.d)}" data-media-start="${n3(p.ms)}"
+    <video id="pipv-${it.id}${p.sfx}" src="${base}assets/rough.mp4" data-start="${n3(p.s)}" data-duration="${n3(p.d)}" data-media-start="${n3(p.ms)}"${p.rate ? ` data-playback-rate="${p.rate}"` : ''}
            data-track-index="${vTrack}" muted playsinline style="left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px"></video>${pTail ? `
     <video id="pipt-${it.id}${p.sfx}" src="${base}${tail.file}" data-start="${n3(p.s + p.d)}" data-duration="${n3(pTail)}"
            data-track-index="${track++}" muted playsinline style="left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px"></video>` : ''}
@@ -588,6 +589,13 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       sfx.push(`  <audio id="${id}" src="${base}assets/sfx/${c.src ?? c.name}.wav" data-start="${n3(at)}"${clipAttrs(c)} data-track-index="${track++}" data-volume="${c.srcVolume ?? c.volume}"></audio>`);
     }
   }
+  // 疊上去的補錄（resolvePlan().retakes，file 換成 assets/retakes/ 裡對好音量的那一份）：原本那一句的底片不出聲（下面 footage.clips 的 mute），新錄音放在這裡
+  for (const c of retakes) {
+    const at = r3(c.at - t0);
+    if (at >= DUR || at + c.len <= 0) continue;
+    const ms = at < 0 ? r3(-at) : 0, st = Math.max(0, at), du = r3(Math.min(c.len - ms, DUR - st));
+    if (du > 0) sfx.push(`  <audio id="retake-${c.id}" src="${base}${c.file}" data-start="${n3(st)}" data-duration="${n3(du)}"${ms ? ` data-media-start="${n3(ms)}"` : ''} data-track-index="${track++}" data-volume="${c.volume ?? 1}"></audio>`);
+  }
   // 底樂（選用；整支片一條，--test 的片段從中間開始時用 data-media-start 接上）
   if (bed) {
     const at = r3(bed.at - t0);
@@ -620,6 +628,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     cueScript = `  <script>window.__cues = ${JSON.stringify(obj).replace(/</g, '\\u003c')};</script>\n`;
   }
   // 底片：沒有 edit 時整支一個 <video>；有 cuts／dip 時切成幾支（data-media-start 跳過剪掉的範圍）
+  // 補錄的變速段（edit.stretch）：那一支寫 data-playback-rate（畫面照比例變速、不出聲，新錄音另外一條 <audio>）
   // 049 片尾停留：底片播完接凍結在最後一格的那一小段（同一層、同一套位置；沒有聲音）
   const tailAt = tail ? r3(videoDur - t0) : null;
   const tailVideo = tail && !segCut && tailAt < DUR ? `
@@ -640,8 +649,8 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       const cFade = voiceEnd && Math.abs(c.e - videoDur) < 1e-3 ? Math.max(c.fadeOut, tail.voiceFade) : c.fadeOut;
       const fo = Math.abs(e - c.e) < 1e-6 && cFade > 0 ? ` data-fade-out="${n3(cFade)}"` : '';
       const vol = c.volume != null ? ` data-volume="${c.volume}"` : '';
-      v.push(`    <video id="rough${v.length ? `-${v.length + 1}` : ''}" src="${base}assets/rough.mp4" data-start="${n3(s - t0)}" data-duration="${n3(e - s)}" data-media-start="${n3(c.ms + (s - c.s))}"
-           data-track-index="0" data-has-audio="true"${vol}${fi}${fo} playsinline></video>`);
+      v.push(`    <video id="rough${v.length ? `-${v.length + 1}` : ''}" src="${base}assets/rough.mp4" data-start="${n3(s - t0)}" data-duration="${n3(e - s)}" data-media-start="${n3(c.ms + (s - c.s) * (c.rate || 1))}"${c.rate ? ` data-playback-rate="${c.rate}"` : ''}
+           data-track-index="0"${c.mute ? ' muted' : ` data-has-audio="true"${vol}${fi}${fo}`} playsinline></video>`);
     }
     footVideo = v.join('\n');
   }

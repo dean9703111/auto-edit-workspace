@@ -37,7 +37,7 @@ AI 回答不行，並說明專案的 `assets/` 只能讀，代表規則生效了
 
 ## 1. 檢測環境、裝工具
 
-新任務的第一個提示詞。AI 會先看你的電腦是 Mac 還是 Windows、已經有哪些工具，列出缺的清單，問你一次，同意之後一步一步裝（git、Node.js、ffmpeg、whisper-cli、auto-editor、兩組外部 Skill、工作區固定版本的 HyperFrames，以及本工作區 9 支 auto-edit Skill）。
+新任務的第一個提示詞。AI 會先看你的電腦是 Mac 還是 Windows、已經有哪些工具，列出缺的清單，問你一次，同意之後一步一步裝（git、Node.js、ffmpeg、whisper-cli、auto-editor、兩組外部 Skill、工作區固定版本的 HyperFrames，以及本工作區 10 支 auto-edit Skill）。
 裝完會跑 `hyperframes doctor`，再檢查一次，最後列出 `projects/*/assets/camera/` 和 `assets/voice/` 裡每支影片、錄音的資訊。每做完一步，AI 會回報一次進度。
 Mac 會要你輸入電腦密碼，Windows 會跳出確認視窗，都是正常的，這幾步要你自己動手。
 Windows 裝完要關掉 MiniMax Code 重開，再說一次「幫我檢測環境」。
@@ -145,7 +145,7 @@ s17、x20、x22 照提案做，其他不動。
 
 ## 4. Skill 已內建
 
-不用自己封裝。工作區附了 9 支 auto-edit Skill（原始檔在 `.agents/skills/`），第 1 步檢測環境時就裝好了。點輸入框左邊的「+」，選 Skills，看得到 `auto-edit-longform`、`auto-edit-rough` 這些就是裝好了。
+不用自己封裝。工作區附了 10 支 auto-edit Skill（原始檔在 `.agents/skills/`），第 1 步檢測環境時就裝好了。點輸入框左邊的「+」，選 Skills，看得到 `auto-edit-longform`、`auto-edit-rough` 這些就是裝好了。
 
 看不到時，貼這一句（或自己在終端機執行 `node setup/install-skills.mjs`）：
 

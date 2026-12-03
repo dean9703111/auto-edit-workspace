@@ -4,7 +4,7 @@ import {
   defaultEdit, normEdit, mergeCuts, cutTotal, outOf, cutIndexAt, joinPoints, joinFor, cleanJoins, joinOutTimes,
   fmt, fmtTC, fmtFine, parseTC, fmtSec, fmtDb, fmtDbShort, clamp, r3, dbToGain, gainAt, JOIN_TOL, DIP_DEFAULT, TC_FPS, lookCss, ownSfx, sortOwnSfx, ownSfxView,
   adjOf, setAdj, sfxSpan, SFX_MIN,
-  bedLane, bedHasMusic, bedLiveDb, BED_VOL, bedMutedAt, endingLane, outroLane, roughOf,
+  bedLane, bedHasMusic, bedLiveDb, BED_VOL, bedMutedAt, endingLane, outroLane, roughOf, timing,
 } from './model.mjs';
 import { applyCueOp, stepPlan, remapMarks, remapWordMark, fixAnchors, refsTo, refTime, replay, canInsert, canSplit, canMerge, gapAround, splitPos, anchorFor, parseRef, RULES } from './subtitles.mjs';
 import { visibleLen, richPlain, lineLens, splitItem, joinItem, parseAttrs, findSceneDef, findFxDef, toggleEmph } from './text.mjs';
@@ -174,8 +174,8 @@ app.headTail = () => {
   return { head: c.length && c[0][0] <= 0.001 ? c[0][1] : 0, tail: c.length && c[c.length - 1][1] >= app.dur - 0.001 ? c[c.length - 1][0] : app.dur };
 };
 app.nextPointAfter = (p) => {
-  const o = outOf(p.at, app.edit.cuts);
-  for (const q of app.points) if (q !== p && outOf(q.at, app.edit.cuts) > o + 0.05) return q.at;
+  const o = outOf(p.at, timing(app.edit));
+  for (const q of app.points) if (q !== p && outOf(q.at, timing(app.edit)) > o + 0.05) return q.at;
   return app.dur;
 };
 let fxCache = null;
@@ -1805,7 +1805,7 @@ function renderTimes() {
   const anyCut = app.edit.cuts.length > 0;
   $('.tc-out').hidden = !anyCut;   // 沒剪掉東西時兩個時間一樣，不用印兩次
   if (anyCut) {
-    $('#tcOut').textContent = cutIndexAt(app.t, app.edit.cuts) >= 0 ? '（剪掉）' : fmt(outOf(app.t, app.edit.cuts), 0);
+    $('#tcOut').textContent = cutIndexAt(app.t, app.edit.cuts) >= 0 ? '（剪掉）' : fmt(outOf(app.t, timing(app.edit)), 0);
     $('#tcOutDur').textContent = fmt(app.outDur + app.endDur, 0);
   }
   renderNow();
@@ -2260,6 +2260,9 @@ function syncMarkRows() {
     row.classList.toggle('em', on);
     row.classList.toggle('emw', w);
     row.querySelector('[data-mark]')?.setAttribute('aria-pressed', String(on || w));
+    // 093 補錄的開關也原地換（改字時整份不重畫，不換的話要離開輸入框才看得到）
+    const rt = row.querySelector('[data-retake]'), rtOn = retakeMarked.has(n), rtLabel = rtOn ? '🔖 補錄' : '補錄';
+    if (rt) { rt.setAttribute('aria-pressed', String(rtOn)); if (rt.textContent !== rtLabel) rt.textContent = rtLabel; }
     const x = row.querySelector('.x'), c = app.cues.find((q) => q.n === n);
     if (x && c) { const h = cueHtml(c); if (x.innerHTML !== h) x.innerHTML = h; }
   }
@@ -2374,7 +2377,7 @@ function placeEndDrag() {
 function outroTip() {
   const O = app.outroView;
   if (!O) return '沒有片尾配樂';
-  const cuts = app.edit.cuts, a = roughOf(O.outStart, cuts), len = O.outEnd - O.outStart;
+  const cuts = timing(app.edit), a = roughOf(O.outStart, cuts), len = O.outEnd - O.outStart;
   let card = Math.max(0, Math.min(app.endDur, O.outEnd - app.outDur));   // 有幾秒落在片尾卡（影片長度取到格，差不到 0.1 秒就當整張片尾卡）
   if (app.endDur - card < 0.1) card = app.endDur;
   const rel = O.relDb == null ? '' : `，設定上比人聲${O.relDb < 0 ? '小' : '大'} ${Math.abs(O.relDb).toFixed(1)} dB`;
@@ -2554,7 +2557,7 @@ function renderInspector() {
     const it = app.itemsView.find((x) => x.id === s.id), sc = sceneById(s.id);
     const type = segType(sc) || it?.type;
     kind = type === 'custom' ? customKind(sc) : (TYPE_ZH[type] || '段落'); chip = `var(--c-${type})`; title = it?.title || s.id;
-    kind = `${kind}　${it ? `${fmt(outOf(it.start, app.edit.cuts), 0)}–${fmt(outOf(it.end, app.edit.cuts), 0)}　` : ''}${s.id}`;
+    kind = `${kind}　${it ? `${fmt(outOf(it.start, timing(app.edit)), 0)}–${fmt(outOf(it.end, timing(app.edit)), 0)}　` : ''}${s.id}`;
     body = type === 'media' ? inspMedia(it, sc) : inspItem(it, sc);
   } else if (s.kind === 'cut') { kind = '剪掉的範圍'; title = rangeTitle(...app.edit.cuts[s.id]); body = inspCut(s.id); }
   else if (s.kind === 'piece') { const p = app.pieces.find((q) => q.key === s.id); kind = '主軌片段'; title = rangeTitle(p.a, p.b); body = inspRange(p.a, p.b, true); }
@@ -2623,7 +2626,7 @@ function inspCue(c) {
     <div class="ip-btns">
       ${btn('capSplit', '✂ 分割（B）', sp)}${btn('capMerge', '與下一句合併', mg)}<button class="small danger" data-act="capDel">刪除</button>
     </div>
-    <div class="ip-btns">${btn('capInsBefore', '＋ 前面新增', insB)}${btn('capInsAfter', '＋ 後面新增', insA)}<button class="small ghost" data-act="capPlay">▶ 播這句</button><button class="small ghost" data-act="capStyle" data-tip="整支影片的字幕樣式：深底白字、白字黑框…、字體、大小、粗細、上下位置（每一句一起變）">字幕樣式…</button></div>
+    <div class="ip-btns">${btn('capInsBefore', '＋ 前面新增', insB)}${btn('capInsAfter', '＋ 後面新增', insA)}<button class="small ghost" data-act="capPlay">▶ 播這句</button><button class="small" data-act="capRetake" data-tip="用麥克風重念這一句：到補錄台錄、試聽比較，可以再取代原本的聲音">🎙 補錄這句</button><button class="small" data-act="capFlag" data-tip="先標記這句講錯，不用馬上錄：補錄台可以把標記的句子匯出成 txt（第幾句、上下句），交給別人或 AI 重錄">🔖 標記講錯</button><button class="small ghost" data-act="capStyle" data-tip="整支影片的字幕樣式：深底白字、白字黑框…、字體、大小、粗細、上下位置（每一句一起變）">字幕樣式…</button></div>
     <div id="capMarkBox">${capMarkHtml(c)}</div>
   </section>
   <section class="ip-sec"><h3>跟著這句出現的畫面</h3>
@@ -2928,7 +2931,7 @@ function mediaNotes(it, sc) {
   }
   rows.sort((a, b) => a.t - b.t);
   return `<section class="ip-sec"><h3>標註${rows.length ? `（${rows.length}）` : ''}</h3>
-    ${rows.length ? `<ul class="note-list">${rows.map((r) => `<li><button class="small ghost" data-act="seekAt" data-t="${r.t}"><span class="tcv">${mmssOf(outOf(r.t, app.edit.cuts))}</span> ${esc(r.zh)}${r.text ? `：${esc(r.text)}` : ''}</button></li>`).join('')}</ul>` : '<p class="ip-note">這段沒有紅框、說明卡或運鏡。</p>'}
+    ${rows.length ? `<ul class="note-list">${rows.map((r) => `<li><button class="small ghost" data-act="seekAt" data-t="${r.t}"><span class="tcv">${mmssOf(outOf(r.t, timing(app.edit)))}</span> ${esc(r.zh)}${r.text ? `：${esc(r.text)}` : ''}</button></li>`).join('')}</ul>` : '<p class="ip-note">這段沒有紅框、說明卡或運鏡。</p>'}
     <p class="ip-note">標註在完成影片預覽才看得到。要加或要改標註：寫進修改單。</p></section>`;
 }
 function inspCut(i) {
@@ -2946,7 +2949,7 @@ function inspRange(a, b, piece) {
     <div class="ip-row"><span class="k">出點</span><span class="v tcv">${fmtFine(b)}</span></div>
     <div class="ip-row"><span class="k">長度</span><span class="v">${fmtSec(b - a)}</span></div>
     <div class="ip-btns"><button class="small danger" data-act="cutSel">✂ 剪掉這段（Delete）</button><button class="small ghost" data-act="playSel">▶ 播放</button></div>
-    <div class="ip-btns"><button class="small" data-act="gainSel" data-tip="在這個範圍加一條人聲音量線，可以單獨調大聲或小聲">調整這段人聲音量</button></div>
+    <div class="ip-btns"><button class="small" data-act="gainSel" data-tip="在這個範圍加一條人聲音量線，可以單獨調大聲或小聲">調整這段人聲音量</button><button class="small" data-act="retakeSel" data-tip="這段裡的字幕用麥克風重念：到補錄台錄、試聽比較，可以再取代原本的聲音">🎙 補錄這段的字幕</button><button class="small" data-act="markSel" data-tip="先標記這段的字幕講錯，之後在補錄台匯出 txt">🔖 標記講錯</button></div>
     ${piece ? '<p class="ip-note">這段是用分割（B）切出來的。剪掉之後播放會直接跳過。</p>' : '<p class="ip-note">按 I／O 可以用播放頭設入點、出點。</p>'}
   </section>`;
 }
@@ -3135,6 +3138,24 @@ function onInspClick(e) {
     case 'capInsAfter': return insertCue('after');
     case 'capInsBefore': return insertCue('before');
     case 'capPlay': { const c = selectedCue(); if (c) playFrom(c.start, c.end); return; }
+    // 093 補錄：選的字幕（或入出點範圍裡的字幕）加進補錄台，換到那一頁那一處
+    // capFlag＝標記這一句講錯；capMark 是 091 的「重點」開關（同名的話先對到的贏，「重點」會變成標記講錯）
+    case 'capFlag': case 'markSel': {
+      const list = act === 'capFlag' ? [selectedCue()].filter(Boolean) : app.cues.filter((c) => c.end > app.sel.a && c.start < app.sel.b);
+      if (!list.length) return;
+      fetch('/api/retake/manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: list[0].n, to: list[list.length - 1].n, mark: true }) })
+        .then((r) => r.json().then((j) => { if (!r.ok) throw new Error(j.message); b.textContent = '✓ 已標記'; toast(`已標記（共 ${j.summary?.marked ?? 1} 處）：到補錄台按「匯出標記 txt」`, 'ok', 3500); }))
+        .catch((er) => toast(`標記不了：${er.message}`, 'warn', 4000));
+      return;
+    }
+    case 'capRetake': case 'retakeSel': {
+      const list = act === 'capRetake' ? [selectedCue()].filter(Boolean) : app.cues.filter((c) => c.end > app.sel.a && c.start < app.sel.b);
+      if (!list.length) return;
+      fetch('/api/retake/manual', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: list[0].n, to: list[list.length - 1].n }) })
+        .then((r) => r.json().then((j) => { if (!r.ok) throw new Error(j.message); location.href = `/retake#${j.id}`; }))
+        .catch((e) => alert(`加不進補錄台：${e.message}`));
+      return;
+    }
     case 'capMark': return toggleMark();
     case 'capWordDel': return dropWord(Number(b.dataset.n), b.dataset.w);
     case 'capStyle': return showCapStyle();
@@ -3814,7 +3835,7 @@ function ctxMenu(h, { range = false } = {}) {
     case 'msfx': {   // 065 情緒點的音效：拖過、裁過可以還原；不要這顆照舊到分鏡表或跟 AI 說
       const m = h.sfx, mood = (app.moodView || []).find((x) => x.i === m.mood);
       return { head: `情緒點：${m.moodZh}　${m.name}`, items: [
-        { note: `不要這顆音效 → 到分鏡表的「情緒點」取消勾選，或跟 AI 說「${mmssOf(outOf(mood?.at ?? m.at, app.edit.cuts))} 的情緒點不要音效」` }, { sep: true },
+        { note: `不要這顆音效 → 到分鏡表的「情緒點」取消勾選，或跟 AI 說「${mmssOf(outOf(mood?.at ?? m.at, timing(app.edit)))} 的情緒點不要音效」` }, { sep: true },
         { label: '▶ 試聽', run: () => playSound(m.name) },
         ...(adjOf(app.edit, m.key) ? [{ label: '還原這一顆的位置和長度', off: lockWhy('sfx'), run: () => resetSfxAdj(m.key) }] : []),
       ] };
@@ -3838,7 +3859,7 @@ function ctxMenu(h, { range = false } = {}) {
   if (lane === 'bed') return { head: '背景音樂軌', items: [{ label: '調整背景音樂音量', off: lockWhy('bed') || (bedHasMusic(app.bedView) ? '' : '這一集沒有背景音樂'), run: revealBedSlider }, ...trackItems('bed')] };
   // 音效軌：空白處、情緒點（只能看）
   return { head: h.kind === 'mood' ? `情緒點：${h.mood.zh}` : '音效軌', items: [
-    ...(h.kind === 'mood' ? [{ note: `情緒點的音效在這裡不能改 → 到分鏡表的「情緒點」取消勾選，或跟 AI 說「${mmssOf(outOf(h.mood.at, app.edit.cuts))} 的情緒點不要音效」` }, { sep: true }] : []),
+    ...(h.kind === 'mood' ? [{ note: `情緒點的音效在這裡不能改 → 到分鏡表的「情緒點」取消勾選，或跟 AI 說「${mmssOf(outOf(h.mood.at, timing(app.edit)))} 的情緒點不要音效」` }, { sep: true }] : []),
     { label: '在這裡加音效', sub: soundItems(null, (name) => addOwnSfx(app.t, name)), off: lockWhy('sfx') || rough || (cutIndexAt(app.t, app.edit.cuts) >= 0 ? '這裡是剪掉的範圍，加了也不會出聲' : '') || soundsWhy() },
     ...trackItems('sfx'),
   ] };
@@ -3927,7 +3948,8 @@ function replaceAll() {
 
 // ---------- 元件 ----------
 const sim = new SimPreview({ root: $('#sim'), video: $('#simVideo'), black: $('#simBlack'), caption: $('#simCaption'), capLayer: $('#simCapLayer'), cutBadge: $('#simCutBadge'), hint: $('#simHint'), end: $('#simEnd'), endLayer: $('#simEndLayer'), endImg: $('#simEndImg'), endQuote: $('#simEndQuote'), media: $('#simMedia'), pip: $('#simPip') }, app);
-const player = new PlayerPreview($('#playerHost'), app);
+const player = new PlayerPreview($("#playerHost"), app);
+app.player = player;   // 092 量測、除錯用（window.__editor.player）
 const timeline = new Timeline($('#tlCanvas'), $('#tlTip'), app);
 app.pendingAudit = new Set();   // 改過字、還沒更新預覽的段：更新時量版面
 app.saveSeq = 0;
@@ -3977,7 +3999,8 @@ async function playFinalVideo() {
 }
 $('#exportVideo').addEventListener('click', playFinalVideo);
 $('#exportSheet').addEventListener('click', () => { if (app.finalLinks?.sheet) window.open(app.finalLinks.sheet, '_blank', 'noopener'); });
-$('#btnCover').addEventListener('click', () => { location.href = '/cover'; });   // 封面台（090；091 起和流程列的「◎ 封面」一樣在這一頁換過去，不另開網頁；修改都是自動存的）
+$('#btnCover').addEventListener('click', () => { location.href = '/cover'; });
+$('#btnRetake')?.addEventListener('click', () => { location.href = '/retake'; });   // 093 補錄台   // 封面台（090；091 起和流程列的「◎ 封面」一樣在這一頁換過去，不另開網頁；修改都是自動存的）
 $('#exportLearn').addEventListener('click', () => learnCopy());
 $('#modeNote').addEventListener('click', (e) => { if (e.target.closest('[data-learn]')) { learnCopy(); return; } if (e.target.closest('[data-play-final]')) { e.preventDefault(); playFinalVideo(); } });
 for (const sel of ['#logIssues', '#exportIssues']) $(sel).addEventListener('click', (e) => {
@@ -4340,7 +4363,7 @@ function rqInfo(id) {
   const it = app.itemsView.find((x) => x.id === id), sc = sceneById(id);
   if (!sc && /^t\d+$/.test(id)) {
     const g = gapInfo(id);
-    return { id, it: { start: g.start, end: g.end }, sc: null, type: 'gap', gap: true, label: '這裡只有講者，想加畫面', what: '沒有卡片的講解（想加畫面）', shown: '這裡只有講者', file: null, out: [outOf(g.start, app.edit.cuts), outOf(g.end, app.edit.cuts)], span: `${fmtTC(g.start)} → ${fmtTC(g.end)}`, subs: g.subs };
+    return { id, it: { start: g.start, end: g.end }, sc: null, type: 'gap', gap: true, label: '這裡只有講者，想加畫面', what: '沒有卡片的講解（想加畫面）', shown: '這裡只有講者', file: null, out: [outOf(g.start, timing(app.edit)), outOf(g.end, timing(app.edit))], span: `${fmtTC(g.start)} → ${fmtTC(g.end)}`, subs: g.subs };
   }
   if (!sc) return null;
   const type = segType(sc);
@@ -4349,7 +4372,7 @@ function rqInfo(id) {
   const subs = it ? app.cues.filter((c) => c.end > it.start + 0.05 && c.start < it.end - 0.05) : [];
   // 修改單寫從工作區根目錄起算的路徑（rqFile）：AI 在根目錄執行，不用猜相對誰
   return { id, it, sc, type, label: it?.title || it?.label || '', what: rqWhat(sc, names), shown: rqShown(sc, names), file: rqFile(sc, app.server?.project?.dir || ''),
-    out: it ? [outOf(it.start, app.edit.cuts), outOf(it.end, app.edit.cuts)] : null, span: rqSpan(sc), subs };
+    out: it ? [outOf(it.start, timing(app.edit)), outOf(it.end, timing(app.edit))] : null, span: rqSpan(sc), subs };
 }
 // 存檔、剪貼簿複製、AI 生成是三件事，只有 API 的回報代表 AI 已開始。
 // carried＝AI 還在改的時候又複製了新的修改單，舊那一版還在生成中的段（伺服器帶著走，照樣顯示生成中、改完記得到）
@@ -4720,9 +4743,9 @@ function renderSegList() {
   let shown = 0, lastCh = null;
   for (const it of app.itemsView) {
     const sc = sceneById(it.id);
-    const outT = outOf(it.start, app.edit.cuts);
+    const outT = outOf(it.start, timing(app.edit));
     if (sc && isChapter(sc)) lastCh = sc.slots?.title ? `${sc.slots.title}${sc.slots.sub ? `　${sc.slots.sub}` : ''}` : it.id;
-    const hit = !q || (at != null ? at >= outT && at < outOf(it.end, app.edit.cuts) : `${it.id} ${it.title} ${segCues(it)}`.toLowerCase().includes(q));
+    const hit = !q || (at != null ? at >= outT && at < outOf(it.end, timing(app.edit)) : `${it.id} ${it.title} ${segCues(it)}`.toLowerCase().includes(q));
     if (!hit) continue;
     if (lastCh && !q) { out.push(`<li class="side-ch">${esc(lastCh)}</li>`); lastCh = null; }
     const mark = app.rqMark?.(it.id);
@@ -4738,6 +4761,26 @@ function renderSegList() {
 const segCues = (it) => app.cues.filter((c) => c.end > it.start + 0.05 && c.start < it.end - 0.05).map((c) => c.text).join(' ');
 
 let cueEditing = null;   // 字幕分頁正在改哪一句（點那句才進去，離開輸入框就清掉）
+// 093 字幕分頁的「補錄」：哪幾句標記了要重錄（補錄台的標記；照句號）
+let retakeMarked = new Set();
+async function loadRetakeMarks() {
+  try {
+    const d = await fetch('/api/retake', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+    retakeMarked = new Set((d?.items || []).filter((x) => x.state?.mark).flatMap((x) => x.ns || []));
+    renderCueList();
+  } catch { /* 補錄台不在（舊服務、示範頁）：按鈕照樣顯示 */ }
+}
+setTimeout(loadRetakeMarks, 800);
+async function toggleRetakeMark(n) {
+  try {
+    const r = await fetch('/api/retake/mark-cue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ n, on: !retakeMarked.has(n) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.message);
+    if (j.on) retakeMarked.add(n); else retakeMarked.delete(n);
+    renderCueList();
+    toast(j.on ? `第 ${n} 句加進補錄台（共標記 ${j.summary?.marked ?? 1} 處）：頁首「補錄台」去錄，或在那裡匯出標記 txt` : `第 ${n} 句取消補錄標記`, 'ok', 3200);
+  } catch (e) { toast(`標記不了：${e.message}`, 'warn', 4000); }
+}
 function renderCueList() {
   const raw = $('#cueSearch').value.trim(), q = raw.toLowerCase(), n = /^#?(\d+)$/.exec(raw)?.[1];
   const sel = app.selection?.kind === 'cue' ? app.selection.id : null;
@@ -4749,7 +4792,7 @@ function renderCueList() {
   $('#cueList').innerHTML = list.map((c) => {
     const isSel = sel === c.n, over = visibleLen(c.text) > max, em = app.isMark(c.n), emw = app.hasWords(c.n);
     const text = cueEditing === c.n ? `<input class="cue-edit${over ? ' over' : ''}" value="${esc(c.text)}" data-orig="${esc(c.text)}" aria-label="改第 ${c.n} 句字幕">` : `<span class="x${over ? ' over' : ''}">${cueHtml(c)}</span>`;
-    return `<li class="side-row cue${isSel ? ' sel' : ''}${em ? ' em' : ''}${emw ? ' emw' : ''}" data-cue="${c.n}"><span class="t">${mmssOf(outOf(c.start, app.edit.cuts))}</span>${text}<button type="button" class="cue-mark" data-mark tabindex="-1" aria-pressed="${em || emw}" aria-label="第 ${c.n} 句重點字幕" data-tip="重點字幕：這一則改用主色底的重點樣式（選到這一句時按 H）。只要標幾個字：點這一句改字，選那幾個字再按這裡（或 ${EMPH_KEY}）">重點</button></li>`;
+    return `<li class="side-row cue${isSel ? ' sel' : ''}${em ? ' em' : ''}${emw ? ' emw' : ''}" data-cue="${c.n}"><span class="t">${mmssOf(outOf(c.start, timing(app.edit)))}</span>${text}<button type="button" class="cue-mark" data-mark tabindex="-1" aria-pressed="${em || emw}" aria-label="第 ${c.n} 句重點字幕" data-tip="重點字幕：這一則改用主色底的重點樣式（選到這一句時按 H）。只要標幾個字：點這一句改字，選那幾個字再按這裡（或 ${EMPH_KEY}）">重點</button><button type="button" class="cue-mark cue-rt" data-retake tabindex="-1" aria-pressed="${retakeMarked.has(c.n)}" aria-label="第 ${c.n} 句標記補錄" data-tip="要重錄：標記起來加進補錄台（再按一次取消）。補錄台可以直接錄，或匯出標記 txt">${retakeMarked.has(c.n) ? '🔖 補錄' : '補錄'}</button></li>`;
   }).join('') || `<li class="side-ch">${marksOnly && !q ? '還沒有重點字幕：按上面的「重點」回到全部，點任何一句右邊的「重點」（只標幾個字：點那一句、選字再按「重點」）' : '沒有符合的字幕'}</li>`;
   $('#cueCount').textContent = q || marksOnly ? `找到 ${list.length} 句` : `${list.length} 句`;
   syncMarkRows();
@@ -4822,12 +4865,13 @@ $('#cueMarksOnly').addEventListener('click', () => { marksOnly = !marksOnly; ren
 // 點一句跳過去：停在那一句裡面（r8）。停在起點的話，播放器對齊到前一格，完成影片預覽顯示的是上一句，邊改邊看會對不上
 const cueSeekT = (c) => Math.min(c.start + 0.05, (c.start + c.end) / 2);
 // 重點字幕的開關：按下去不搶焦點（正在改字的那一句照樣可以標，游標留在原地）
-$('#cueList').addEventListener('mousedown', (e) => { if (e.target.closest('[data-mark]')) e.preventDefault(); });
+$('#cueList').addEventListener('mousedown', (e) => { if (e.target.closest('[data-mark], [data-retake]')) e.preventDefault(); });
 $('#cueList').addEventListener('click', (e) => {
   const row = e.target.closest('[data-cue]');
   if (!row || e.target.matches('.cue-edit')) return;
   const n = Number(row.dataset.cue), c = app.cues.find((x) => x.n === n);
   if (!c) return;
+  if (e.target.closest('[data-retake]')) { toggleRetakeMark(n); return; }
   if (e.target.closest('[data-mark]')) {
     // 沒在播放就跳到那一句，預覽畫面上馬上看得到重點樣式；播放中不打斷
     if (!engine().playing && cueEditing == null) { app.seek(cueSeekT(c)); timeline.reveal(c.start, c.end); app.select({ kind: 'cue', id: n }, { lane: 'cap' }); }

@@ -104,14 +104,17 @@ import { CAP_FONTS, EXTRA_FONT_FILES, fontFiles, fontLicense } from './lib/capti
 import { resolvePlan, formatReport, pipGeometry, sceneSfxCues, jsonItems, jsonTop, outroClip, outroLine } from './lib/plan.mjs';
 import { buildMain, buildPreview, KIT_LINKS, withTheme } from './lib/main.mjs';
 import { prepareTail, liveSource } from './lib/tail.mjs';
-import { run, probeDuration, probeMedia, encodeFootage, encodeMedia, encodeRetime, redactImage, blackDetect, extractFrames, rawFrame, writeJpg, transcriptFresh, sceneScores } from './lib/ff.mjs';
+import { run, probeDuration, probeMedia, useProbeCache, saveProbeCache, encodeFootage, encodeMedia, encodeRetime, redactImage, blackDetect, extractFrames, rawFrame, writeJpg, transcriptFresh, sceneScores } from './lib/ff.mjs';
 import { speechPauses } from './lib/speech.mjs';
 import { hfShim } from './lib/hf.mjs';
 import { mediaJobs, MEDIA_KEYS, MEDIA_FIELDS, SWITCH, pickSwitches, switchTimes } from './lib/media.mjs';
 import { DEFAULT_EDIT } from './lib/edit.mjs';
 import { readSpeaker, applySpeaker, speakerIssues } from './lib/speaker.mjs';
 import { encodeFootagePolished, audioKey, readStamp, stampMatches, audioReportLines, renderBgmClip, LOUD_TEXT } from './lib/audio.mjs';
-import { bedPlan, renderBedClip, bedLine, bedDucks, bedJson, writeBedInfo, writeEndInfo, partBoostDb } from './lib/music.mjs';
+import { appliedRetakes, retakeKey, overlayRetakes, overlayAssets } from './lib/retake.mjs';
+import { parseSrtBlocks, writeSrt } from './editor/server/write.mjs';
+import { cjkSpace } from './editor/text.mjs';
+import { bedPlan, renderBedClip, bedLine, bedDucks, bedJson, bedDips, writeBedInfo, writeEndInfo, partBoostDb } from './lib/music.mjs';
 import { soundOf, liveFingerprint, LIVE_INFO, LIVE_INFO_V } from './editor/live-sound.mjs';
 import { prepareEnding, endingLines } from './lib/ending.mjs';
 import { ensureLook, lookCheck, lookKey } from './lib/look.mjs';
@@ -464,6 +467,16 @@ function recordScreenFrame(P, flags, log) {
   if (ch.length) log(ok(`plan.json：screenFrame＝${JSON.stringify(r.record)}（照 shared/setting.json 的 screenFrame 記下來${r.frame.auto ? `，量字幕上緣 y ${r.frame.capTop}` : ''}；之後這一集照這一份，要改用 build.mjs --set "screenFrame.scale=…"）`));
 }
 
+// rough.srt 每一則：中文和英文、數字之間補半形空格（只改有缺的那幾則，其他原封不動）→ 補了幾則
+function fixCjkSpaces(srtFile) {
+  const text = fs.readFileSync(srtFile, 'utf8');
+  const B = parseSrtBlocks(text);
+  const cues = B.blocks.map(({ n, start, end, text: t }, i) => ({ n, start, end, text: cjkSpace(t), src: i }));
+  const n = cues.filter((c, i) => c.text !== B.blocks[i].text).length;
+  if (n) fs.writeFileSync(srtFile, writeSrt(text, cues));
+  return n;
+}
+
 function loadInputs(P) {
   if (!fs.existsSync(P.plan)) throw new Error(`找不到 ${rel(P.plan)} → 先跑 build.mjs --scaffold 拿分鏡素材、寫草稿，再 --merge-drafts（格式見 shared/template/USAGE.md 3.2）`);
   let plan;
@@ -750,12 +763,18 @@ function autofixDry(P, flags) {
 }
 
 // resolver：--check 準備好輸入後不檢查，改回傳 check(plan)（lib/autofix.mjs 反覆驗證改過的 plan 用；不寫檔）
-export function build(flags, { log = console.log, delegateEncode = false, resolver = false } = {}) {
+export function build(flags, opts = {}) {
+  try { return buildNow(flags, opts); } finally { saveProbeCache(); }   // 這次問過 ffprobe 的檔記下來，下次 build 不用再問
+}
+function buildNow(flags, { log = console.log, delegateEncode = false, resolver = false } = {}) {
   const P = pathsFrom(flags);
+  if (P.out) useProbeCache(path.join(P.out, '.cache', 'probe.json'));
   const json = !!(flags.check && flags.json);
   if (json) log = () => {};
   if (P.project) log(`專案：${rel(P.project)}`);
   if (!flags.check && !flags.prepare) recordScreenFrame(P, flags, log);
+  // 093 字幕中文和英文、數字之間的半形空格：build 直接補進 rough.srt（#N@詞 找詞時不看空白，補了不影響）；--check 不寫檔
+  if (!flags.check && !resolver && fs.existsSync(P.srt)) { const n = fixCjkSpaces(P.srt); if (n) log(`✓ 字幕補半形空格 ${n} 則（中文和英文、數字之間；寫回 ${rel(P.srt)}）`); }
   const { plan, cues, planText, srtText } = loadInputs(P);
   if (!flags.check && !flags.prepare && plan.scenes === undefined) throw new Error('plan.json 還沒有 scenes → 先跑 build.mjs --scaffold，照 work/分鏡素材/ 寫段落');
   // 背景的底片處理還在跑：等它，不要重複編碼（--scaffold 開的；長片約幾分鐘）。
@@ -803,9 +822,12 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   const cp = readCutpoints(P);
   // 聲音處理（響度標準化＋剪接點微淡化）的戳記：來源、剪接點、參數任一變了就重新編碼底片
   const audioOpts = { loudnorm: !flags['no-loudnorm'], declick: !flags['no-declick'], level: plan.edit?.level === true };
+  // 093 補錄：套用過的新錄音在重新編碼底片時接進人聲（換了就重新編碼）
+  const retakes = P.project ? appliedRetakes(P.project) : [];
+  const retakeSig = P.project ? retakeKey(P.project) : null;
   const stampFile = path.join(P.out, '.cache', 'footage-audio.json');
   const stamp = readStamp(stampFile);
-  const wantKey = fs.existsSync(footSrc) ? audioKey({ src: footSrc, cutpoints: cp.list.map((c) => c.at), ...audioOpts, frame: plan.frame ?? null, look: look?.key ?? null, format: C.format }) : null;
+  const wantKey = fs.existsSync(footSrc) ? audioKey({ src: footSrc, cutpoints: cp.list.map((c) => c.at), ...audioOpts, frame: plan.frame ?? null, look: look?.key ?? null, format: C.format, retakes: retakeSig }) : null;
   // 戳記也記底片本身的大小與時間：對不上（被別的行程寫過）就重新編碼。舊專案的戳記沒有這一欄，照舊算數
   const assetSame = (st) => { if (!st?.asset) return true; const a = fs.statSync(assetVideo); return a.size === st.asset.size && Math.abs(a.mtimeMs - st.asset.mtimeMs) < 2; };
   const fresh = !flags.reencode && fs.existsSync(assetVideo) && (!fs.existsSync(footSrc) || (fs.statSync(assetVideo).mtimeMs >= fs.statSync(footSrc).mtimeMs && stampMatches(stamp, wantKey) && assetSame(stamp)));
@@ -813,7 +835,9 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   if (!fresh && delegateEncode) return { ok: false, needEncode: true };   // cli 走背景工作（同時只有一條在寫、前景等太久結束碼 75）
   const projectDir = mediaRoot(P);
   const projectRel = projectDir ? projectLabel(P, projectDir) : 'projects/<專案>';
-  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C });
+  // 疊上去的補錄（補錄台套用、放得進原本位置的）：不進底片——原本那一句靜音、新錄音另外放一條聲音（resolvePlan 的 retakes）
+  const overlayList = P.project ? overlayRetakes(P.project) : [];
+  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C, retakes: overlayList });
 
   // --check：不寫檔（只寫偵測快取）
   if (flags.check) {
@@ -855,7 +879,7 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
     }
     printIssues(res, log, flags);
     for (const w of capW) log(`⚠ ${w}`);
-    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip), ...endingLines(res.ending)] }, flags));
+    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade), ...endingLines(res.ending)] }, flags));
     log(res.errors.length ? `\n未通過：${res.errors.length} 個錯誤（✖），${res.warnings.length + capW.length} 個提醒（⚠）。照 → 後面的建議改 plan.json 再跑一次。` : `\n通過：${res.items.length} 段，${res.warnings.length + capW.length} 個提醒（⚠）。`);
     return { ok: !res.errors.length, res };
   }
@@ -871,8 +895,8 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   let encoded = false, audioInfo = null;
   if (look) for (const l of look.report) log(l);
   if (!fresh) {
-    log(`重新編碼底片 → ${rel(assetVideo)}（30fps、每秒一個關鍵影格${audioOpts.loudnorm ? `、人聲調到 ${LOUD_TEXT}` : ''}${audioOpts.declick && cp.list.length ? '、剪接點微淡化' : ''}${audioOpts.level ? '、人聲大小聲拉平' : ''}）…`);
-    audioInfo = encodeFootagePolished(footSrc, assetVideo, { cacheDir: path.join(P.out, '.cache'), cutpoints: cp.list.map((c) => c.at), ...audioOpts, crop: frameCrop(plan, footSrc), lut: look?.lut ?? null, canvas: C,
+    log(`重新編碼底片 → ${rel(assetVideo)}（30fps、每秒一個關鍵影格${audioOpts.loudnorm ? `、人聲調到 ${LOUD_TEXT}` : ''}${audioOpts.declick && cp.list.length ? '、剪接點微淡化' : ''}${audioOpts.level ? '、人聲大小聲拉平' : ''}${retakes.length ? `、${retakes.length} 處補錄` : ''}）…`);
+    audioInfo = encodeFootagePolished(footSrc, assetVideo, { cacheDir: path.join(P.out, '.cache'), cutpoints: cp.list.map((c) => c.at), ...audioOpts, retakes, crop: frameCrop(plan, footSrc), lut: look?.lut ?? null, canvas: C,
       onMeasure: () => log('量人聲響度（第一次會花一點時間，之後用快取）…') });
     fs.mkdirSync(path.dirname(stampFile), { recursive: true });
     const assetSt = fs.statSync(assetVideo);
@@ -991,7 +1015,9 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   let bed = null;
   if (bp) {
     let r;
-    try { r = renderBedClip(res.bed.file, path.join(P.out, 'assets'), { dur: bp.dur, gainDb: res.bed.gainDb, key: res.tm?.cuts?.length ? null : assetVideo, fadeIn: bp.fadeIn, fadeOut: bp.fadeOut }); }
+    // 094 章節卡那幾秒底樂收掉（只聽章節音效）：卡片開始前淡出完、結束後淡入
+    res.bedDips = chapterDips(res, bp, lib.chapterFade);
+    try { r = renderBedClip(res.bed.file, path.join(P.out, 'assets'), { dur: bp.dur, gainDb: res.bed.gainDb, key: res.tm?.cuts?.length ? null : assetVideo, fadeIn: bp.fadeIn, fadeOut: bp.fadeOut, dips: res.bedDips, dipFade: lib.chapterFade }); }
     catch (e) { log(`✖ 底樂（${res.bed.music}）：${e.message}；這一集不要底樂就在 plan.json 第一層寫 "bed": { "music": null }`); return { ok: false, res }; }
     bed = { file: posix(path.relative(P.out, r.file)), at: 0, dur: r.dur };
   }
@@ -1004,7 +1030,8 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   const mt = ensureMattes({ outDir: P.out, root: path.resolve(HERE, '..', '..', '..'), items: res.items, tm: res.tm, assetVideo, log, speakerBox: res.globals.speakerBox });
   if (mt.made || mt.reused) log(`人物去背層：${mt.made + mt.reused} 段（新做 ${mt.made}、沿用 ${mt.reused}）`);
   if (mt.problems.length) { for (const x of mt.problems) log(`✖ [${x.id}] ${x.msg}`); return { ok: false, res }; }
-  const mainOpts = { items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [] };
+  const mainOpts = { items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
+  if (mainOpts.retakes.length) log(`補錄：${mainOpts.retakes.length} 處新錄音疊在原本那一句上（初剪、底片都沒動）`);
   const main = buildMain({ ...mainOpts, captions: cap });
   let test = null;
   if (flags.test) {
@@ -1129,7 +1156,7 @@ export function build(flags, { log = console.log, delegateEncode = false, resolv
   // 032 C10：寫完專案的 index.html 記一筆（一般 build、--storyboard、--review 都走這裡）；--out 指到別處時不是這個專案的產物，不記
   if (P.project && path.resolve(P.out) === path.join(P.project, 'work', 'hyperframes')) markStep(P.project, 'build');
 
-  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip), ...endingLines(res.ending)] }, flags));
+  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade), ...endingLines(res.ending)] }, flags));
   log(`\n產生：${W.res.written.length} 個檔（沒變 ${W.res.same.length}）；kit 更新 ${kitN} 個檔${mediaN ? `；插入素材更新 ${mediaN} 個` : ''}${removed.length ? `；刪掉舊檔 ${removed.join('、')}` : ''}`);
   if (W.res.skipped.length) log(`⚠ 這些檔被手改過，沒有覆寫：${W.res.skipped.join('、')} → 把改動搬進 plan.json 後加 --force`);
   if (test) {
@@ -1293,9 +1320,11 @@ export function errorJson(message) {
 }
 
 // 底樂的報告行：有設定（plan.json 的 bed 或工作區預設）才印，沒設定的人看不到這一行
-function bedTail(res, clip) {
+const chapterDips = (res, bp, fade) => (bp ? bedDips(res.items.filter((x) => x.key === 'chapter' && x.start != null), { fade, dur: bp.dur }) : []);
+function bedTail(res, clip, fade = 0) {
   if (!res.bed) return [];
-  return [bedLine(res.bed, bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null }), { ducked: !res.tm?.cuts?.length })];
+  const bp = bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null });
+  return [bedLine(res.bed, bp, { ducked: !res.tm?.cuts?.length, dips: res.bed.music && !res.bed.muted ? chapterDips(res, bp, fade) : [], dipFade: fade })];
 }
 // --check --json 的 bed（057 剪輯台的背景音樂軌）：鋪的範圍、淡入淡出和上面那一行同一套算法；壓低的區間照字幕與 rough.mp4 量的說話停頓
 function bedJsonOf(res, clip, cues) {

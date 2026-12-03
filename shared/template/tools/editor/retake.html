@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>補錄台</title>
+<link rel="icon" href="/editor/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/kit/fonts.css">
+<link rel="stylesheet" href="/kit/brand.css">
+<link rel="stylesheet" href="/editor/editor.css">
+<style>
+  body.rt { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .rt-top { display: flex; align-items: center; gap: 12px; margin-left: auto; flex-wrap: wrap; }
+  .rt-prog { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); }
+  .rt-prog .bar { width: 140px; height: 8px; border-radius: 4px; background: var(--plate); overflow: hidden; display: flex; }
+  .rt-prog .bar i { display: block; height: 100%; }
+  .rt-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr) 390px; }
+  .rt-list { border-right: 1px solid var(--line); background: var(--bg2); display: flex; flex-direction: column; min-height: 0; }
+  .rt-filters { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+  .rt-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; min-height: 28px; background: transparent; border: 1px solid var(--line2); }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+  .rt-items { list-style: none; margin: 0; padding: 8px; overflow: auto; display: grid; gap: 6px; align-content: start; }
+  .rt-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 9px; background: var(--card); border: 1px solid transparent; cursor: pointer; text-align: left; width: 100%; color: var(--ink); }
+  .rt-item:hover { border-color: var(--line2); }
+  .rt-item[aria-current="true"] { background: #2B3A63; border-color: var(--accent); }
+  .rt-item.done { opacity: .6; }
+  .rt-dot { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; border: 1.5px solid var(--line2); }
+  .rt-dot.pending { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .rt-dot.applied { background: var(--good); color: #06210F; border-color: var(--good); }
+  .rt-dot.done { background: var(--plate); color: var(--mute); }
+  .rt-meta { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--mute); }
+  .rt-meta .t { font-family: var(--mono); }
+  .tag { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+  .tag.content { background: rgba(255,138,141,.18); color: #FF8A8D; }
+  .tag.pron { background: rgba(255,212,0,.16); color: #FFD400; }
+  .tag.manual { background: rgba(59,130,246,.2); color: #8CB8FF; }
+  .tag.mark { background: rgba(255,212,0,.22); color: #FFD400; }
+  button.markBtn[aria-pressed="true"] { background: rgba(255,212,0,.2); border-color: #FFD400; color: #FFD400; font-weight: 700; }
+  .rt-mark { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 10px; background: rgba(255,212,0,.08); border: 1px solid rgba(255,212,0,.35); font-size: 13px; }
+  .rt-mark input { flex: 1; font-size: 14px; }
+  .tag.cam { background: rgba(255,255,255,.12); color: var(--mute); }
+  .rt-line { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rt-hint { font-size: 12px; color: var(--mute); }
+  .rt-main { min-width: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+  .rt-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .rt-head h1 { margin: 0; font-size: 21px; }
+  .rt-tools { display: inline-flex; gap: 6px; flex-wrap: nowrap; white-space: nowrap; margin-left: auto; }
+  .rt-tools button { min-height: 28px; }
+  .rt-head .n { font-size: 13px; color: var(--mute); }
+  .rt-stage { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }
+  .rt-video { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .rt-video.portrait { aspect-ratio: 9 / 16; max-height: 420px; justify-self: center; width: auto; }
+  .rt-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .rt-video .cap { position: absolute; left: 0; right: 0; bottom: 6%; display: flex; justify-content: center; pointer-events: none; }
+  .rt-video .cap span { background: rgba(7,11,20,.82); padding: 4px 12px; border-radius: 6px; font-size: 17px; font-weight: 700; }
+  .rt-video .badge { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 700; background: rgba(7,11,20,.85); }
+  .rt-video .badge.new { background: var(--good); color: #06210F; }
+  .rt-side { display: grid; gap: 8px; }
+  .rt-side button { justify-content: space-between; display: flex; width: 100%; }
+  .kbd { font-family: var(--mono); font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line2); background: rgba(255,255,255,.08); font-weight: 400; }
+  .primary .kbd { border-color: rgba(0,0,0,.25); background: rgba(0,0,0,.08); }
+  .rt-diff { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 12px; padding: 12px 14px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); font-size: 16px; line-height: 1.6; align-items: baseline; }
+  .rt-diff .lab { font-size: 12px; color: var(--mute); }
+  .rt-diff .why { grid-column: 1 / -1; font-size: 13px; color: var(--accent-text); }
+  .d-add { background: rgba(47,179,107,.25); color: var(--good-kw); border-radius: 3px; padding: 0 1px; }
+  .d-del { background: rgba(224,32,42,.25); color: var(--warn-kw); text-decoration: line-through; border-radius: 3px; padding: 0 1px; }
+  .rt-subs { display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); }
+  .sub-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto auto 92px; gap: 8px; align-items: center; }
+  .sub-row .rt-range { white-space: nowrap; }
+  .sub-row .rt-range.drop { color: var(--mute); }
+  .sub-row .sn { font-size: 12px; color: var(--mute); font-family: var(--mono); }
+  .sub-row input { width: 100%; font-size: 15px; padding: 5px 8px; }
+  .sub-row.ctx input { font-size: 13px; color: var(--mute); }
+  .sub-row.main input { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  .sub-row .cnt { font-size: 12px; color: var(--mute); min-width: 48px; text-align: right; }
+  .sub-row .cnt.over { color: #FFD400; }
+  .sub-row.saved input { border-color: var(--good); }
+  @keyframes rt-spin { to { transform: rotate(360deg); } }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.2); border-top-color: var(--accent); animation: rt-spin .8s linear infinite; flex: none; }
+  .rt-busy { display: grid; gap: 8px; padding: 14px; border-radius: 12px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+  .rt-busy .h { display: flex; gap: 10px; align-items: center; font-weight: 700; }
+  .rt-busy ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; font-size: 13px; color: var(--mute); }
+  .rt-busy li.now { color: var(--ink); font-weight: 700; } .rt-busy li.ok { color: var(--good-kw); }
+  .rt-job { display: flex; gap: 12px; align-items: center; padding: 10px 18px; background: rgba(255,212,0,.12); border-bottom: 1px solid rgba(255,212,0,.4); font-size: 14px; }
+  .rt-job.err { background: rgba(224,32,42,.15); border-color: rgba(224,32,42,.5); }
+  .rt-job.done { background: rgba(47,179,107,.14); border-color: rgba(47,179,107,.5); }
+  .rt-job .bar { flex: 1; max-width: 420px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .rt-job .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .rt-job .bar.ind i { width: 35% !important; animation: rt-ind 1.2s ease-in-out infinite; }
+  @keyframes rt-ind { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  .rt-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .rt-choice { white-space: normal; display: flex; flex-direction: column; gap: 6px; align-items: stretch; text-align: left; padding: 10px 12px; min-height: 86px; border-radius: 10px; background: var(--card); }
+  .rt-choice b { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; font-size: 15px; }
+  .rt-choice b .kbd { flex: none; }
+  .rt-choice small { font-size: 12px; line-height: 1.5; color: var(--mute); }
+  .rt-choice[aria-checked="true"] { background: #2B3A63; border: 2px solid var(--accent); }
+  .rt-panel { padding: 12px 14px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); display: grid; gap: 8px; }
+  .rt-panel label { display: grid; gap: 3px; font-size: 12px; color: var(--mute); }
+  .rt-panel input[type="text"] { width: 100%; font-size: 15px; }
+  .rt-panel .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .rt-panel input[type="number"] { width: 90px; }
+  .rt-rec { border-left: 1px solid var(--line); background: var(--bg3); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+  .rt-rec.off > :not(.rt-off-msg) { opacity: .45; pointer-events: none; }
+  .rt-off-msg { font-size: 13px; color: var(--mute); padding: 8px 10px; border-radius: 8px; background: var(--card); }
+  .rt-mic { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+  .rt-mic .meter, .mic-row .meter { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--good) 0%, var(--good) 70%, #FFD400 92%, var(--warn) 100%); transition: width .08s linear; }
+  .rt-prompt { padding: 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line2); display: grid; gap: 6px; }
+  .rt-prompt .say { font-size: 22px; line-height: 1.55; font-weight: 700; margin: 0; }
+  .rt-prompt .say mark { background: rgba(255,212,0,.25); color: inherit; border-radius: 4px; padding: 0 2px; }
+  .rt-prompt textarea { width: 100%; font-size: 17px; }
+  .rt-prompt .sub { font-size: 12px; color: var(--mute); display: flex; justify-content: space-between; gap: 8px; }
+  .rt-timer { display: flex; align-items: baseline; gap: 10px; }
+  .rt-timer .big { font-family: var(--mono); font-size: 34px; font-weight: 700; }
+  .rt-timer .tg { font-size: 13px; color: var(--mute); }
+  .rt-track { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); }
+  .rt-track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--warn); border-radius: 4px; }
+  canvas.wave { width: 100%; height: 52px; display: block; background: var(--bg2); border-radius: 8px; }
+  #recBtn { min-height: 50px; font-size: 16px; font-weight: 700; justify-content: center; display: flex; gap: 8px; align-items: center; }
+  #recBtn.rec { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .rt-count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; font-weight: 900; background: rgba(0,0,0,.45); }
+  .rt-takes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .rt-take { padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); display: grid; gap: 6px; }
+  .rt-take.on { background: #2B3A63; border: 2px solid var(--accent); }
+  .rt-take .h { display: flex; gap: 8px; align-items: center; }
+  .rt-take .h b { font-size: 15px; }
+  .rt-take .h small { color: var(--mute); font-size: 12px; }
+  .rt-take ul { list-style: none; margin: 0; padding: 0 0 0 26px; display: grid; gap: 2px; font-size: 13px; }
+  .ok { color: var(--good-kw); } .bad { color: #FFD400; } .unk { color: var(--mute); }
+  .rt-opts { display: grid; gap: 6px; font-size: 13px; color: var(--mute); border-top: 1px solid var(--line); padding-top: 10px; }
+  .rt-opts label { display: flex; gap: 8px; align-items: center; }
+  .rt-foot { border-top: 1px solid var(--line); background: var(--bg2); padding: 6px 16px; display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--mute); }
+  .rt-msg { font-size: 13px; color: var(--mute); white-space: pre-line; }
+  .rt-msg.err { color: var(--warn-kw); }
+  .rt-empty { flex: 1; padding: 40px; text-align: center; color: var(--mute); line-height: 1.8; }
+  dialog.mic { width: min(720px, 94vw); background: var(--bg2); color: var(--ink); border: 1px solid var(--line2); border-radius: 14px; padding: 0; }
+  dialog.mic::backdrop { background: rgba(0,0,0,.6); }
+  .mic-body { padding: 18px 20px; display: grid; gap: 12px; }
+  .mic-body h2 { margin: 0; font-size: 19px; }
+  .mic-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .mic-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 180px; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+  .mic-row.on { border: 2px solid var(--accent); background: #2B3A63; }
+  .mic-row .nm { display: grid; gap: 2px; }
+  .mic-row .nm small { color: var(--mute); font-size: 12px; }
+  .mic-row select { font-size: 12px; }
+  .mic-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
+  @media (max-width: 1200px) { .rt-grid { grid-template-columns: 280px minmax(0, 1fr) 340px; } .rt-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-stage { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body class="rt">
+<header class="topbar">
+  <div class="brandmark">
+    <span class="logo" aria-hidden="true">錄</span>
+    <div class="titles"><h1>補錄台</h1><div class="sub" id="projName">載入中…</div></div>
+  </div>
+  <div class="save-state" id="saveState" data-state="loading" role="status"><span class="dot"></span><span class="txt">載入中…</span></div>
+  <div class="rt-top">
+    <div class="rt-prog" id="prog"></div>
+    <button id="micBtn" class="ghost" title="換麥克風">🎙 <span id="micName">選麥克風</span></button>
+    <button class="ghost" id="backBtn" onclick="location.href='/'">回剪輯台</button>
+    <button id="exportBtn" title="把標記的句子匯出成純文字（第幾句、上下句、備註），交給別人或 AI 重錄">匯出標記 txt</button>
+    <button id="undoBtn" class="ghost" hidden title="把上一次套用整批放回去（初剪、字幕、逐字稿、plan.json）">還原上一次套用</button>
+    <button id="applyBtn" class="primary" disabled>套用</button>
+  </div>
+</header>
+
+<div class="rt-job" id="job" role="status" aria-live="polite" hidden></div>
+<div class="rt-grid" id="grid" hidden>
+  <aside class="rt-list" aria-label="要處理的地方">
+    <div class="rt-filters">
+      <div class="rt-chips" role="group" aria-label="狀態" id="fState"></div>
+      <div class="rt-chips" role="group" aria-label="種類" id="fKind"></div>
+    </div>
+    <ol class="rt-items" id="items"></ol>
+  </aside>
+
+  <main class="rt-main" id="main"></main>
+
+  <aside class="rt-rec" id="rec" aria-label="補錄"></aside>
+</div>
+<div class="rt-empty" id="empty" hidden></div>
+
+<footer class="rt-foot">
+  <span><span class="kbd">N</span>／<span class="kbd">P</span> 下一處／上一處</span>
+  <span><span class="kbd">O</span> 聽原本（<span class="kbd">Shift</span>＋O 連前後）</span>
+  <span><span class="kbd">R</span> 錄</span><span><span class="kbd">空白</span> 停</span><span><span class="kbd">Esc</span> 放棄</span>
+  <span><span class="kbd">A</span> 原本／新錄</span><span><span class="kbd">Enter</span> 採用並下一處</span>
+  <span><span class="kbd">M</span> 標記</span>
+  <span><span class="kbd">E</span> 改字幕 <span class="kbd">X</span> 剪掉 <span class="kbd">S</span> 沒問題</span>
+  <span style="margin-left:auto">處理過的自動存，關掉再開會從上次那一處接著</span>
+</footer>
+
+<dialog class="mic" id="micDlg" aria-labelledby="micTitle">
+  <div class="mic-body">
+    <h2 id="micTitle">選麥克風</h2>
+    <p class="rt-msg" id="micNote">對著麥克風講話，看哪一條在動。</p>
+    <ul class="mic-list" id="micList"></ul>
+    <label class="rt-msg" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="micRaw" checked> 保留原音（關掉瀏覽器的降噪、回音消除、自動音量；和原本的旁白比較像）</label>
+    <div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button id="micTest">錄 3 秒試聽</button><span class="rt-msg" id="micTestMsg"></span>
+    </div>
+  </div>
+  <div class="mic-foot"><span class="rt-msg" style="margin-right:auto">這台電腦會記住你選的</span><button id="micCancel" class="ghost">取消</button><button id="micOk" class="primary">用這支麥克風</button></div>
+</dialog>
+
+<script type="module" src="/editor/retake.js"></script>
+<script type="module" src="/editor/flow.js"></script>
+</body>
+</html>

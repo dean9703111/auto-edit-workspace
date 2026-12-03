@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 把 .agents/skills/auto-edit-* 的 9 支 Skill 連結到這台電腦裝了的 Agent 讀得到的專案層位置（零依賴，只用 Node 22）
+ * 把 .agents/skills/auto-edit-* 的 10 支 Skill 連結到這台電腦裝了的 Agent 讀得到的專案層位置（零依賴，只用 Node 22）
  *
  *   node setup/install-skills.mjs                              偵測裝了哪些 Agent，在工作區建連結
  *   node setup/install-skills.mjs --agent claude,minimax|all   不偵測，指定 Agent
@@ -44,7 +44,7 @@ const AGENTS = [
 ];
 const IDS = AGENTS.map((a) => a.id);
 
-const HELP = `把 .agents/skills/auto-edit-* 的 9 支 Skill 連結到這台電腦裝了的 Agent 讀得到的位置（零依賴，只用 Node 22）
+const HELP = `把 .agents/skills/auto-edit-* 的 10 支 Skill 連結到這台電腦裝了的 Agent 讀得到的位置（零依賴，只用 Node 22）
 
   node setup/install-skills.mjs                              偵測裝了哪些 Agent，在工作區建連結
   node setup/install-skills.mjs --agent claude,minimax|all   不偵測，指定 Agent（${IDS.join('、')}）

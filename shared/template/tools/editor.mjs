@@ -41,6 +41,7 @@ import { LIMITS, defaultEdit, sanitizeEdit, sanitizeSegments, applySave, writeSr
 import * as subtitles from './editor/subtitles.mjs';
 import { ensureLook, resolveLook, readKitLook, readState, statePaths, faceImage, bodyImage, bellySkipWhy, faceOn, lookNeedsRun, LOOK_LIMITS, isRunning, ensureBlendedLut, lookNextStep, lookKey } from './lib/look.mjs';
 import { footageVf, lut3dFilter } from './lib/ff.mjs';
+import { sendChunks } from './lib/serve-file.mjs';
 import { CANVAS } from './lib/canvas.mjs';
 import { resolveFormat, canvasOf } from './lib/canvas.mjs';
 import { mediaFrame, SIDE } from './lib/media.mjs';
@@ -59,6 +60,7 @@ import { requestsInfo, doRequestsStatus, doRequests, requestsList, doRequestsLis
 import { roundInfo, startUse } from './editor/server/rounds.mjs';
 import { writeLearn } from './lib/learn.mjs';
 import { designState, designAsset, designPreviews, setDesignColor, uploadDesign, prepareDesignRequest, importDesignCandidate, restoreOriginalBackground, candidateAsset, applyDesign, discardDesign, removeReference, designRequestStatus, setDesignRequestStatus } from './editor/server/design.mjs';
+import { retakeTakeMode, retakeMarkCue, retakeUndo, retakeSubtitle, retakeMark, retakeExport, retakePicture, retakeState, retakeClip, retakeDecide, retakeTake, retakeDeleteTake, retakeManual, retakeShrink, retakeApply, retakeRevert, retakeFile } from './editor/server/retake.mjs';
 import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, coverAsset, coverVideo } from './editor/server/cover.mjs';
 import { r3 } from './lib/time.mjs';
 import { LOUD } from './lib/audio.mjs';
@@ -382,11 +384,11 @@ export function sendFile(req, res, file, { type = mimeOf(file), transform = null
     }
     res.writeHead(206, { ...base, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
     if (req.method === 'HEAD') return res.end();
-    return fs.createReadStream(file, { start, end }).pipe(res);
+    return sendChunks(res, file, { start, end, stat: st });   // 不用 createReadStream：Windows 上開著的檔換不掉（lib/serve-file.mjs）
   }
   res.writeHead(200, { ...base, 'Accept-Ranges': 'bytes', 'Content-Length': size });
   if (req.method === 'HEAD') return res.end();
-  fs.createReadStream(file).pipe(res);
+  sendChunks(res, file, { end: size - 1, stat: st });
 }
 
 function injectRuntime(html) {
@@ -1286,11 +1288,25 @@ async function handle(ctx, req, res) {
   if (req.method === 'POST') {
     if (!postOk(ctx, req)) return sendJson(res, 403, { error: 'forbidden', message: '只接受剪輯頁面送來的 JSON' });
     let body;
-    try { body = await readBody(req, p === '/api/design/upload' ? 18 * 1024 * 1024 : 4 * 1024 * 1024); } catch (e) { return sendJson(res, e.status || 400, { error: 'badbody', message: e.message }); }
+    try { body = await readBody(req, p === '/api/design/upload' ? 18 * 1024 * 1024 : p === '/api/retake/take' ? 32 * 1024 * 1024 : 4 * 1024 * 1024); } catch (e) { return sendJson(res, e.status || 400, { error: 'badbody', message: e.message }); }
     if (p.startsWith('/api/design/')) {
       try {
         if (p === '/api/design/request/status') return sendJson(res, 200, setDesignRequestStatus(ctx, body));
         const result = p === '/api/design/color' ? setDesignColor(ctx, body) : p === '/api/design/upload' ? await uploadDesign(ctx, body) : p === '/api/design/request' ? prepareDesignRequest(ctx, body) : p === '/api/design/import' ? await importDesignCandidate(ctx, body) : p === '/api/design/original' ? restoreOriginalBackground(ctx, body) : p === '/api/design/discard' ? discardDesign(ctx) : p === '/api/design/reference/remove' ? removeReference(ctx) : null;
+        return result ? sendJson(res, 200, result) : sendJson(res, 404, { message: '找不到這個操作' });
+      } catch (e) { return sendJson(res, e.status || 400, { message: e.message }); }
+    }
+    // 093 補錄台
+    if (p.startsWith('/api/retake/')) {
+      try {
+        if (p === '/api/retake/take') return sendJson(res, 200, await retakeTake(ctx, body));
+        if (p === '/api/retake/take/mode') return sendJson(res, 200, await retakeTakeMode(ctx, body));
+        if (p === '/api/retake/apply') {
+          if (exportBusy(ctx)) return sendJson(res, 409, { message: '正在輸出完成影片，等它跑完再套用補錄' });
+          return sendJson(res, 200, retakeApply(ctx, { built: builtInfo(ctx, readPlan(P.plan)).built, build: () => doBuild(ctx) }));
+        }
+        if (p === '/api/retake/undo') return sendJson(res, 200, retakeUndo(ctx, { built: builtInfo(ctx, readPlan(P.plan)).built, build: () => doBuild(ctx) }));
+        const result = p === '/api/retake/decide' ? retakeDecide(ctx, body) : p === '/api/retake/take/delete' ? retakeDeleteTake(ctx, body) : p === '/api/retake/manual' ? retakeManual(ctx, body) : p === '/api/retake/shrink' ? retakeShrink(ctx, body) : p === '/api/retake/revert' ? retakeRevert(ctx, body, { built: builtInfo(ctx, readPlan(P.plan)).built, build: () => doBuild(ctx) }) : p === '/api/retake/mark' ? retakeMark(ctx, body) : p === '/api/retake/subtitle' ? retakeSubtitle(ctx, body) : p === '/api/retake/mark-cue' ? retakeMarkCue(ctx, body) : null;
         return result ? sendJson(res, 200, result) : sendJson(res, 404, { message: '找不到這個操作' });
       } catch (e) { return sendJson(res, e.status || 400, { message: e.message }); }
     }
@@ -1392,6 +1408,13 @@ async function handle(ctx, req, res) {
   if (p === '/framing' || p === '/framing.html') return sendFile(req, res, path.join(UI_DIR, 'framing.html'));
   if (p === '/cuts' || p === '/cuts.html') return sendFile(req, res, path.join(UI_DIR, 'cuts.html'));
   if (p === '/cover' || p === '/cover.html') return sendFile(req, res, path.join(UI_DIR, 'cover.html'));
+  // 093 補錄台
+  if (p === '/retake' || p === '/retake.html') return sendFile(req, res, path.join(UI_DIR, 'retake.html'));
+  if (p === '/api/retake') { try { return sendJson(res, 200, retakeState(ctx)); } catch (e) { return sendJson(res, 500, { message: e.message }); } }
+  if (p === '/retake/marks.txt') { try { const r = retakeExport(ctx); res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${path.basename(P.project)}-補錄標記.txt`)}`, 'cache-control': 'no-store' }); return res.end('﻿' + r.text); } catch (e) { return sendText(res, 500, e.message); } }
+  if (p === '/retake/video') { const f = retakePicture(ctx, pickVideo(P))?.file; return f ? sendFile(req, res, f, { type: 'video/mp4' }) : sendText(res, 404, '找不到 work/rough.mp4'); }
+  if (p === '/retake/clip') { try { return sendFile(req, res, retakeClip(ctx, Number(u.searchParams.get('from')), Number(u.searchParams.get('to'))), { type: 'audio/wav' }); } catch (e) { return sendText(res, e.status || 400, e.message); } }
+  if (p.startsWith('/retake/take/')) { const [id, name] = p.slice('/retake/take/'.length).split('/'); const f = retakeFile(ctx, id, name); return f ? sendFile(req, res, f, { type: 'audio/wav' }) : sendText(res, 404, '找不到這次錄音'); }
   // 091 學習清單：AI 做好的選擇頁（一個檔、資料內嵌）；還沒做就說怎麼做
   if (p === '/learn' || p === '/learn.html') { const f = learnFile(P.project); return fs.existsSync(f) ? sendFile(req, res, f, { type: 'text/html; charset=utf-8' }) : sendText(res, 404, '這一集還沒有學習清單：在剪輯台按「整理這集的調整給 AI」，把複製的那一行貼給 AI，它做好選擇頁後這裡就打得開。'); }
   if (p === '/api/cover') return sendJson(res, 200, coverState(ctx));
@@ -1631,12 +1654,12 @@ export async function stopEditor(stateFile, project) {
 }
 
 // 各頁網址（CLI 印的、ensureEditor 回傳的都是這一份）
-export const editorPages = (url) => ({ main: url, cuts: new URL('cuts', url).href, framing: new URL('framing', url).href, storyboard: new URL('storyboard', url).href, final: new URL('?view=final', url).href, cover: new URL('cover', url).href, learn: new URL('learn', url).href });
+export const editorPages = (url) => ({ main: url, cuts: new URL('cuts', url).href, framing: new URL('framing', url).href, storyboard: new URL('storyboard', url).href, final: new URL('?view=final', url).href, cover: new URL('cover', url).href, learn: new URL('learn', url).href, retake: new URL('retake', url).href });
 // 091 學習清單（versions.mjs learn --page 寫的 work/feedback/learn-choices.html）：剪輯台的 /learn 直接給這一頁
 const learnFile = (project) => path.join(project, 'work', 'feedback', 'learn-choices.html');
 // 啟動、已經開著時印的各頁網址（封面一直有；學習清單做好了才印）
 function printPages(u, project) {
-  for (const [k, label] of [['cuts', '剪輯清單'], ['framing', '構圖'], ['storyboard', '分鏡表'], ['final', '完成影片預覽'], ['cover', '封面']]) if (u[k]) console.log(`${label}：${u[k]}`);
+  for (const [k, label] of [['cuts', '剪輯清單'], ['framing', '構圖'], ['storyboard', '分鏡表'], ['final', '完成影片預覽'], ['cover', '封面'], ['retake', '補錄台']]) if (u[k]) console.log(`${label}：${u[k]}`);
   if (u.learn && fs.existsSync(learnFile(project))) console.log(`學習清單：${u.learn}`);
 }
 

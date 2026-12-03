@@ -39,6 +39,8 @@ export const BED = {
   tp: -1,                                 // 輸出的 true peak 上限（dBTP）：曲庫檔 true peak ≤ −2，調大超過就限幅
   fadeIn: 2, fadeOut: 3, cross: 3,        // 片頭淡入、片尾（或接片尾配樂前）淡出、循環接點交叉淡化的秒數
   minLen: 20,                             // 曲子至少幾秒才能當底樂（太短循環聽得出來）
+  chapterFade: 1.5,                       // 章節卡前後淡出、淡入各幾秒（卡片那幾秒沒有底樂，只聽得到章節音效；shared/setting.json 的 music.chapterFade，0＝不收；094）
+  chapterFadeMax: 5,
   liftGap: 1,                             // 剪輯台畫「壓低」：停頓至少幾秒才畫成回升（壓縮器 600 ms 才放開，太短的停頓聽不出來）
 };
 const RATE = 48000;
@@ -114,14 +116,33 @@ export function bedPlan(bed, { outDur, outroAt = null }) {
   return { at: 0, dur, fadeIn: r3(Math.min(BED.fadeIn, dur / 3)), fadeOut: r3(Math.min(BED.fadeOut, dur / 3)) };
 }
 
+// 章節卡前後底樂收掉幾秒（094）：setting.json 的 music.chapterFade。沒寫、true＝BED.chapterFade；0、false＝不收；寫錯的數字當沒寫
+export function chapterFadeOf(music) {
+  const v = music?.chapterFade;
+  if (v === false || v === 0) return 0;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= BED.chapterFadeMax ? r3(v) : BED.chapterFade;
+}
+// 底樂要收掉的區間（完成影片的秒數）：每張章節卡 [開始, 結束]；兩張之間放不下「淡入＋1 秒＋淡出」就併成一段；超出底樂的裁掉
+export function bedDips(chapters, { fade, dur }) {
+  if (!(fade > 0) || !(dur > 0)) return [];
+  const out = [];
+  for (const c of [...chapters].filter((x) => x && x.end > x.start && x.start < dur - 0.05 && x.end > 0).sort((a, b) => a.start - b.start)) {
+    const s = r3(Math.max(0, c.start)), e = r3(Math.min(dur, c.end)), L = out.at(-1);
+    if (L && s - L[1] < 2 * fade + 1) L[1] = Math.max(L[1], e); else out.push([s, e]);
+  }
+  return out;
+}
+
 // src：曲庫的 wav（LIB_LUFS）；gainDb：沒人講話時的音量（套在曲庫檔上的 dB）；key：主軌（有人聲）的檔，給了就照人聲壓低 lift dB，沒給＝整段固定音量
-export function renderBedClip(src, dstDir, { dur, gainDb, lift = BED.lift, key = null, fadeIn = BED.fadeIn, fadeOut = BED.fadeOut, cross = BED.cross } = {}) {
+// dips：要收掉的區間（bedDips 的結果）、dipFade：前後淡出淡入各幾秒。照樣本切段各自 afade 再接起來（不是整段乘一條分格更新的音量，不會有階梯聲）
+export function renderBedClip(src, dstDir, { dur, gainDb, lift = BED.lift, key = null, fadeIn = BED.fadeIn, fadeOut = BED.fadeOut, cross = BED.cross, dips = [], dipFade = BED.chapterFade } = {}) {
   if (!(dur > 0)) throw new Error(`renderBedClip：dur 要是正數，現在是 ${dur}`);
   const st = fs.statSync(src), len = probeDuration(src);
   if (!(len >= BED.minLen)) throw new Error(`${path.basename(src)} 只有 ${r3(len)} 秒，當底樂至少要 ${BED.minLen} 秒 → 換一首長一點的`);
   const ks = key && fs.existsSync(key) ? fs.statSync(key) : null;
   const p = { v: 2, dur: r3(dur), gainDb: +Number(gainDb).toFixed(2), lift: ks ? lift : 0, fadeIn: r3(fadeIn), fadeOut: r3(fadeOut), cross,
-    src: [path.basename(src), st.size, Math.round(st.mtimeMs)], key: ks ? [ks.size, Math.round(ks.mtimeMs)] : null };
+    src: [path.basename(src), st.size, Math.round(st.mtimeMs)], key: ks ? [ks.size, Math.round(ks.mtimeMs)] : null,
+    ...(dips.length ? { dips, dipFade: r3(dipFade) } : {}) };   // 沒有章節卡時檔名和以前一樣
   const h = createHash('sha1').update(JSON.stringify(p)).digest('hex').slice(0, 12);
   const file = path.join(dstDir, `bed-${path.basename(src, path.extname(src))}-${h}.wav`);
   if (fs.existsSync(file)) return { file, dur: p.dur, ducked: !!ks };
@@ -155,7 +176,27 @@ export function renderBedClip(src, dstDir, { dur, gainDb, lift = BED.lift, key =
   if (p.fadeIn > 0) tail.push(`afade=t=in:st=0:d=${p.fadeIn}`);
   if (p.fadeOut > 0) tail.push(`afade=t=out:st=${r3(Math.max(0, p.dur - p.fadeOut))}:d=${p.fadeOut}`);
   tail.push(`aresample=${RATE}`);
-  fc.push(`${cur}${tail.join(',')}[out]`);
+  if (!dips.length) fc.push(`${cur}${tail.join(',')}[out]`);
+  else {
+    // 切在每個區間的正中間（那裡是靜音）：第 k 段＝[上一個區間的中點, 這一個區間的中點]，段頭靜音到上一個區間結束再淡入、到這一個區間開始前淡出完
+    const F = p.dipFade, mid = dips.map(([s, e]) => r3((s + e) / 2)), n = dips.length + 1;
+    // asetpts=N/SR/TB：重取樣之後時間戳不是從 0 開始（差幾毫秒），先照樣本數重編，切點才對得上檔案裡的秒數、總長也不會少
+    fc.push(`${cur}${tail.join(',')},asetpts=N/SR/TB,asplit=${n}${Array.from({ length: n }, (_, k) => `[dp${k}]`).join('')}`);
+    for (let k = 0; k < n; k++) {
+      const a = k ? mid[k - 1] : 0, b = k < n - 1 ? mid[k] : p.dur;
+      const from = k ? dips[k - 1][1] : null, to = k < n - 1 ? dips[k][0] : null;   // 這一段有聲音的範圍（null＝到片頭／片尾）
+      const f = [k < n - 1 ? `atrim=start=${a}:end=${b}` : `atrim=start=${a}`, 'asetpts=PTS-STARTPTS'];   // 最後一段到檔尾（不照 dur 再裁一次）
+      if ((to ?? p.dur) - (from ?? 0) < 0.1) f.push('volume=0');
+      else {
+        const room = (to ?? p.dur) - (from ?? 0);
+        const fi = from == null ? 0 : Math.min(F, to == null ? room : room / 2), fo = to == null ? 0 : Math.min(F, from == null ? room : room / 2);
+        if (from != null) f.push(`afade=t=in:st=${r3(from - a)}:d=${r3(fi)}`);
+        if (to != null) f.push(`afade=t=out:st=${r3(to - fo - a)}:d=${r3(fo)}`);
+      }
+      fc.push(`[dp${k}]${f.join(',')}[ds${k}]`);
+    }
+    fc.push(`${Array.from({ length: n }, (_, k) => `[ds${k}]`).join('')}concat=n=${n}:v=0:a=1[out]`);
+  }
   args.push('-filter_complex', fc.join(';'), '-map', '[out]', '-ac', '2', '-ar', String(RATE), '-c:a', 'pcm_s16le', file);
   const r = run('ffmpeg', args);
   if (r.status !== 0) { fs.rmSync(file, { force: true }); throw new Error(`ffmpeg 產生底樂失敗：${String(r.stderr).trim().slice(-300)}`); }
@@ -163,7 +204,7 @@ export function renderBedClip(src, dstDir, { dur, gainDb, lift = BED.lift, key =
 }
 
 const fmtDb = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${String(+Math.abs(d).toFixed(1))} dB`;
-export function bedLine(bed, clip, { ducked = true } = {}) {
+export function bedLine(bed, clip, { ducked = true, dips = [], dipFade = BED.chapterFade } = {}) {
   if (!bed) return '底樂：沒配（選用；要整支片墊音樂就在 plan.json 第一層寫 "bed": { "music": "<曲名>" }，曲名用 node shared/template/tools/music.mjs list 看）';
   if (!bed.music) return '底樂：這一集不配（plan.json 的 bed.music 寫了 null）';
   if (bed.muted) return `底樂：${bed.music} 靜音（bed.volume ${fmtDb(bed.volume)}＝靜音），完成影片不放；要放回來：剪輯台背景音樂軌的 🔇，或 --set bed.volume=0`;
@@ -172,7 +213,7 @@ export function bedLine(bed, clip, { ducked = true } = {}) {
   const v = bed.volume ?? 0, rel = bed.relDb;
   const vsVoice = Math.abs(rel) < 0.5 ? '約和人聲一樣大' : `約比人聲${rel > 0 ? '大' : '小'} ${String(+Math.abs(rel).toFixed(1))} dB`;
   const vol = v ? `音量 ${fmtDb(v)}（${vsVoice}）` : `音量 0 dB（原本的音量，${vsVoice}）`;
-  return `底樂：${bed.music}${bed.from === 'plan.json' ? '' : `（${bed.from}）`} 鋪 0:00–${mm(clip.dur)}，${vol}，${ducked ? `講話時壓低 ${BED.lift} dB` : '整段固定音量（這一集有剪輯台的剪段）'}，淡入 ${clip.fadeIn} 秒、淡出 ${clip.fadeOut} 秒`;
+  return `底樂：${bed.music}${bed.from === 'plan.json' ? '' : `（${bed.from}）`} 鋪 0:00–${mm(clip.dur)}，${vol}，${ducked ? `講話時壓低 ${BED.lift} dB` : '整段固定音量（這一集有剪輯台的剪段）'}，淡入 ${clip.fadeIn} 秒、淡出 ${clip.fadeOut} 秒${dips.length ? `；章節卡 ${dips.length} 處前後各 ${String(+Number(dipFade).toFixed(2))} 秒收掉再進來（不要：node shared/template/tools/music.mjs chapter-fade off）` : ''}`;
 }
 
 // 講話時壓低的區間（rough.mp4 秒數）：第一句字幕開頭到最後一句結尾，扣掉至少 BED.liftGap 秒的停頓

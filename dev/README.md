@@ -6,9 +6,9 @@
 |---|---|---|
 | `tests/` | `shared/template/tools/` 的單元與整合測試（build、剪輯台、插入素材、audit、qc…） | 整套：`npm test`（＝`node --test --test-concurrency=5 --test-timeout=300000 "dev/tests/*.test.mjs"`；同時只跑 5 個檔：每個瀏覽器測試各開一個 Chrome，全開會把機器塞滿、等待逾時；要 Node 22、ffmpeg；瀏覽器測試要先 `npx hyperframes browser ensure`，沒有 Chrome、ffmpeg 或 puppeteer-core 就自動略過） |
 | `npm run test:fast` | 不用 ffmpeg、Chrome、`node_modules` 的那一批（docs、install-skills、foundation、032-w5 和 plan、scenes、editor-storyboard 等單元測試）；`.github/workflows/check.yml` 在 push、pull request 時用 Ubuntu 與 Windows 跑的就是這一批，官網（`pages.yml`）要它過了才部署 | `npm run test:fast`（清單在 `package.json` 的 `scripts`；新增不碰 ffmpeg／Chrome 的測試檔就加進去） |
-| `tests/docs.test.mjs` | 文件一致性：9 支 Skill 的骨架、六個停點的原文、門檻數字找得到出處（AGENTS.md、style.md、USAGE*.md、工具 `--help`）、文件寫到的檔案存在、G04 八項矛盾 | `npm run test:docs`（＝`node --test dev/tests/docs.test.mjs`；零依賴；約 1 秒） |
+| `tests/docs.test.mjs` | 文件一致性：10 支 Skill 的骨架、七個停點的原文、門檻數字找得到出處（AGENTS.md、style.md、USAGE*.md、工具 `--help`）、文件寫到的檔案存在、G04 八項矛盾 | `npm run test:docs`（＝`node --test dev/tests/docs.test.mjs`；零依賴；約 1 秒） |
 | `tests/docs-allow.json` | docs.test 的數字白名單：每筆 `{ "file", "text", "reason" }`，上限 40 筆；能搬進 style.md 或 AGENTS.md 的就不要加 | 改完重跑 docs.test |
-| `tests/install-skills.test.mjs` | `setup/install-skills.mjs` 的案例：偵測 Agent、9 支 Skill 的連結（建不了連結時的複製）、移除舊版的全域複本、子代理定義（`.agents/agents/` → `.claude/agents/`）、`checkInstalled()`（在系統暫存資料夾做迷你工作區和假的家目錄，不碰真正的 `~/.minimax` 與 `.claude`） | `node --test dev/tests/install-skills.test.mjs` |
+| `tests/install-skills.test.mjs` | `setup/install-skills.mjs` 的案例：偵測 Agent、10 支 Skill 的連結（建不了連結時的複製）、移除舊版的全域複本、子代理定義（`.agents/agents/` → `.claude/agents/`）、`checkInstalled()`（在系統暫存資料夾做迷你工作區和假的家目錄，不碰真正的 `~/.minimax` 與 `.claude`） | `node --test dev/tests/install-skills.test.mjs` |
 | `tests/foundation.test.mjs` | 032 的共用模組：`lib/tries.mjs`（計數）、`lib/stops.mjs`（停點原文）、`lib/say.mjs`（訊息出口）、`lib/cli.mjs`（參數） | `node --test dev/tests/foundation.test.mjs` |
 | `tests/helpers.mjs` | 測試共用：`tmpDir(t)`（測試結束自動清掉的暫存資料夾）、`needs(t, 'ffmpeg'｜'chrome'｜'puppeteer')`（缺就 skip）、`missingTools`＋`skipAll`（整個檔都要瀏覽器時）、`fixture(name, make)`（同一輪共用的小素材） | 測試檔 `import … from './helpers.mjs'` |
 | `hooks/pre-commit` | 提交前跑 docs.test，沒過就擋下這次提交（約 1 秒） | 每個 clone 啟用一次：`git config core.hooksPath dev/hooks`；臨時略過：`git commit --no-verify` |
@@ -41,7 +41,7 @@
 
 ## Skill 與安裝
 
-- 9 支 auto-edit Skill 已經內建在 `.agents/skills/`（`AGENTS.md`「怎麼用這份檔」有對照表）。環境準備的 S4 用 `node setup/install-skills.mjs` 複製到 `.claude/skills/`（Claude Code）與 MiniMax Code 的使用者 Skill 資料夾；改了 `.agents/skills/` 之後重跑一次就會更新，`node setup/install-skills.mjs --check` 只比對不寫檔。
+- 10 支 auto-edit Skill 已經內建在 `.agents/skills/`（`AGENTS.md`「怎麼用這份檔」有對照表）。環境準備的 S4 用 `node setup/install-skills.mjs` 複製到 `.claude/skills/`（Claude Code）與 MiniMax Code 的使用者 Skill 資料夾；改了 `.agents/skills/` 之後重跑一次就會更新，`node setup/install-skills.mjs --check` 只比對不寫檔。
 - Skill 直接引用工作區的 `shared/template/USAGE.md`、`shared/template/USAGE-reference.md` 與 `shared/template/tools/build.mjs`，**不要把模板複製進 Skill**。理由：使用者換過的主色與背景圖都在工作區的 `shared/template/`，複製一份就不會跟著變。
 - 依賴：Node.js ≥ 22、ffmpeg／ffprobe（在 PATH 裡）、`npx hyperframes`（版本照根目錄 `package.json`，`npm install` 安裝）。`build.mjs` 本身零依賴。
 - build 用 `--project projects/<專案>`（或只寫名稱）指定專案；沒寫時，目前資料夾在某個專案裡就用它，`projects/` 只有一個專案就用那個，否則出錯並列出現有專案。路徑旗標（相對目前資料夾，會蓋過專案預設）：`--plan`、`--srt`、`--video`、`--out`、`--sfx`。預設是專案裡的 `work/hyperframes/plan.json`、`work/rough.srt`、`work/rough.mp4`、`work/hyperframes/`，音效是 `shared/sfx/`。

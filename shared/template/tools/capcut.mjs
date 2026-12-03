@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { pathsFrom } from './lib/project.mjs';
 import { hfArgs } from './lib/hf.mjs';
 import { DEFAULT_WAIT, STILL_RUNNING, runJob, waitJob, jobState, isJobChild, stallWarning, runToolUntilDone } from './lib/job.mjs';
-import { killTree } from './lib/deliver.mjs';
+import { killTree, spawnRunner } from './lib/deliver.mjs';
+import { renderChunked, CHUNK_MIN_FILM } from './lib/incremental.mjs';
 import { cmdLine, next } from './lib/say.mjs';
 import { splitFlag, valueOf, isMain } from './lib/cli.mjs';
 import { clock2, r3 } from './lib/time.mjs';
@@ -37,6 +38,7 @@ const HELP = `剪映素材（主軌＋每段一支透明 MOV＋字幕 SRT；要 
 選項：--only s05,s12（只做這幾段，不做主軌）、--no-main（不做主軌）、--force（已經做過、沒變的也重做）、
       --jobs <N>（同時 render 幾支，預設 ${DEFAULT_JOBS}）、--workers <N>（每支幾個 worker，預設自動：加起來不超過只跑一支時）
 每段 .mov 是 ProRes 4444（有透明通道，帶這段的音效）：疊加卡只有卡片；子母畫面、全幕、半畫面整格都有（含講者小視窗）。
+主軌片長超過 10 分鐘時分段做（每 2 分鐘一段各開 Chrome，做好的段存 work/render-parts-capcut/，失敗再跑一次只做還沒好的；AUTO_EDIT_CHUNK_SEC=0 關掉）。
 主軌.mp4 是講者畫面＋人聲＋片尾配樂（調光、瘦臉、剪輯台的跳接放大與過黑都在裡面）；沒有字卡、字幕、段落音效。
 字幕.srt 是完成影片畫面上實際顯示的字幕（剪映：文本 → 本地字幕 → 匯入）。章節角標不輸出（剪映用文字貼）。
 背景工作的 log 和 render.log 超過 ${STALL_MIN} 分鐘沒有新內容時，「⏳ 還在跑」／「進行中」下面多一行 ⚠ 和取消指令。`;
@@ -171,6 +173,48 @@ function render(hfDir, j, out, { logFd, workers, env }) {
     p.on('error', (e) => { log.push(`${e.message}\n`); done(false); });
     p.on('close', (code) => done(code === 0 && fs.existsSync(part)));
   });
+}
+
+// 分段輸出的一段（renderChunked 的 render）：一樣記在 rendering（被中斷時收掉）、log 加 [檔名 第 N 段]；回 { code, stderr }（只留尾巴）
+function hfRun(args, { cwd, env, logFd, tag }) {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, hfArgs(args), { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env }, windowsHide: true });
+    rendering.add(p);
+    const log = logPrefixer(tag, (x) => { try { fs.writeSync(logFd, x); } catch { /* log 寫不進去不影響輸出 */ } });
+    let tail = '';
+    const on = (d) => { log.push(d); tail = (tail + d).slice(-16000); };
+    p.stdout.setEncoding('utf8');
+    p.stderr.setEncoding('utf8');
+    p.stdout.on('data', on);
+    p.stderr.on('data', on);
+    const done = (code, extra = '') => { rendering.delete(p); log.flush(); resolve({ code, stdout: '', stderr: tail + extra }); };
+    p.on('error', (e) => done(-1, e.message));
+    p.on('close', (code) => done(code));
+  });
+}
+
+// 主軌：片長超過 10 分鐘就分段（092：一個 Chrome 截完整支 51 分鐘，最後收尾卡住、整支白做）。做好的段存 work/render-parts-capcut/，再跑一次接著做
+// AUTO_EDIT_CHUNK_SEC=0 關掉；做不到（聲音不能單獨做）就照舊整支
+async function renderMain(P, j, out, { cc, logFd, workers, env, key, say }) {
+  const envNum = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
+  const chunkSec = envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
+  if (chunkSec !== 0 && Number(cc.main.duration) > chunkMin) {
+    const part = out.replace(/(.w+)$/, '.part$1');
+    const r = await renderChunked({
+      hfDir: P.out, comp: j.comp, dest: part, run: spawnRunner({}), env, quality: 'standard', fps: 30,
+      cacheDir: path.join(P.project, 'work', 'render-parts-capcut'), key, ...(chunkSec ? { chunkSec } : {}),
+      say: (x) => say(`  [${j.out}] ${x}`),
+      render: (args, o) => hfRun(args, { cwd: o.cwd, env: { ...env, ...o.env }, logFd, tag: `${j.out} ${o.title}` }),
+    }).catch((e) => ({ failed: e.message }));
+    if (r.ok) {
+      try { fs.renameSync(part, out); } catch (e) { say(`  [${j.out}] ${e.message}`); fs.rmSync(part, { force: true }); return false; }
+      say(`  [${j.out}] ${r.chunks} 段接好（${r.reused ? `沿用 ${r.reused} 段、` : ''}${Math.round(r.seconds / 60)} 分鐘）`);
+      return true;
+    }
+    if (r.failed) { say(`  [${j.out}] ✖ ${r.failed}（做好的 ${r.done ?? 0}/${r.total ?? '?'} 段留著，同一條指令再跑一次接著做）`); return false; }
+    say(`  [${j.out}] 不分段，整支一次：${r.full}`);
+  }
+  return render(P.out, j, out, { logFd, workers, env });
 }
 
 // 同時最多 limit 個，照順序取
@@ -359,7 +403,9 @@ async function work(P, flags, dir, rel) {
   await renderAll(jobs, {
     limit, state, save, log: say,
     isFresh: (j) => !flags.force && cache[j.out] === keyOf(j) && fs.existsSync(path.join(dir, j.out)),
-    render: (j) => render(P.out, j, path.join(dir, j.out), { logFd, workers: j.key === 'main' ? mainW : workers, env }),
+    render: (j) => (j.key === 'main'
+      ? renderMain(P, j, path.join(dir, j.out), { cc, logFd, workers: mainW, env, key: keyOf(j), say })
+      : render(P.out, j, path.join(dir, j.out), { logFd, workers, env })),
     onMade: (j) => { cache[j.out] = keyOf(j); fs.writeFileSync(cacheFile, JSON.stringify(cache, null, 2) + '\n'); },
   });
   fs.closeSync(logFd);

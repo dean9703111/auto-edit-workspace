@@ -55,7 +55,7 @@
 | [setup/README.md](setup/README.md) | AI | 環境檢測與安裝手冊（Mac、Windows）；說「幫我檢測環境」，AI 照著裝，每步回報進度 |
 | [setup/ACE-Step 配樂.md](setup/ACE-Step%20配樂.md) | AI | 選配：要生成配樂才裝 ACE-Step 1.5（約 14 GB）；安裝前 AI 會先講容量、問過你 |
 | [AGENTS.md](AGENTS.md) | AI | 工作區守則：六個停點、每個流程對應哪支 Skill、資料夾權限 |
-| `.agents/skills/` | AI | 9 支 Skill（總指揮、環境、剪乾淨、分鏡、螢幕錄影、情境動畫、審查、輸出、換風格）：每個流程的逐步指令與退路 |
+| `.agents/skills/` | AI | 10 支 Skill（總指揮、環境、剪乾淨、分鏡、螢幕錄影、情境動畫、審查、輸出、換風格、聲音檢查補錄）：每個流程的逐步指令與退路 |
 | `shared/template/USAGE.md`、`USAGE-reference.md` | AI | 工具與情境的用法；AI 第一次只讀核心的 USAGE.md，每個情境的參數在 reference，或用 `node shared/template/tools/build.mjs --list` 查 |
 | `shared/template/SITUATIONS.md` | AI | 講解在講什麼 → 用哪個版面、情境、動態、音效 |
 | `shared/template/BEATS.md` | AI | 情境動畫的拍型與動作語彙 |

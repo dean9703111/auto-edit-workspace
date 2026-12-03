@@ -118,7 +118,8 @@ export function sampleTimes(item, { fxDone = null } = {}) {
   return done - mid > 0.1 ? [{ t: mid, kind: 'mid' }, { t: done, kind: 'done' }] : [{ t: done, kind: 'done' }];
 }
 
-export const layoutOf = (item) => (item.type === 'custom' ? item.seg?.layout || (item.opaque ? 'fullscreen' : 'overlay') : item.opaque ? 'fullscreen' : 'overlay');
+// 半畫面的動畫段（layout "side"）和 03 側邊欄一樣量：透明、講者框加 sideShift（item.side）
+export const layoutOf = (item) => (item.type === 'custom' && item.seg?.layout !== 'side' ? item.seg?.layout || (item.opaque ? 'fullscreen' : 'overlay') : item.opaque ? 'fullscreen' : 'overlay');
 // ---------- 009 直式 ----------
 // 舞台縮放（FR-022、FR-023、FR-051、FR-070）：全畫面 custom 與 04 家族 → fs、01 章節 → ch、字卡動態 → fx；其他段直式原生（FR-072）
 // 情境看 scene.json 的 "portrait"（"stage"＝縮放；"move"／"none"＝原生），沒寫就照編號（01、04 家族）；01 用 ch 舞台，其他 fs

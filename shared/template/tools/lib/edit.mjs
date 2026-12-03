@@ -6,15 +6,22 @@
 //             sfxAdjust?:[{ id, shift?, trimIn?, trimOut? }]（065 AI 配的音效在剪輯台拖過、裁過的：id 見 SFX_ADJUST_ID；照 id 排；全是 0 的拿掉）,
 //             level?:true（人聲大小聲拉平：重新編碼底片時先拉平再調響度；關著就沒有這個鍵） }
 //     active＝有任何會改變輸出的設定（沒有 edit、或全是預設值時 false → 輸出和沒寫 edit 一模一樣；sfx 不算：它只多幾顆音效，底片照舊）
-//   timeMap(cuts, videoDur) → { cuts, keep, outDur, identity, map(t), unmapStart(o), unmapEnd(o), joinsOut }
-//     map：rough 秒數 → 完成影片秒數（落在 cut 裡的點收到 cut 的起點）
+//   timeMap(cuts, videoDur, stretch) → { cuts, stretch, keep, outDur, identity, map(t), unmapStart(o), unmapEnd(o), joinsOut, stretchOut, rateAt(o) }
+//     map：rough 秒數 → 完成影片秒數（落在 cut 裡的點收到 cut 的起點；落在變速段裡的照比例）
+//     stretch：[{ from, to, len, id }]＝補錄放不進原本位置的那一句（edit.stretch，補錄台套用時寫）：rough [from, to] 在完成影片裡長 len 秒，
+//       畫面照比例變速（data-playback-rate），新錄音另外放（疊上去）。和以前「重做初剪、後面整段跟著移」的結果一樣，但 rough.mp4、底片都不用重做
+//     stretchOut：變速段在完成影片的 [起, 迄, 倍速]；rateAt(o)：完成影片第 o 秒的底片播放倍速（不在變速段＝1）
+//     flow(x)／unflow(y)：rough 秒數 ↔「變速段照新錄音長度算」的 rough 秒數（剪掉的不扣）。錄影段（螢幕錄影）照這個時間連續播：
+//       補錄的那一句變長，錄影就多播那幾秒（和以前重做初剪一樣），不跟著講者的畫面變速；沒有變速段時兩個都是原數
+//   timing(edit) → [[a, b, len]…]：cuts（len 0）＋ stretch，照 a 排——剪輯台、qc 用的 outOf／roughOf 吃這個
 //     unmapStart／unmapEnd：完成影片秒數 → rough 秒數（剛好在接點上時：Start 取接點後、End 取接點前）
 //   remapCues(cues, tm) → 完成影片時間的字幕（整句被剪掉的長度變 0，字幕產生器會略過）
 //   dB(x) → 線性增益
 
 import { r3, clock2 } from './time.mjs';
 
-export const EDIT_KEYS = ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level'];
+export const EDIT_KEYS = ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch'];
+export const RATE_MIN = 0.1, RATE_MAX = 10;   // HyperFrames data-playback-rate 的範圍：超出的補錄只能重做初剪
 export const VOLUME_KEYS = ['voice', 'sfx', 'media'];
 export const SFX_NAME = /^[a-z][a-z0-9-]*$/;   // 音效名稱＝檔名（shared/sfx、shared/sfx-local 的 <名稱>.wav）
 // 065 音效拖曳、裁前後：AI 配的那一顆用 id 指（"s05"＝s05 的主音效、"s05:ding"＝s05 的第一顆附加 ding、"s05:ding:2"＝第二顆、"mood:3"＝plan.json moods 第 3 個情緒點）
@@ -72,7 +79,39 @@ export function normalizeEdit(edit, { videoDur, cutpoints = [] } = {}) {
       if (videoDur != null && videoDur - removed < 1) err(`cuts 幾乎剪掉整支影片（剩 ${r3(videoDur - removed)}s）→ 檢查 cuts 的秒數`);
     }
   }
-  const outDur = videoDur != null ? r3(videoDur - out.cuts.reduce((s, [a, b]) => s + b - a, 0)) : null;
+  // --- 變速段（補錄放不進原本位置的那一句；補錄台套用時寫，剪輯台不改）---
+  if (edit.stretch != null) {
+    if (!Array.isArray(edit.stretch)) err('stretch 要寫成陣列（補錄台套用時自動寫，不要手改）');
+    else {
+      const list = [];
+      edit.stretch.forEach((s, i) => {
+        if (!s || typeof s !== 'object' || !isNum(s.from) || !isNum(s.to) || !isNum(s.len) || s.from < 0 || s.to <= s.from || s.len <= 0) { err(`stretch[${i}] 要是 { from, to, len }（rough.mp4 的起迄、完成影片裡的長度），現在是 ${JSON.stringify(s)} → 到補錄台把這一處還原再套用一次`); return; }
+        const rate = (s.to - s.from) / s.len;
+        if (rate < RATE_MIN || rate > RATE_MAX) { err(`stretch[${i}]：畫面要變速 ${r3(rate)} 倍（只能 ${RATE_MIN}–${RATE_MAX} 倍）→ 到補錄台把這一處還原再套用一次`); return; }
+        if (videoDur != null && s.to > videoDur + 1e-3) { err(`stretch[${i}]：迄點 ${s.to}s 超過 rough.mp4 長度 ${videoDur}s`); return; }
+        list.push({ from: r3(s.from), to: r3(s.to), len: r3(s.len), ...(typeof s.id === 'string' ? { id: s.id } : {}) });
+      });
+      list.sort((x, y) => x.from - y.from);
+      const kept = [];
+      for (const s of list) {
+        const last = kept[kept.length - 1];
+        if (last && s.from < last.to - 1e-6) { warn(`stretch：${s.id || s.from} 和 ${last.id || last.from} 重疊，只留前面那個`); continue; }
+        kept.push(s);
+      }
+      if (kept.length) out.stretch = kept;
+      // 剪掉的範圍碰到變速段：那一句整段換成新錄音了，裡面原本剪掉的不再算（還原那一處補錄就回來）
+      if (kept.length && out.cuts.length) {
+        const next = [];
+        for (const [a, b] of out.cuts) {
+          let parts = [[a, b]];
+          for (const s of kept) parts = parts.flatMap(([x, y]) => (y <= s.from + 1e-6 || x >= s.to - 1e-6 ? [[x, y]] : [...(x < s.from ? [[x, s.from]] : []), ...(y > s.to ? [[s.to, y]] : [])]));
+          next.push(...parts.filter(([x, y]) => y - x > 1e-3).map(([x, y]) => [r3(x), r3(y)]));
+        }
+        out.cuts = next;
+      }
+    }
+  }
+  const outDur = videoDur != null ? r3(videoDur - out.cuts.reduce((s, [a, b]) => s + b - a, 0) + (out.stretch || []).reduce((s, x) => s + x.len - (x.to - x.from), 0)) : null;
 
   // --- 淡入淡出 ---
   for (const k of ['fadeIn', 'fadeOut']) {
@@ -189,39 +228,78 @@ export function normalizeEdit(edit, { videoDur, cutpoints = [] } = {}) {
     if (typeof edit.level !== 'boolean') err(`level 要是 true（拉平人聲大小聲）或 false，現在是 ${JSON.stringify(edit.level)}`);
     else if (edit.level) out.level = true;
   }
-  const active =out.cuts.length > 0 || out.fadeIn > 0 || out.fadeOut > 0 || out.joins.some((j) => j.type !== 'none') || out.gains.some((g) => g.db !== 0) || VOLUME_KEYS.some((k) => out.volume[k] !== 0);
+  const active = out.cuts.length > 0 || !!out.stretch?.length || out.fadeIn > 0 || out.fadeOut > 0 || out.joins.some((j) => j.type !== 'none') || out.gains.some((g) => g.db !== 0) || VOLUME_KEYS.some((k) => out.volume[k] !== 0);
   return { edit: out, errors, warnings, active };
 }
 
-export function timeMap(cuts = [], videoDur = Infinity) {
+// cuts＋變速段 → 照 rough 秒數排的 [a, b, len]（cut 的 len 是 0）
+export function timing(edit) {
+  const list = [...(edit?.cuts || []).map(([a, b]) => [a, b, 0]), ...(edit?.stretch || []).map((s) => [s.from, s.to, s.len])];
+  return list.sort((x, y) => x[0] - y[0]);
+}
+export function timeMap(cuts = [], videoDur = Infinity, stretch = []) {
+  stretch = stretch || [];
+  const T = timing({ cuts, stretch });
   const keep = [];
   let t = 0;
   for (const [a, b] of cuts) { if (a > t) keep.push([t, a]); t = Math.max(t, b); }
   if (t < videoDur) keep.push([t, videoDur]);
-  // 每個保留段在完成影片的起點
+  // 完成影片的每一塊：rough [a, b] 在完成影片從 o 開始、長 len（一般的保留段 len＝b−a；變速段 len＝新錄音的長度；剪掉的不算）
+  const segs = [];
   let acc = 0;
-  const segs = keep.map(([a, b]) => { const s = { a, b, o: acc }; acc += b - a; return s; });
+  for (const [ka, kb] of keep) {
+    let x = ka;
+    for (const s of stretch) {
+      if (s.to <= ka || s.from >= kb) continue;
+      if (s.from > x) { segs.push({ a: x, b: s.from, o: acc, len: s.from - x }); acc += s.from - x; }
+      segs.push({ a: s.from, b: s.to, o: acc, len: s.len, rate: (s.to - s.from) / s.len }); acc += s.len;
+      x = s.to;
+    }
+    if (kb > x) { segs.push({ a: x, b: kb, o: acc, len: kb - x }); acc += kb - x; }
+  }
   const outDur = r3(acc);
   const map = (x) => {
-    let removed = 0;
-    for (const [a, b] of cuts) {
+    let o = x;
+    for (const [a, b, len] of T) {
       if (x <= a) break;
-      removed += Math.min(x, b) - a;
+      const w = b - a;
+      o -= x >= b ? w - len : (x - a) * (1 - len / w);
     }
-    return r3(x - removed);
+    return r3(o);
   };
   const unmap = (o, preferNext) => {
     for (let i = 0; i < segs.length; i++) {
-      const s = segs[i], e = s.o + (s.b - s.a);
-      if (preferNext ? o < e - 1e-9 : o <= e + 1e-9) return r3(s.a + Math.max(0, o - s.o));
+      const s = segs[i], e = s.o + s.len;
+      if (preferNext ? o < e - 1e-9 : o <= e + 1e-9) return r3(s.a + Math.max(0, o - s.o) * ((s.b - s.a) / s.len));
     }
     const last = segs[segs.length - 1];
     return last ? r3(last.b) : r3(o);
   };
   // 完成影片裡的接點（cut 收起來的位置；片頭片尾的 cut 只是裁掉，不算接點）
   const joinsOut = cuts.filter(([a, b]) => a > 1e-6 && b < videoDur - 1e-6).map(([a]) => map(a));
+  const flow = (x) => {
+    let y = x;
+    for (const s of stretch) {
+      if (x <= s.from) break;
+      const w = s.to - s.from;
+      y += x >= s.to ? s.len - w : (x - s.from) * (s.len / w - 1);
+    }
+    return stretch.length ? r3(y) : x;
+  };
+  const unflow = (y) => {
+    let acc = 0;
+    for (const s of stretch) {
+      const w = s.to - s.from, fa = s.from + acc;
+      if (y <= fa) break;
+      if (y < fa + s.len) return r3(s.from + (y - fa) * (w / s.len));
+      acc += s.len - w;
+    }
+    return stretch.length ? r3(y - acc) : y;
+  };
+  const stretchOut = segs.filter((s) => s.rate != null).map((s) => [r3(s.o), r3(s.o + s.len), s.rate]);
+  const rateAt = (o) => stretchOut.find(([x, y]) => o >= x - 1e-6 && o < y - 1e-6)?.[2] ?? 1;
   return {
-    cuts, keep, outDur, identity: !cuts.length, map, joinsOut,
+    cuts, stretch, keep, outDur, identity: !cuts.length && !stretch.length, map, joinsOut, stretchOut, rateAt, flow, unflow,
     unmapStart: (o) => unmap(o, true), unmapEnd: (o) => unmap(o, false),
   };
 }
@@ -231,15 +309,17 @@ export function remapCues(cues, tm) {
   return cues.map((c) => ({ ...c, start: tm.map(c.start), end: tm.map(c.end) }));
 }
 
-// 完成影片區間 [s, e] 在接點（cut 收起來的位置）切開 → [{ s, e, ms }]（ms＝這一塊在 rough.mp4 的起點）
-export function splitAtJoins(s, e, tm, extra = []) {
-  const pts = [...new Set([...tm.joinsOut, ...extra])].filter((p) => p > s + 1e-6 && p < e - 1e-6).sort((a, b) => a - b);
+// 完成影片區間 [s, e] 在接點（cut 收起來的位置）、變速段的頭尾切開 → [{ s, e, ms, rate? }]（ms＝這一塊在 rough.mp4 的起點；rate＝變速段的播放倍速）
+// opts.stretch false：變速段的頭尾不切（錄影段照 flow 時間連續播，不用變速）
+export function splitAtJoins(s, e, tm, extra = [], { stretch = true } = {}) {
+  const pts = [...new Set([...tm.joinsOut, ...(stretch ? (tm.stretchOut || []).flatMap(([x, y]) => [x, y]) : []), ...extra])].filter((p) => p > s + 1e-6 && p < e - 1e-6).sort((a, b) => a - b);
   const bounds = [s, ...pts, e];
   const out = [];
   for (let i = 0; i < bounds.length - 1; i++) {
     const a = r3(bounds[i]), b = r3(bounds[i + 1]);
     if (b - a < 1e-3) continue;
-    out.push({ s: a, e: b, ms: tm.unmapStart(a) });
+    const rate = stretch && tm.rateAt ? tm.rateAt((a + b) / 2) : 1;
+    out.push({ s: a, e: b, ms: tm.unmapStart(a), ...(rate !== 1 ? { rate: Math.round(rate * 1e6) / 1e6 } : {}) });
   }
   return out;
 }

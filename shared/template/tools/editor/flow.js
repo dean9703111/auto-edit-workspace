@@ -1,7 +1,7 @@
 // 四頁共用的流程列：① 剪輯清單 → ② 構圖 → ③ 分鏡表 → ④ 完成影片。放在每一頁的頁首，標出這一頁、走過的步驟、現在等你回覆的那一步。
 // 讀不到 /api/flow（官網示範頁、舊服務）就不顯示，不影響頁面。
 // 剪輯台還沒排段落時是「字幕預覽」（app.js 設 body 的 data-flow-here），不是完成影片
-const PAGE = { '/cuts': 'cuts', '/cuts.html': 'cuts', '/framing': 'framing', '/framing.html': 'framing', '/storyboard': 'storyboard', '/storyboard.html': 'storyboard', '/cover': 'cover', '/cover.html': 'cover' };
+const PAGE = { '/cuts': 'cuts', '/cuts.html': 'cuts', '/framing': 'framing', '/framing.html': 'framing', '/storyboard': 'storyboard', '/storyboard.html': 'storyboard', '/cover': 'cover', '/cover.html': 'cover', '/retake': 'retake', '/retake.html': 'retake' };
 const hereNow = () => document.body.dataset.flowHere || PAGE[location.pathname] || 'final';
 
 // 主要按鈕的字色：照主色算白字或深字，對比至少 4.5（白字配橘色只有 3.1）

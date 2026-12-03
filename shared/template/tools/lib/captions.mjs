@@ -54,7 +54,7 @@ export function captionWarnings(cues, canvas = null, style = null) {
   const punct = cues.filter((c) => MID_PUNCT.test(c.text));
   if (punct.length) out.push(`字幕含句中標點「，。；：」：${listN(punct)} → 字幕不顯示這四種標點（保留「、！？」），跑 media.mjs srt-align 或在剪輯台改`);
   const gap = cues.filter((c) => cjkSpace(c.text) !== c.text);
-  if (gap.length) out.push(`字幕中文和英文、數字之間少半形空格：${gap.slice(0, 3).map((c) => `#${c.n}「${c.text}」→「${cjkSpace(c.text)}」`).join('、')}${gap.length > 3 ? ` 等 ${gap.length} 則` : ''} → 畫面上和匯出的字幕已經自動補上；rough.srt 要一致就在剪輯台改那幾則`);
+  if (gap.length) out.push(`字幕中文和英文、數字之間少半形空格：${gap.slice(0, 3).map((c) => `#${c.n}「${c.text}」→「${cjkSpace(c.text)}」`).join('、')}${gap.length > 3 ? ` 等 ${gap.length} 則` : ''} → 畫面上和匯出的字幕已經自動補上；下次 build 會直接補進 rough.srt`);
   const short = cues.filter((c) => isShortCaption(c));
   if (short.length) out.push(`字幕不到 ${CAPTION.minDur} 秒：${listN(short)} → 在剪輯台和前後句合併，或把起迄拉長`);
   return out;

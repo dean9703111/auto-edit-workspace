@@ -10,7 +10,7 @@
 //   PlayerPreview  用 HyperFrames 的 <hyperframes-player> 播 work/hyperframes/index.html（上一次 build 的完整完成影片；時間是完成影片時間）；
 //                  058 聲音的滑桿（人聲、音效、素材原聲、背景音樂、範圍音量、各段音量）直接改播放器裡每個出聲元素的 data-volume，馬上聽得到
 // 兩者對外都用 rough.mp4 的秒數（app.t）。
-import { clamp, cutIndexAt, outOf, roughOf, effectsAt, dbToGain, gainAt, MEDIA_TRANS } from './model.mjs';
+import { clamp, cutIndexAt, outOf, roughOf, timing, effectsAt, dbToGain, gainAt, MEDIA_TRANS } from './model.mjs';
 import { CAP_VARS, markWords } from '/lib/caption-style.mjs';
 import { cjkSpace } from './text.mjs';
 import { soundKind, liveScale } from './live-sound.mjs';
@@ -124,7 +124,10 @@ export class SimPreview {
     }
     const inCut = cutIndexAt(t, E.cuts) >= 0;
     this.el.cutBadge.hidden = !inCut || this.playing;
-    const o = outOf(t, E.cuts);
+    const o = outOf(t, timing(E));
+    // 補錄的變速段（edit.stretch）：畫面照完成影片的速度放（完成影片在那裡放的是新錄音）
+    const st = (E.stretch || []).find((s) => t >= s.from - 1e-3 && t < s.to - 1e-3), pr = (A.rate > 0 ? A.rate : 1) * (st ? (st.to - st.from) / st.len : 1);   // 乘上 L 鍵快轉的倍速
+    if (v.playbackRate !== pr) v.playbackRate = pr;
     const fx = effectsAt(o, A.fxCtx());
     this.el.black.style.opacity = String(fx.black);
     v.style.transform = fx.scale !== 1 ? `scale(${fx.scale})` : '';
@@ -160,7 +163,7 @@ export class SimPreview {
     if (this[slot] && b && this[slot].url !== b.url) this.dropBed(slot);
     if (!b) { if (this[slot] && !this[slot].el.paused) this[slot].el.pause(); return; }
     const m = this[slot] || this.makeBed(b.url, slot), el = m.el;
-    const o = outOf(t, this.app.edit.cuts) - b.at, end = Number.isFinite(b.dur) ? b.dur : el.duration;
+    const o = outOf(t, timing(this.app.edit)) - b.at, end = Number.isFinite(b.dur) ? b.dur : el.duration;
     if (o < 0 || (Number.isFinite(end) && o >= end - 0.05)) { if (!el.paused) el.pause(); return; }
     if (m.node) m.node.gain.setTargetAtTime(b.gain, this.audio.ctx.currentTime, 0.015); else el.volume = clamp(b.gain, 0, 1);
     el.playbackRate = this.endT != null ? 1 : this.v.playbackRate || 1;
@@ -416,6 +419,13 @@ function loadPlayerScript() {
 // 這裡用 requestVideoFrameCallback 看每一支「真的顯示出來的那一格」，和同一次畫面更新的底片那一格比，差超過 1 格就改 currentTime
 // （每支影片記住上次跳完還差多少，下次一起補：解碼、顯示要時間）；剪點前 0.5 秒先把下一支 seek 到開頭。
 // 有聲音的底片不動（它就是主時間，動了聲音會斷）。輸出完成影片不經過這裡（render 逐格抽影格，不會差）
+// 093 分章載入：這一章的素材先載好再播，播放器上面顯示百分比。
+// 剪輯台是 HTTP/1.1，同一個網址同時最多 6 條連線：一章幾十支影片一起預載會互相卡住
+// （EP2 第一章 25 支影片＋32 顆音效：載好 20 秒後音效還是 0%，播 15 秒時鐘只走 5 秒）。
+// 所以只先載播放位置前後的（ahead 秒內），其他的先不載（src 暫存在 data-pv-src），播到前面 keepAhead 秒內才放回去。
+// 換章時把上一章的影片、音效的 src 拿掉再移除（解碼器、緩衝馬上放掉，記憶體不會一章一章疊上去）。
+export const PRELOAD = { ahead: 20, behind: 2, keepAhead: 30, timeoutMs: 45000, showAfterMs: 150, planMs: 500 };
+const globalStart = (el) => { let t = 0; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const v = Number(n.getAttribute('data-start')); if (Number.isFinite(v)) t += v; } return t; };
 export const LAYER_SYNC = { frames: 1, cooldownMs: 300, settleMs: 150, preroll: 0.5, maxLead: 0.3, vsyncMs: 20 };
 
 // 058 聲音即時生效。HyperFrames 播放器每一格照元素的 data-volume 設它自己 Web Audio 圖裡的增益（GainNode），所以這裡改 data-volume，不改 el.volume
@@ -439,6 +449,69 @@ export class PlayerPreview {
     // 092 分章預覽：長片一次只載入一章（伺服器的 preview.windows；/composition/index.html?win=起,迄 只留那一章，時間基準不變）。
     // 拖到別章、播到這一章結尾就換下一章（接著播）。baseSrc＝整支的網址（剪輯台比對「播放器是不是最新那一版」用它）
     this.baseSrc = null; this.win = null; this.autoPlay = false; this.attachTimer = null; this.swapping = false;
+    this.media = null; this.gate = null; this.loadEl = null; this.planAt = 0; this.loadNote = '';
+  }
+  // ---------- 093 分章載入 ----------
+  docOf() { try { return this.p?.iframeElement?.contentDocument || null; } catch { return null; } }
+  mediaOf() {
+    if (this.media) return this.media;
+    const doc = this.docOf();
+    if (!doc?.querySelector('[data-composition-id="main"]')) return [];
+    this.media = [...doc.querySelectorAll('video, audio')].map((el) => { const s = globalStart(el); return { el, s, e: s + (Number(el.dataset.duration) || 1e9) }; });
+    return this.media;
+  }
+  // 播放位置附近的放回去載、遠的先不載
+  planMedia(t) {
+    for (const m of this.mediaOf()) {
+      const el = m.el, near = m.e > t - PRELOAD.behind && m.s < t + PRELOAD.keepAhead;
+      if (near && el.dataset.pvSrc) { el.setAttribute('src', el.dataset.pvSrc); delete el.dataset.pvSrc; el.preload = 'auto'; try { el.load(); } catch { /* 下一次再試 */ } }
+      else if (!near && !el.dataset.pvSrc && el.readyState < 2 && el.getAttribute('src')) { el.dataset.pvSrc = el.getAttribute('src'); el.removeAttribute('src'); el.preload = 'none'; try { el.load(); } catch { /* 拿不掉就算了 */ } }
+    }
+  }
+  // 這一刻要的素材：前後 ahead 秒的影片、音效，加上這一章的圖片
+  loadCount(t) {
+    const near = this.mediaOf().filter((m) => m.e > t - PRELOAD.behind && m.s < t + PRELOAD.ahead);
+    const okM = (el) => el.error || el.readyState >= (el.tagName === 'AUDIO' ? 2 : 3);
+    const imgs = [...(this.docOf()?.querySelectorAll('img') || [])];
+    return { done: near.filter((m) => okM(m.el)).length + imgs.filter((i) => i.complete).length, total: near.length + imgs.length, media: near.length, mediaDone: near.filter((m) => okM(m.el)).length };
+  }
+  showLoad(pct, line2) {
+    if (!this.loadEl) {
+      const d = document.createElement('div');
+      d.className = 'pv-load';
+      d.setAttribute('role', 'status');
+      d.style.cssText = 'position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:rgba(7,11,20,.72);pointer-events:none';
+      d.innerHTML = '<div style="width:min(420px,80%);display:grid;gap:8px;text-align:center;font-size:15px"><b class="pv-l1"></b><span style="height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden"><i class="pv-bar" style="display:block;height:100%;width:0;background:var(--accent,#FFD400);transition:width .2s"></i></span><small class="pv-l2" style="color:rgba(255,255,255,.75)"></small></div>';
+      this.host.append(d); this.loadEl = d;
+    }
+    const W = this.windows, i = this.win ? W.indexOf(this.win) : -1;
+    this.loadEl.querySelector('.pv-l1').textContent = pct == null ? '準備這一章的畫面…' : `載入這一章… ${pct}%`;
+    this.loadEl.querySelector('.pv-bar').style.width = `${pct ?? 3}%`;
+    this.loadEl.querySelector('.pv-l2').textContent = [W.length > 1 && i >= 0 ? `第 ${i + 1}／${W.length} 章` : '', line2, this.autoPlay || this.gate ? '載完自動播放' : ''].filter(Boolean).join('・');
+    this.loadEl.hidden = false;
+  }
+  hideLoad() { if (this.loadEl) this.loadEl.hidden = true; }
+  // 等這一刻要的素材載好（逾時就照播，留一句話）；token 換掉＝使用者暫停或拖走了
+  waitLoaded(t, token) {
+    const t0 = performance.now();
+    return new Promise((ok) => {
+      const step = () => {
+        if (token !== this.gate || !this.p) return ok(false);
+        this.planMedia(t);
+        const c = this.loadCount(t), pct = c.total ? Math.floor(c.done / c.total * 100) : 100, el = performance.now() - t0;
+        if (c.done >= c.total) { this.hideLoad(); return ok(true); }
+        if (el > PRELOAD.timeoutMs) { this.hideLoad(); this.loadNote = `有 ${c.total - c.done} 個素材還沒載好，播放可能會卡一下`; this.app.onPlayerNote?.(this.loadNote); return ok(true); }
+        if (el > PRELOAD.showAfterMs) this.showLoad(pct, `影片、音效 ${c.mediaDone}/${c.media}`);
+        setTimeout(step, 150);
+      };
+      step();
+    });
+  }
+  // 換章：上一章的影片、音效放掉（src 拿掉＋load()，解碼器和緩衝馬上釋放）
+  releaseMedia() {
+    const doc = this.docOf();
+    for (const el of doc?.querySelectorAll('video, audio') || []) { try { el.pause(); el.removeAttribute('src'); el.load(); } catch { /* 已經不在 */ } }
+    this.media = null;
   }
   get windows() { return this.app.server?.preview?.windows || []; }
   winFor(t) {
@@ -501,9 +574,9 @@ export class PlayerPreview {
     }
   }
   // 完成影片時間 ↔ rough 時間：用 plan.json 目前存的 cuts（plan 在上次 build 之後又改過時，頁面會提醒「完成影片預覽是舊的」）
-  get cuts() { return this.app.savedEdit.cuts; }
+  get cuts() { return timing(this.app.savedEdit); }   // 補錄的變速段（edit.stretch）也算進去
   get time() { return roughOf(this.outT, this.cuts); }
-  get playing() { return this._playing; }
+  get playing() { return this._playing || !!this.gate; }
   peakDb() { return null; }
   async mount(src) {
     this.unmount();
@@ -522,7 +595,7 @@ export class PlayerPreview {
     this.outT = t; this.pendingSeek = t; this.autoPlay = play || (again && this.autoPlay);
     this.attach();
   }
-  detach() { if (this.p) { try { this.p.pause(); } catch { /* 已經停了 */ } this.p.remove(); } this.p = null; this.ready = false; this._playing = false; this.dropLayers(); this.sound = null; this.live = null; }
+  detach() { this.gate = null; if (this.p) { try { this.p.pause(); } catch { /* 已經停了 */ } this.releaseMedia(); this.p.remove(); } this.p = null; this.ready = false; this._playing = false; this.dropLayers(); this.sound = null; this.live = null; }
   attach() {
     this.attachTimer = null;
     if (!this.baseSrc) return;
@@ -535,6 +608,7 @@ export class PlayerPreview {
     p.addEventListener('ready', () => {
       if (p !== this.p) return;   // 已經換章、拿掉的那一支
       this.ready = true;
+      this.media = null;
       this.dropLayers();
       this.sound = null;   // 058 換了一支 index.html（更新預覽、換專案）：重新找出聲的元素、重新記 build 寫的 data-volume
       this.applySound();
@@ -543,7 +617,9 @@ export class PlayerPreview {
       this.swapping = false;
       this.app.onPlayerWindow?.(this.win, this.windows);
       this.app.onPlayerReady?.(p.duration);
+      // 093 這一章載好才放開：要播就接著播（play 會等素材），不播也先把播放位置附近的載好
       if (this.autoPlay) { this.autoPlay = false; this.play(); }
+      else { const tok = this.gate = {}; this.waitLoaded(this.outT, tok).then(() => { if (this.gate === tok) this.gate = null; }); }
     });
     p.addEventListener('timeupdate', (e) => { const ct = e.detail?.currentTime; if (p === this.p && Number.isFinite(ct) && this.inWin(ct)) this.outT = ct; });
     for (const ev of ['error', 'playbackerror', 'runtimeprotocolerror']) {
@@ -560,19 +636,28 @@ export class PlayerPreview {
     this.host.append(p);
     this.p = p;
     this.ready = false;
+    this.showLoad(null, '');
   }
-  unmount() { clearTimeout(this.attachTimer); this.attachTimer = null; this.detach(); this.baseSrc = null; this.win = null; this.autoPlay = false; this.swapping = false; this.pendingSeek = null; }
+  unmount() { this.hideLoad(); clearTimeout(this.attachTimer); this.attachTimer = null; this.detach(); this.baseSrc = null; this.win = null; this.autoPlay = false; this.swapping = false; this.pendingSeek = null; }
   play() {
     if (!this.p) return;
-    this.routeSound();
-    this._playing = true;
+    if (!this.ready) { this.autoPlay = true; this.showLoad(null, ''); return; }   // 093 這一章還在準備：好了自動播
     const dur = this.p.duration || 0;
     if (dur && this.outT >= dur - 0.05) this.seekOut(0);
-    try { this.p.play(); } catch { /* 播放器還沒好 */ }
+    // 093 播放位置附近的素材載好才播（通常一下子就好，不會看到進度）
+    const tok = this.gate = { play: true };
+    this.waitLoaded(this.outT, tok).then((ok) => {
+      if (!ok || tok !== this.gate || !this.p) return;
+      this.gate = null;
+      this.routeSound();
+      this._playing = true;
+      try { this.p.play(); } catch { /* 播放器還沒好 */ }
+    });
   }
-  pause() { this._playing = false; try { this.p?.pause(); } catch { /* 播放器還沒好 */ } }
+  pause() { this.gate = null; this.autoPlay = false; this.hideLoad(); this._playing = false; try { this.p?.pause(); } catch { /* 播放器還沒好 */ } }
   seekOut(o) {
     this.outT = Math.max(0, o);
+    if (this.gate?.play && this.ready && !this.outsideWin(this.outT)) { try { this.p.seek(this.outT); } catch { /* 下面照舊 */ } this.play(); return; }   // 093 等素材時拖走：改等新位置的
     if (this.p && this.outsideWin(this.outT)) { this.swapTo(this.outT, this._playing); return; }   // 092 拖到別章
     if (!this.p || !this.ready) { this.pendingSeek = this.outT; return; }
     try { this.p.seek(this.outT); } catch { this.pendingSeek = this.outT; }
@@ -691,7 +776,8 @@ export class PlayerPreview {
     const now = built ? A.soundNow?.() : null;
     for (const x of S.list) {
       let t = 0;
-      if (x.k.kind === 'voice') {
+      if (x.k.kind === 'voice' && x.k.at != null) t = x.k.at;
+      else if (x.k.kind === 'voice') {
         const st = Number(x.el.dataset.start) || 0, d = Number(x.el.dataset.duration);
         t = (Number(x.el.dataset.mediaStart) || 0) + clamp(this.outT - st, 0, Number.isFinite(d) ? Math.max(0, d - 1e-3) : Infinity);
       }
@@ -721,6 +807,8 @@ export class PlayerPreview {
     if (typeof paused === 'boolean' && this.ready) this._playing = !paused;
     // 092 播到這一章的結尾：換下一章接著播（這一章之後的畫面沒有載入）
     if (this.ready && this._playing && this.win && this.outT >= this.win.b - 0.04 && this.outsideWin(this.win.b)) { this.swapTo(this.win.b, true); return; }
+    // 093 播的時候：前面 keepAhead 秒內的素材放回去先載
+    if (this.ready && this._playing && performance.now() - this.planAt > PRELOAD.planMs) { this.planAt = performance.now(); this.planMedia(this.outT); }
     this.syncLayers();
   }
 }

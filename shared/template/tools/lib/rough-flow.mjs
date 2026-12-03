@@ -714,6 +714,8 @@ export async function roughFlow(P, flags = {}) {
     `驗證：work/rough.mp4 → ${(roughInfo.duration ?? 0).toFixed(2)}s、${roughInfo.width}×${roughInfo.height}；verify-rough → ${verifyLine}`,
     ...residual,
     ...(preview.url ? [`字幕預覽：${preview.url}（字幕疊在畫面上，只有聲音的黑屏也看得到；錯字直接改，會自動存）`] : []),
+    // 093：剪乾淨之後問一句（不擋流程；使用者說要才跑 auto-edit-voice）
+    `要不要檢查聲音？對一次錄音和字幕（唸錯、多講、少講），說「檢查聲音」就跑（約 ${Math.max(2, Math.ceil((roughInfo.duration ?? 0) / 60 * 0.3))} 分鐘，找到的在補錄台一處一處處理；不用就繼續往下）`,
     `摘要：（寫好 work/摘要.md、跑 node shared/template/tools/status.mjs --project ${pj} --summary 之後，把它印的 ✓ 那一行換到這裡）`,
   ];
   for (const l of report(lines, { assets: [f.rough] })) say(l);

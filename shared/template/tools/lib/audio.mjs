@@ -25,6 +25,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { run, probeMedia, encodeFootage, tmpFor, sweepTmp } from './ff.mjs';
 import { r3, clock2 } from './time.mjs';
+import { spliceRetakes } from './retake.mjs';
 
 export const LOUD = { I: -14, TP: -1, LRA: 11 };
 export const LOUD_TEXT = `${String(LOUD.I).replace('-', '−')} LUFS`;   // 訊息裡的寫法「−14 LUFS」（032 C7：數字只寫在 LOUD）
@@ -127,9 +128,9 @@ export function applyDipsToFile(file, { channels = 2, rate = RATE, points, fade 
 // ---------- 快取戳記 ----------
 // frame（構圖裁切）、look（瘦臉調光，ensureLook().key，contracts/look.md §4）有才放進 key：沒用的舊專案，戳記不變、不必重新編碼
 // format＝版式（specs/009-vertical）：直式才寫進鍵（橫式的鍵和改版前一樣，舊專案不會因此重新編碼）
-export function audioKey({ src, cutpoints = [], loudnorm = true, declick = true, level = false, frame = null, look = null, format = null }) {
+export function audioKey({ src, cutpoints = [], loudnorm = true, declick = true, level = false, frame = null, look = null, format = null, retakes = null }) {
   const st = fs.statSync(src);
-  return { v: AUDIO_VER, size: st.size, mtimeMs: Math.round(st.mtimeMs), loudnorm: !!loudnorm, target: LOUD, declick: !!declick, fade: CUT_FADE, points: declick ? cleanPoints(cutpoints) : [], ...(frame ? { frame } : {}), ...(look ? { look } : {}), ...(format && format !== 'landscape' ? { format } : {}), ...(level ? { level: LEVEL_VER } : {}) };
+  return { v: AUDIO_VER, size: st.size, mtimeMs: Math.round(st.mtimeMs), loudnorm: !!loudnorm, target: LOUD, declick: !!declick, fade: CUT_FADE, points: declick ? cleanPoints(cutpoints) : [], ...(frame ? { frame } : {}), ...(look ? { look } : {}), ...(format && format !== 'landscape' ? { format } : {}), ...(level ? { level: LEVEL_VER } : {}), ...(retakes ? { retakes } : {}) };
 }
 export function readStamp(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -153,8 +154,8 @@ function measureRaw(raw, channels = 2, target = LOUD) {
 
 // 回傳 { hasAudio, level, before, after, linear, gainDb, cuts, fade, notes[] }
 // canvas＝畫布（canvas.mjs；specs/009-vertical FR-100）：原樣傳給 encodeFootage，直式沒有 frame 時縮到 1080×1920 置中裁切；不傳＝橫式
-export function encodeFootagePolished(src, dst, { cacheDir, cutpoints = [], loudnorm = true, declick = true, level = false, onMeasure = null, crop = null, lut = null, canvas = undefined } = {}) {
-  const info = { hasAudio: false, level: false, before: null, after: null, linear: null, gainDb: 0, cuts: 0, fade: 0, notes: [] };
+export function encodeFootagePolished(src, dst, { cacheDir, cutpoints = [], loudnorm = true, declick = true, level = false, retakes = [], onMeasure = null, crop = null, lut = null, canvas = undefined } = {}) {
+  const info = { hasAudio: false, level: false, before: null, after: null, linear: null, gainDb: 0, cuts: 0, fade: 0, retakes: 0, notes: [] };
   const media = probeMedia(src);
   if (!media.hasAudio) {
     info.notes.push('rough.mp4 沒有聲音，略過響度標準化與剪接點淡化');
@@ -176,7 +177,7 @@ export function encodeFootagePolished(src, dst, { cacheDir, cutpoints = [], loud
   }
   const points = declick ? cleanPoints(cutpoints, media.duration ?? Infinity) : [];
   let raw = null;
-  if (points.length || level) {
+  if (points.length || level || retakes.length) {
     fs.mkdirSync(cacheDir, { recursive: true });
     sweepTmp(cacheDir);
     raw = tmpFor(path.join(cacheDir, 'declick.f32'));   // 檔名帶 pid：同時兩條或上次的 ffmpeg 還在跑，也不會用到同一份聲音
@@ -185,6 +186,8 @@ export function encodeFootagePolished(src, dst, { cacheDir, cutpoints = [], loud
     const r = run('ffmpeg', ['-y', '-v', 'error', '-i', src, '-vn', '-map', '0:a:0', '-af', `aresample=${RATE}:first_pts=0${level ? `,${LEVEL}` : ''}`, '-ac', '2', '-ar', String(RATE), '-f', 'f32le', raw]);
     if (r.status !== 0) throw new Error(`ffmpeg 抽出聲音失敗：${String(r.stderr).trim().slice(-300)}`);
     info.level = !!level;
+    // 093 補錄：原本那一段換成新錄音（在剪接點淡化之前接：接點附近一樣會被淡化）
+    if (retakes.length) info.retakes = spliceRetakes(raw, retakes, { channels: 2, rate: RATE, fade: CUT_FADE });
     if (points.length) {
       info.fade = fadeLength(points);
       info.cuts = applyDipsToFile(raw, { channels: 2, rate: RATE, points, fade: CUT_FADE });
@@ -215,6 +218,7 @@ export function audioReportLines(info, { loudnorm = true, declick = true, cutpoi
     lines.push(`人聲響度 ${n1(info.before.i)} LUFS → ${a ? n1(a.i) : n1(LOUD.I)} LUFS（true peak ${a ? n1(a.tp) : n1(LOUD.TP)}${info.linear ? '' : '；超過線性範圍，ffmpeg 改用動態模式，動態會稍微被壓縮'}）${info.level ? LEVEL_TEXT : ''}`);
   } else if (!loudnorm) lines.push(`人聲響度：已用 --no-loudnorm 略過${info.level ? LEVEL_TEXT : ''}`);
   if (sfx) lines.push(...sfxLevelLines(sfx, { loudnorm }));
+  if (info.retakes) lines.push(`補錄：${info.retakes} 處換成新錄音（work/retakes/）`);
   if (declick && info.cuts) lines.push(`剪接點微淡化：${info.cuts} 個接點，前後各 ${Math.round(info.fade * 1000)} ms`);
   else if (declick && !cutpointsExist) lines.push('剪接點微淡化：略過（work/cutpoints.json 不存在；跑過 media.mjs rough 或 cutpoints 才會處理）');
   else if (!declick) lines.push('剪接點微淡化：已用 --no-declick 略過');

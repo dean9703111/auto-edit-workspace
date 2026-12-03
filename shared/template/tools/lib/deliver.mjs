@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { hfArgs, hfLocal } from './hf.mjs';
 import { jobState, clearJob, runToolUntilDone } from './job.mjs';
 import { appendStop, progressFile } from './progress.mjs';
-import { lookNeedsRun } from './look.mjs';
+import { lookNeedsRun, lookKey } from './look.mjs';
 import { speakerGate } from './speaker.mjs';
 import { designFileOf, isBlankDesign } from './custom-fill.mjs';
 import { storyboardDirty } from './storyboard-state.mjs';
@@ -425,7 +425,8 @@ const hasAv = (kinds) => kinds.includes('video') && kinds.includes('audio');
 
 // ---------- 增量（lib/incremental.mjs）----------
 
-const contentNow = (P, opts) => captureState(P, { quality: opts.quality, fps: opts.fps, hf: hfLocal()?.version ?? '?' });
+const lookNow = (P) => { try { return lookKey({ plan: readJson(P.plan), templateDir: P.templateDir }) ?? null; } catch { return null; } };
+const contentNow = (P, opts) => captureState(P, { quality: opts.quality, fps: opts.fps, hf: hfLocal()?.version ?? '?', look: lookNow(P) });
 
 // 上一支完成影片能不能當底：指紋紀錄對得上（手動蓋掉就不算）、也有當時的內容紀錄
 function finalCandidate(P, now) {
@@ -457,13 +458,15 @@ export function prerenderCanPatch(P, opts = {}) {
 }
 
 // 回傳 null（沒有舊檔、或要整支：原因已經印了）、{ same, pick }（畫面和聲音都沒變）、{ done }（dest 寫好了）
+// 094：沿用的畫面和內容差不到半格的範圍（片長變過、畫面搬過才有）跟著內容紀錄走，下次再搬時算進去
+const withPhase = (content, phase) => (phase?.length ? { ...content, phase } : content);
 async function tryIncremental(P, job, { opts, run, say, percent, env, dest, kind, preSide, prefix = '' }) {
   const F = deliverPaths(P.project);
   const fp = contentFingerprint(P, opts), content = contentNow(P, opts);
   const pick = pickBase(P, content, { preSide });
   if (!pick) return null;
   if (pick.reason) { say(`${prefix}整支重新輸出：${pick.reason}`); return null; }
-  if (!pick.diff.ranges.length && !pick.diff.audio) return { same: true, pick, fp, content };
+  if (!pick.diff.ranges.length && !pick.diff.audio) return { same: true, pick, fp, content: withPhase(content, pick.diff.phase0) };
   fs.mkdirSync(path.dirname(F.log), { recursive: true });
   fs.writeFileSync(F.log, '');
   job.step = 'render';
@@ -472,13 +475,14 @@ async function tryIncremental(P, job, { opts, run, say, percent, env, dest, kind
   try {
     r = await renderIncremental({
       hfDir: P.out, base: pick.file, diff: pick.diff, dest, run, env, quality: opts.quality, fps: opts.fps, onPercent: percent, isCanceled: () => job.canceled,
+      ...(kind === 'prerender' ? { parallel: 1 } : {}),   // 預先 render 是背景低優先權：一次一個
       say: (s) => say(`${prefix}${s}`),
       render: (args, o) => hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...env, ...o.env }, kind, cwd: o.cwd }),
     });
   } catch (e) { if (e.canceled) return null; throw e; }
   if (kind) rm(F.renderPid(kind));
   if (r.full) { rm(dest); say(`${prefix}整支重新輸出：${r.full}`); return null; }
-  return { done: true, pick, fp, content };
+  return { done: true, pick, fp, content: withPhase(content, r.phase) };
 }
 
 // 接手預先 render：指紋相同且做完 → 回傳 { content }（已經搬成 final.mp4）；指紋相同還在跑 → 等；
@@ -771,14 +775,16 @@ export async function runPrerender(P, job, deps) {
         if (fp2 === fp) return null;
         const c2 = contentNow(P, opts), d = diffStates(content, c2);
         if (d.full) return `內容改過了（${d.full}）`;
+        let ph = d.phase0;
         if (d.ranges.length || d.audio) {
           save({ phase: 'patch' });
-          const r = await renderIncremental({ hfDir: P.out, base: F.pre, diff: d, dest: F.prePart, run, env: incEnv, quality: opts.quality, fps: opts.fps, say, render: (args, o) => hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...incEnv, ...o.env }, kind: 'prerender', cwd: o.cwd }) });
+          const r = await renderIncremental({ parallel: 1, hfDir: P.out, base: F.pre, diff: d, dest: F.prePart, run, env: incEnv, quality: opts.quality, fps: opts.fps, say, render: (args, o) => hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...incEnv, ...o.env }, kind: 'prerender', cwd: o.cwd }) });
           if (r.full) return `內容改過了（${r.full}）`;
           fs.renameSync(F.prePart, F.pre);
+          ph = r.phase;
         }
         fp = fp2;
-        content = c2;
+        content = withPhase(c2, ph);
       }
       return contentFingerprint(P, opts) === fp ? null : '內容一直在改';
     };

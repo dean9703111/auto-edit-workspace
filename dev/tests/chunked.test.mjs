@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { TOOLS, imp, hasChrome, fixture } from './helpers.mjs';
 
 const I = await imp('lib/incremental.mjs');
+process.env.AUTO_EDIT_AUDIO_MIX = 'hf';   // 這一支測的是 HyperFrames 那條路怎麼排（假的 render 產生聲音）；聲音直接混（094）在 audiomix.test.mjs
 const T = await imp('lib/time.mjs');
 
 const ffmpegOk = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
@@ -99,8 +100,8 @@ window.__timelines['main'] = tl;
 }
 
 // 假的 render：照 --start/--end 產生那段（每段畫面不同）；-c inc-audio 產生整條聲音。failAt：第幾段（從 1 算）要失敗幾次
-function fakeRender({ failAt = {}, film } = {}) {
-  const calls = [];
+function fakeRender({ failAt = {}, film, tooBig = () => false, failIf = () => false } = {}) {
+  const calls = [], spans = [];
   const render = async (args, o) => {
     const v = (k) => args[args.indexOf(k) + 1];
     const out = v('--output');
@@ -108,13 +109,15 @@ function fakeRender({ failAt = {}, film } = {}) {
     const a = Number(v('--start')), b = Number(v('--end'));
     const n = Math.round(a / 8) + 1;
     calls.push(n);
+    spans.push([a, b]);
+    if (tooBig(a, b)) return { code: 1, stdout: '', stderr: '@hf-diagnostic {"code":"RENDER_FAILED"}\n   [plan] planDir size 3.30 GiB exceeds the configured ceiling 2.00 GiB (PLAN_TOO_LARGE).' };
     assert.ok(fs.existsSync(path.join(o.cwd, 'index.html')), '時間窗專案有 index.html');
-    if (failAt[n] > 0) { failAt[n]--; return { code: 1, stdout: '', stderr: `Error: capture_disk stalled（第 ${n} 段故意失敗）` }; }
+    if (failIf(a, b) || failAt[n] > 0) { if (failAt[n] > 0) failAt[n]--; return { code: 1, stdout: '', stderr: `Error: capture_disk stalled（第 ${n} 段故意失敗）` }; }
     o.onPercent?.(50);
     encode(out, b - a, n * 40, { audio: false });
     return { code: 0, stdout: '', stderr: '' };
   };
-  return { render, calls };
+  return { render, calls, spans };
 }
 
 test('renderChunked：分段、同一段失敗自動再試一次；再失敗就停、做好的段留著，下次只做還沒好的；指紋換了舊段清掉', { skip: ffSkip }, async () => {
@@ -122,7 +125,7 @@ test('renderChunked：分段、同一段失敗自動再試一次；再失敗就�
   try {
     const film = 20;
     const hfDir = fakeProject(root, film), cacheDir = path.join(root, 'parts'), dest = path.join(root, 'final.mp4');
-    const base = { hfDir, dest, run: runner, cacheDir, chunkSec: 8, fps: 30 };
+    const base = { hfDir, dest, run: runner, cacheDir, chunkSec: 8, fps: 30, parallel: 1 };
     const said = [];
     const pct = [];
 
@@ -164,7 +167,7 @@ test('renderChunked：分段、同一段失敗自動再試一次；再失敗就�
     // 段落檔被動過（大小不同）：那一段重做
     f = fakeRender({ film, failAt: { 3: 2 } });
     r = await I.renderChunked({ ...base, key: 'k4', render: f.render });
-    fs.appendFileSync(path.join(cacheDir, 'k4', 'part-001.mp4'), 'x');
+    fs.appendFileSync(path.join(cacheDir, 'k4', 'part-000000000.mp4'), 'x');
     f = fakeRender({ film });
     r = await I.renderChunked({ ...base, key: 'k4', render: f.render });
     assert.equal(r.ok, true);
@@ -172,14 +175,47 @@ test('renderChunked：分段、同一段失敗自動再試一次；再失敗就�
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('renderChunked：聲音不能單獨做（錄影帶聲音、底片切段）→ { full }，不 render；取消丟 canceled', { skip: ffSkip }, async () => {
+test('renderChunked：一段的影片太多（PLAN_TOO_LARGE）就切成兩半、記在 manifest，再跑一次照切過的接著做', { skip: ffSkip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-chunk-split-'));
+  try {
+    const film = 20;
+    const hfDir = fakeProject(root, film), cacheDir = path.join(root, 'parts'), dest = path.join(root, 'final.mp4');
+    const base = { hfDir, dest, run: runner, cacheDir, chunkSec: 8, fps: 30, key: 'k', parallel: 1 };
+    const said = [];
+    // 8–16 秒太大（切一次就好），最後一段失敗兩次 → 停
+    let f = fakeRender({ film, tooBig: (a, b) => a === 8 && b === 16, failIf: (a) => a === 16 });
+    let r = await I.renderChunked({ ...base, render: f.render, say: (s) => said.push(s) });
+    assert.deepEqual(f.spans, [[0, 8], [8, 16], [8, 12], [12, 16], [16, 20], [16, 20]]);
+    assert.ok(said.some((s) => /第 2 段（8–16 秒）的影片太多.*切成兩段：8–12、12–16 秒/.test(s)), said.join(' / '));
+    assert.equal(r.done, 3);
+    assert.equal(r.total, 4);
+    assert.match(r.failed, /第 4 段（16–20 秒）render 失敗：Error: capture_disk stalled/);
+    // 再跑一次：照切過的版面，前 3 段直接用
+    f = fakeRender({ film });
+    said.length = 0;
+    r = await I.renderChunked({ ...base, render: f.render, say: (s) => said.push(s) });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.chunks, 4);
+    assert.equal(r.reused, 3);
+    assert.match(said[0], /分段輸出：4 段.*上次做好的 3 段直接用/);
+    assert.deepEqual(f.spans, [[16, 20]]);
+    assert.equal(frameMd5(dest).length, film * 30);
+    // 錯誤訊息不拿 @hf-diagnostic 那一行，拿真正的原因；切到太短就不再切
+    f = fakeRender({ film, tooBig: () => true });
+    r = await I.renderChunked({ ...base, key: 'k2', render: f.render });
+    assert.match(r.failed, /PLAN_TOO_LARGE/);
+    assert.ok(f.spans.every(([a, b]) => b - a >= 4), JSON.stringify(f.spans));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('renderChunked：聲音不能單獨做（錄影帶聲音、底片調音量）→ { full }，不 render；取消丟 canceled', { skip: ffSkip }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-chunk-full-'));
   try {
     const film = 20;
     const hfDir = fakeProject(root, film);
     const idx = path.join(hfDir, 'index.html');
     const html = fs.readFileSync(idx, 'utf8');
-    fs.writeFileSync(idx, html.replace('<video id="v0" ', '<video id="v0" data-media-start="3" '));
+    fs.writeFileSync(idx, html.replace('<video id="v0" ', '<video id="v0" data-volume="0.8" '));
     const f = fakeRender({ film });
     const r = await I.renderChunked({ hfDir, dest: path.join(root, 'x.mp4'), run: runner, cacheDir: path.join(root, 'parts'), key: 'k', chunkSec: 8, render: f.render });
     assert.match(r.full, /聲音不能單獨做/);
@@ -218,7 +254,7 @@ const cli = (R, args = [], env = {}) => spawnSync(process.execPath, [DELIVER, '-
 const ok = (r) => assert.equal(r.status, 0, r.stdout + r.stderr);
 const psnr = (a, b) => { const r = spawnSync('ffmpeg', ['-v', 'info', '-i', a, '-i', b, '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' }); const m = /average:([\d.]+|inf)/.exec(r.stderr); return m ? (m[1] === 'inf' ? Infinity : Number(m[1])) : NaN; };
 
-test('實跑：分段輸出接起來的總格數、聲音和整支一次 render 一樣，畫面 PSNR ≥ 40 dB；片長不是整格也不會卡在最後一格', { skip: realSkip, timeout: 1500000 }, () => {
+test('實跑（real-deliver）：分段輸出接起來的總格數、聲音和整支一次 render 一樣，畫面 PSNR ≥ 40 dB；片長不是整格也不會卡在最後一格', { skip: realSkip, timeout: 1500000 }, () => {
   const R = realProject({ film: 20.5 });
   try {
     let r = cli(R, [], { AUTO_EDIT_CHUNK_SEC: '8', AUTO_EDIT_CHUNK_MIN_FILM: '0' });
@@ -237,6 +273,83 @@ test('實跑：分段輸出接起來的總格數、聲音和整支一次 render 
     assert.equal(frameMd5(R.final).length, 615);
     assert.equal(audioMd5(R.final), audioMd5(chunked), '聲音逐位元相同');
     const db = psnr(R.final, chunked);
+    assert.ok(db >= 40, `分段和整支的畫面 PSNR ${db} dB`);
+  } finally { fs.rmSync(R.root, { recursive: true, force: true }); }
+});
+
+// ---------- 剪映主軌分段（compSource、compWindow）----------
+
+const CAPCUT_MAIN = `<!doctype html><html><head>
+  <script src="../kit/gsap.min.js"></script><link rel="stylesheet" href="../kit/fonts.css">
+  <style>.sc-surface-fs { background-image: url("../assets/bg-fs.jpg"); }</style>
+</head><body>
+<div id="capcut-root" data-composition-id="capcut-main" data-start="0" data-duration="3083.266" data-width="1920" data-height="1080" data-fps="30">
+  <div id="footage">
+    <video id="rough" src="../assets/rough.mp4" data-start="0" data-duration="3083.266" data-media-start="0"
+           data-track-index="0" data-has-audio="true" playsinline></video>
+  </div>
+  <div class="pip"><video id="pip" src="../assets/rough.mp4" data-start="100" data-duration="20" data-media-start="100" data-track-index="1" muted playsinline></video></div>
+  <audio id="bgm-bed" src="../assets/bed.wav" data-start="0" data-duration="3083.266" data-track-index="2" data-volume="1"></audio>
+</div>
+<script>(function(){const tl = gsap.timeline({ paused: true }); tl.set({}, {}, 3083.266); window.__timelines['capcut-main'] = tl;})();</script>
+</body></html>`;
+
+test('compSource／compWindow：剪映主軌搬到根目錄、聲音拿掉另外做、底片只留時間窗；底片聲音有調整就不分段', () => {
+  const s = I.compSource(CAPCUT_MAIN);
+  assert.equal(s.full, undefined);
+  assert.equal(s.film, 3083.266);
+  assert.equal(s.audio.frames, 46249, '3083.266 秒＝92498 格 → 聲音合成用 15 fps');
+  assert.match(s.audio.html, /<audio id="rough" src="\.\.\/assets\/rough\.mp4" data-start="0" data-duration="3083\.266"/);
+  assert.doesNotMatch(s.audio.html, /data-media-start/);
+  assert.match(s.audio.html, /<audio id="bgm-bed" src="\.\.\/assets\/bed\.wav"/);
+
+  const w = I.compWindow(CAPCUT_MAIN, 2880, 3000);
+  assert.doesNotMatch(w, /\.\.\//, '路徑都搬到根目錄');
+  assert.match(w, /src="kit\/gsap\.min\.js"/);
+  assert.match(w, /url\("assets\/bg-fs\.jpg"\)/);
+  assert.doesNotMatch(w, /<audio/);
+  assert.doesNotMatch(w, /data-has-audio/);
+  assert.doesNotMatch(w, /id="pip"/, '時間窗外的子母畫面拿掉');
+  assert.deepEqual(I.roughSpan(w), [2879, 3001]);
+  const w2 = I.compWindow(CAPCUT_MAIN, 2880, 3000, { offset: 2876.5 });
+  assert.match(w2, /id="rough" src="assets\/rough\.mp4" data-start="2879" data-duration="122" data-media-start="2\.5"/);
+  assert.match(I.compWindow(CAPCUT_MAIN, 90, 210), /id="pip"[^>]*data-start="100" data-duration="20" data-media-start="100"/);
+
+  assert.ok(I.compSource(CAPCUT_MAIN.replace('data-has-audio="true"', 'data-has-audio="true" data-volume="0.8"')).full);
+  assert.ok(I.compSource(CAPCUT_MAIN.replace('src="../assets/rough.mp4" data-start="100"', 'src="../assets/media/a.mp4" data-start="100"')).full);
+  assert.ok(I.compSource(CAPCUT_MAIN.replace('id="pip" src="../assets/rough.mp4" data-start="100" data-duration="20" data-media-start="100" data-track-index="1" muted', 'id="pip" src="../assets/rough.mp4" data-start="100" data-duration="20" data-media-start="100" data-track-index="1" data-has-audio="true"')).full, '兩支帶聲音的底片');
+});
+
+const CAPCUT = path.join(TOOLS, 'capcut.mjs');
+const capcutCli = (R, args = [], env = {}) => {
+  let r;
+  for (let i = 0; i < 20; i++) {
+    r = spawnSync(process.execPath, [CAPCUT, '--project', R.project, ...args], { cwd: R.root, encoding: 'utf8', timeout: 600000, env: { ...process.env, PRODUCER_MAX_WORKERS: '2', ...env } });
+    if (r.status !== 75) break;
+  }
+  return r;
+};
+
+test('實跑（capcut-main）：剪映主軌分段輸出和整支一次 render 的總格數、聲音一樣，畫面 PSNR ≥ 40 dB', { skip: realSkip, timeout: 2400000 }, () => {
+  const R = realProject({ film: 20.5 });
+  try {
+    const main = path.join(R.project, 'output', 'capcut', '主軌.mp4');
+    let r = capcutCli(R, [], { AUTO_EDIT_CHUNK_SEC: '8', AUTO_EDIT_CHUNK_MIN_FILM: '0' });
+    const log = () => { try { return fs.readFileSync(path.join(R.project, 'output', 'capcut', 'capcut.log'), 'utf8'); } catch { return ''; } };
+    assert.equal(r.status, 0, r.stdout + r.stderr + log());
+    assert.match(log(), /分段輸出：3 段/);
+    assert.match(log(), /3 段接好/);
+    const chunked = path.join(R.root, 'chunked-main.mp4');
+    fs.copyFileSync(main, chunked);
+    assert.equal(frameMd5(chunked).length, 615, '20.5 秒＝615 格');
+    assert.deepEqual(fs.readdirSync(path.join(R.work, 'render-parts-capcut')), [], '接好了段落就清掉');
+
+    r = capcutCli(R, ['--force'], { AUTO_EDIT_CHUNK_SEC: '0' });
+    assert.equal(r.status, 0, r.stdout + r.stderr + log());
+    assert.doesNotMatch(log(), /分段輸出/);
+    assert.equal(frameMd5(main).length, 615);
+    assert.equal(audioMd5(main), audioMd5(chunked), '聲音逐位元相同');
+    const db = psnr(main, chunked);
     assert.ok(db >= 40, `分段和整支的畫面 PSNR ${db} dB`);
   } finally { fs.rmSync(R.root, { recursive: true, force: true }); }
 });
@@ -297,4 +410,64 @@ test('previewIndex：只留這一章的段落與音效（前後多 2 秒），�
   const r = I.pruneIndex(html, 900, 1500).html;
   assert.doesNotMatch(r, /<audio/);
   assert.match(r, / muted/);
+});
+
+test('renderChunked（094）：同時跑好幾段——每段自己的資料夾和暫存、不排隊、聲音一起跑；成品和一段一段跑逐格相同；有一段失敗，其他做好的照樣留著', { skip: ffSkip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-chunk-par-'));
+  try {
+    const film = 40;
+    const hfDir = fakeProject(root, film), cacheDir = path.join(root, 'parts'), dest = path.join(root, 'final.mp4');
+    const base = { hfDir, dest, run: runner, cacheDir, chunkSec: 8, fps: 30 };
+    const watch = (f) => {
+      const w = { live: 0, peak: 0, envs: [], cwds: [] };
+      w.render = async (args, o) => {
+        w.live++; w.peak = Math.max(w.peak, w.live); w.envs.push(o.env || {}); w.cwds.push(o.cwd);
+        await new Promise((r) => setTimeout(r, 60));
+        try { return await f.render(args, o); } finally { w.live--; }
+      };
+      return w;
+    };
+    const said = [];
+    let f = fakeRender({ film }), w = watch(f);
+    let r = await I.renderChunked({ ...base, key: 'p', parallel: 3, render: w.render, say: (s) => said.push(s) });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(w.peak, 3, '同時最多 3 個');
+    assert.match(said[0], /5 段.*同時跑 3 段/);
+    assert.ok(w.envs.every((e) => e.HYPERFRAMES_RENDER_LOCK === 'off'), '同時跑：不排 HyperFrames 的隊');
+    assert.equal(f.calls[0], 'audio', '聲音排第一個，和畫面一起跑');
+    assert.equal(new Set(w.cwds).size, 6, '5 段各自的資料夾＋聲音');
+    const tmps = w.envs.map((e) => e.TEMP || e.TMPDIR).filter(Boolean);
+    assert.equal(new Set(tmps).size, 5, '每段自己的暫存');
+    const v = frameMd5(dest);
+    assert.equal(v.length, film * 30);
+    // 一段一段跑：不關 HyperFrames 的鎖，成品逐格相同
+    const dest2 = path.join(root, 'final2.mp4');
+    f = fakeRender({ film }); w = watch(f);
+    r = await I.renderChunked({ ...base, dest: dest2, key: 'q', parallel: 1, render: w.render });
+    assert.equal(r.ok, true);
+    assert.equal(w.peak, 1);
+    assert.ok(w.envs.every((e) => e.HYPERFRAMES_RENDER_LOCK === undefined));
+    assert.deepEqual(frameMd5(dest2), v);
+    // 第 2 段一直失敗：不再開新的段，已經做好的留著；再跑一次只做剩下的
+    f = fakeRender({ film, failAt: { 2: 2 } }); w = watch(f);
+    r = await I.renderChunked({ ...base, key: 'r', parallel: 3, render: w.render });
+    assert.match(r.failed, /第 2 段（8–16 秒）render 失敗/);
+    assert.ok(r.done >= 2 && r.done < 5, `做好的留著：${r.done}`);
+    f = fakeRender({ film }); w = watch(f);
+    r = await I.renderChunked({ ...base, key: 'r', parallel: 3, render: w.render });
+    assert.equal(r.ok, true);
+    assert.ok(r.reused >= 2);
+    assert.deepEqual(frameMd5(dest), v);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('renderParallel（094）：照核心數和記憶體決定同時跑幾個 render；環境變數可以指定', () => {
+  const G = 1024 ** 3;
+  assert.equal(I.renderParallel({ cpus: 20, totalmem: 64 * G, env: {} }), 3);
+  assert.equal(I.renderParallel({ cpus: 12, totalmem: 32 * G, env: {} }), 2);
+  assert.equal(I.renderParallel({ cpus: 8, totalmem: 16 * G, env: {} }), 1);
+  assert.equal(I.renderParallel({ cpus: 20, totalmem: 16 * G, env: {} }), 1, '記憶體不夠就不同時跑');
+  assert.equal(I.renderParallel({ cpus: 4, totalmem: 8 * G, env: {} }), 1);
+  assert.equal(I.renderParallel({ cpus: 20, totalmem: 64 * G, env: { AUTO_EDIT_RENDER_PARALLEL: '1' } }), 1);
+  assert.equal(I.renderParallel({ cpus: 4, totalmem: 8 * G, env: { AUTO_EDIT_RENDER_PARALLEL: '2' } }), 2);
 });
