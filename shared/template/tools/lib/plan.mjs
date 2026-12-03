@@ -439,7 +439,7 @@ export function untouchedSample(file, customDir) {
   try { return fs.readFileSync(file, 'utf8') === fs.readFileSync(sample, 'utf8'); } catch { return false; }
 }
 
-export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, projectDir = null, voiceOnly = [], cutpoints = [], probe, projectRel = 'projects/<專案>', canvas = null }) {
+export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, projectDir = null, voiceOnly = [], cutpoints = [], probe, projectRel = 'projects/<專案>', canvas = null, retakes = [] }) {
   const errors = [], warnings = [];
   const { scenes, icons, fx, consts, sfx: sfxConf = {}, accent = '#FFD400' } = lib;
   // 等待卡：「滴」響完再過 afterDing 秒人聲才回來（2026-11-12 作者）→ 計時圈跑完（滴的峰值）要比等待結束早「滴的尾巴＋afterDing」
@@ -502,7 +502,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const ne = normalizeEdit(plan.edit, { videoDur: roughDur, cutpoints });
   errors.push(...ne.errors); warnings.push(...ne.warnings);
   const edit = ne.edit;
-  const tm = timeMap(edit.cuts, roughDur);
+  const tm = timeMap(edit.cuts, roughDur, edit.stretch);   // edit.stretch：補錄放不進原位的那幾句，畫面照比例變速
   const roughCues = cues;
   if (!tm.identity) {
     cues = remapCues(cues, tm);
@@ -556,7 +556,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const timed = items.filter((it) => it.start != null && it.end != null && it.opaque !== undefined).sort((a, b) => a.start - b.start || a.idx - b.idx);
   // 後面各節拆成收 ctx 的小函式（032 C10）：要用的值都放在這裡，各節算出來的再掛回 ctx。
   // 順序不能換：後面的節讀前面寫在各段上的值（end、pipPieces、sfx…），✖／⚠ 的先後也照這個順序
-  const ctx = { plan, lib, icons, consts, sfxConf, sfxDir, outDir, projectDir, projectRel, cutpoints, errors, warnings, items, timed, cues, roughCues, videoDur, tm, ne, edit, mapAbs, voiceOut, speakerBox, sideShift, pipCrop, sl, C, portrait, FOOT, BAD, rhythm, badgeOn, textSyncOn, waitLead, screenFrame, screenBg, sfxLen };
+  const ctx = { plan, lib, icons, consts, sfxConf, sfxDir, outDir, projectDir, projectRel, cutpoints, errors, warnings, items, timed, cues, roughCues, videoDur, tm, ne, edit, mapAbs, voiceOut, retakes, speakerBox, sideShift, pipCrop, sl, C, portrait, FOOT, BAD, rhythm, badgeOn, textSyncOn, waitLead, screenFrame, screenBg, sfxLen };
   // 全幕版（034）、起迄、接縫、轉場、子母畫面
   fullCards(ctx);
   chapterMapCards(ctx);
@@ -587,7 +587,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const voiceGaps = voiceOnlyGaps(ctx);
   const { uncovered, spokenLen } = crossSegmentWarnings(ctx);
   // 剪輯台、講者推近、文字對時
-  const { footage, editFx } = editFootage(ctx);
+  const { footage, editFx, retakeCues } = editFootage(ctx);
   ctx.editFx = editFx;
   const zooms = moodZooms(ctx);
   textSyncPass(ctx);
@@ -615,6 +615,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
     edit, editActive: ne.active, tm, outDur: videoDur, roughDur, cuesOut: cues, voiceOnly, voiceOut, voiceGaps, footage, editFx, cutpoints, voiceMoved: [...(cues.voiceMoved || [])],
     moods: moodItems.map((m) => ({ i: m.mood.i, kind: m.mood.kind, event: m.mood.event, zoom: m.mood.zoom, sfx: m.sfx, dropped: m.sfxDropped?.name ?? null, off: m.mood.sfxOff })), zooms,
     ...(own.cues.length ? { userSfx: own.cues } : {}),   // 050 作者在剪輯台自己加的音效（完成影片秒數）；沒有就沒有這個鍵
+    ...(retakeCues.length ? { retakes: retakeCues } : {}),   // 疊上去的補錄 [{ id, at, len, file, gainDb }]（完成影片秒數）；沒有就沒有這個鍵
     rhythm: RHYTHMS.includes(rhythm) ? rhythm : 'continuous', uncovered, spokenLen, chapters: chapterList, blackout, sfxBudget: budget, outro, bed,
     ending, tail, portraitLayout: ctx.portraitLayout ?? null, finalDur: r3(videoDur + (ending?.dur || 0) + (tail?.dur || 0)),
     chapterBadge: badgeOn, badges, theme, style, format: C.format, canvas: C, screenBg, screenBgFrom,
@@ -734,10 +735,12 @@ function resolveSegment(seg, idx, { ids, customSrc, fxCount, scenes, fx, accent,
       else customSrc.set(src, seg.id);
     }
     if (portrait && seg.__noPortrait) err(`直式不提供 ${seg.template}（它照橫式的講者位置排版）→ 改用 ${seg.__noPortrait}`);
-    if (!['overlay', 'fullscreen'].includes(seg.layout)) err(`layout 要寫 "overlay"（透明、疊在講者上）或 "fullscreen"（不透明，自動加子母畫面），現在是 ${JSON.stringify(seg.layout)}`);
+    if (!['overlay', 'fullscreen', 'side'].includes(seg.layout)) err(`layout 要寫 "overlay"（透明、疊在講者上）、"fullscreen"（不透明，自動加子母畫面）或 "side"（半畫面：講者右移、左半邊是動畫自己的面板），現在是 ${JSON.stringify(seg.layout)}`);
+    else if (seg.layout === 'side' && portrait) err('直式沒有半畫面（layout "side"）→ 改成 "overlay" 或 "fullscreen"');
     it.opaque = seg.layout === 'fullscreen';
     it.pip = it.opaque && seg.pip !== false;
-    it.side = false; it.lower = false;
+    // 半畫面：底片層照 03 側邊欄右移 sideShift（main.mjs），面板由動畫自己畫（.sc-side＋P.sideIn／P.sideOut）
+    it.side = seg.layout === 'side' && !portrait; it.lower = false;
     it.z = it.opaque ? 30 : 20;
   }
 
@@ -1800,17 +1803,26 @@ function crossSegmentWarnings({ rhythm, timed, cues, voiceOut, warnings, speaker
 }
 
 // resolvePlan 的一節：剪輯台的底片切片、dip／punch、整支淡入淡出（回傳 { footage, editFx }；沒有 edit 時都是 null）
-function editFootage({ ne, edit, tm, videoDur, mapAbs, cutpoints, speakerBox, portrait, C }) {
+// 疊上去的補錄（retakes：[{ id, from, to, len, file }]，rough.mp4 秒數）：原本那一句 [from, to] 的底片切成獨立的一支、不出聲（mute），
+// 新錄音從 from 起另外放一條聲音（retakeCues）。整句都被剪掉（edit.cuts）的不放
+function editFootage({ ne, edit, tm, videoDur, mapAbs, cutpoints, speakerBox, portrait, C, retakes = [], warnings = [] }) {
   // --- edit：底片切成幾支 <video>（cut、dip 的位置），人聲淡入淡出用 HF 原生的 data-fade-in／out ---
   let footage = null, editFx = null;
-  if (ne.active) {
+  const inCut = (x) => tm.cuts.some(([a, b]) => x >= a - 1e-6 && x < b - 1e-6);
+  const mutes = retakes.filter((m) => m.to > m.from && !inCut(m.from)).map((m) => ({ ...m, a: mapAbs(m.from), b: mapAbs(m.to) })).filter((m) => m.b - m.a > 1e-3 && m.a < videoDur);
+  // 套用之後又在這一句裡剪掉一段：成片裡的位置變短，新錄音會壓到下一句（錄音時量的長度已經扣過當時剪掉的；句尾最多借 0.5 秒停頓）
+  for (const m of mutes) if (m.len > m.b - m.a + 0.55) warnings.push(`補錄 ${m.id}（成片第 ${r3(m.a)} 秒）的新錄音 ${m.len} 秒，成片裡那一句只剩 ${r3(m.b - m.a)} 秒（套用之後又剪掉了一段），尾巴會壓到下一句 → 在補錄台把這一處按「還原」，重新處理一次`);
+  const retakeCues = mutes.map((m) => ({ id: m.id, at: m.a, len: r3(Math.min(m.len, videoDur - m.a)), file: m.file, gainDb: edit.volume.voice + (edit.gains.find((g) => m.from >= g.from - 1e-6 && m.from < g.to - 1e-6)?.db ?? 0) }));
+  if (ne.active || mutes.length) {
     const dips = edit.joins.filter((j) => j.type === 'dip').map((j) => ({ at: tm.map(j.at), dur: j.dur })).filter((d) => d.at > 0 && d.at < videoDur);
     // 局部音量（gains）的邊界也切開，每一支用原生 data-volume
     const gainPts = edit.gains.flatMap((g) => [mapAbs(g.from), mapAbs(g.to)]).filter((p) => p > 0 && p < videoDur);
     const gainAt = (ms) => edit.gains.find((g) => ms >= g.from - 1e-6 && ms < g.to - 1e-6)?.db ?? 0;
-    const clips = splitAtJoins(0, videoDur, tm, [...dips.map((d) => d.at), ...gainPts]).map((c) => {
+    const mutePts = mutes.flatMap((m) => [m.a, m.b]).filter((p) => p > 0 && p < videoDur);
+    const mutedAt = (s, e) => mutes.some((m) => (s + e) / 2 > m.a && (s + e) / 2 < m.b);   // 這一支的中點落在哪一處補錄裡（邊界切在同一個毫秒，不用怕四捨五入）
+    const clips = splitAtJoins(0, videoDur, tm, [...dips.map((d) => d.at), ...gainPts, ...mutePts]).map((c) => {
       const db = edit.volume.voice + gainAt(c.ms);
-      return { ...c, fadeIn: 0, fadeOut: 0, volume: db !== 0 ? r3(Math.min(3.98, dB(db))) : null, gainDb: db };
+      return { ...c, fadeIn: 0, fadeOut: 0, volume: db !== 0 ? r3(Math.min(3.98, dB(db))) : null, gainDb: db, ...(mutedAt(c.s, c.e) || c.rate ? { mute: true } : {}) };   // 變速段一定不出聲（那裡放新錄音）
     });
     if (clips.length) {
       clips[0].fadeIn = edit.fadeIn;
@@ -1820,13 +1832,17 @@ function editFootage({ ne, edit, tm, videoDur, mapAbs, cutpoints, speakerBox, po
         const dip = dips.find((d) => Math.abs(d.at - p) < 1e-3);
         // 只因為音量不同而切開的地方（同一段連續的人聲）不淡，免得聲音掉一下
         const isCut = tm.joinsOut.some((j) => Math.abs(j - p) < 1e-3);
-        if (!dip && !isCut) continue;
+        const muteEdge = !!clips[i].mute !== !!clips[i + 1].mute;   // 補錄的頭尾：原本的聲音淡出、淡入（和剪接點一樣）
+        if (!dip && !isCut && !muteEdge) continue;
         const half = dip ? r3(dip.dur / 2) : DECLICK;
         clips[i].fadeOut = Math.max(clips[i].fadeOut, half);
         clips[i + 1].fadeIn = Math.max(clips[i + 1].fadeIn, half);
       }
     }
     footage = { clips };
+  }
+  if (ne.active) {
+    const dips = edit.joins.filter((j) => j.type === 'dip').map((j) => ({ at: tm.map(j.at), dur: j.dur })).filter((d) => d.at > 0 && d.at < videoDur);
     // punch：接點後放大 1.08，到下一個接點（cut、cutpoints、joins 的位置都算接點）
     const points = [...new Set([...tm.joinsOut, ...cutpoints.map((c) => c.at).filter((x) => Number.isFinite(x)).map(mapAbs), ...edit.joins.map((j) => tm.map(j.at))])]
       .filter((p) => p > 0 && p < videoDur).sort((a, b) => a - b);
@@ -1841,7 +1857,7 @@ function editFootage({ ne, edit, tm, videoDur, mapAbs, cutpoints, speakerBox, po
     const origin = box ? `${Math.round((box[0] + box[2]) / 2)}px ${Math.round(box[1] + (box[3] - box[1]) * 0.3)}px` : `${LAYOUT[C.format].pushOrigin[0]}px ${LAYOUT[C.format].pushOrigin[1]}px`;
     editFx = { fadeIn: edit.fadeIn, fadeOut: edit.fadeOut, dips, punches, scale: PUNCH, origin, mediaDb: edit.volume.media };
   }
-  return { footage, editFx };
+  return { footage, editFx, retakeCues };
 }
 
 // resolvePlan 的一節：情緒點的講者推近（回傳 zooms；推近的次數補一行進 budget.lines）
@@ -2332,7 +2348,8 @@ export function formatReport(res, { videoDur, tail = [] } = {}) {
   }
   if (res.tm && !res.tm.identity) {
     const cut = r3(res.tm.cuts.reduce((s, [a, b]) => s + b - a, 0));
-    lines.push(`影片長度 ${fmt(res.outDur)}（${res.outDur}s）＝ rough.mp4 ${res.roughDur}s − cuts ${cut}s（${res.tm.cuts.length} 段）；上表時間是完成影片的秒數（rough.mp4 的秒數寫在括號）`);
+    const st = res.tm.stretch || [], grow = r3(st.reduce((s, x) => s + x.len - (x.to - x.from), 0));
+    lines.push(`影片長度 ${fmt(res.outDur)}（${res.outDur}s）＝ rough.mp4 ${res.roughDur}s − cuts ${cut}s（${res.tm.cuts.length} 段）${st.length ? `${grow >= 0 ? '＋' : '−'} 補錄變長短 ${Math.abs(grow)}s（${st.length} 句，畫面照比例變速）` : ''}；上表時間是完成影片的秒數（rough.mp4 的秒數寫在括號）`);
   } else if (videoDur != null) lines.push(`影片長度 ${fmt(videoDur)}（${videoDur}s）`);
   if (res.ending?.dur > 0) lines.push(`片尾卡 ${res.ending.dur}s 接在影片後面：完成影片總長 ${fmt(res.finalDur)}（${res.finalDur}s）`);
   if (res.portraitLayout) lines.push(`版面（直式）：${res.portraitLayout}（切一半、全身各至少停 12 秒，1 分鐘最多切 3 次）`);

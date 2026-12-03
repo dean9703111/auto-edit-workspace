@@ -91,7 +91,7 @@ import { next, dispatch, cmdLine } from './lib/say.mjs';
 import { splitFlag, valueOf, oneOf, saidOf, isMain } from './lib/cli.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const STOPS = [STOP.cuts, STOP.framing, STOP.storyboard, STOP.final, STOP.editor, STOP.bg];
+const STOPS = [STOP.cuts, STOP.framing, STOP.storyboard, STOP.final, STOP.editor, STOP.bg, STOP.retake];
 const NEWER = 1000;   // 修改時間差 1 秒以內視為同時（同一次 build 寫出的檔）
 const WAIT_STATES = ['待回覆', '修改後重停'];   // 「修改後重停」＝改好又停下來等回覆
 const TOOLS = 'node shared/template/tools';
@@ -608,7 +608,7 @@ export function projectStatus(project) {
   const w = [...waitRows].sort((a, b) => b.line - a.line)[0];
   let stopLine = null, after = [], needEditor = false;
   if (w) {
-    const phase = ['① 剪輯清單'].includes(w.stop) ? '剪乾淨' : ['⑥ 背景預覽'].includes(w.stop) ? '換風格' : ['⑤ 剪輯台'].includes(w.stop) ? '剪輯台' : '剪好看';
+    const phase = ['① 剪輯清單'].includes(w.stop) ? '剪乾淨' : ['⑥ 背景預覽'].includes(w.stop) ? '換風格' : ['⑤ 剪輯台'].includes(w.stop) ? '剪輯台' : ['⑦ 補錄台'].includes(w.stop) ? '聲音檢查' : '剪好看';
     at = `${phase}／停點 ${w.label}（待回覆）`;
     nextStop = w.stop;
     cmds = [];
@@ -654,6 +654,12 @@ export function projectStatus(project) {
           next: '等使用者在剪輯台調完說「調好了」；之後重新讀 plan.json 與 rough.srt 再定稿',
           line: () => stopLines.editor(u('main', '剪輯台網址')),
           after: [{ when: '回覆「調好了」（先重新讀 plan.json 與 rough.srt）', cmds: [mark(w.stop, '通過', SAID), review] }, { when: '「照修改單改」（讀 work/feedback/editor-requests.md）', cmds: [begin] }],
+        },
+        '⑦ 補錄台': {
+          skill: 'auto-edit-voice 步驟 3–4', urlKey: 'retake',
+          next: '等使用者在補錄台（editor.mjs 印的「補錄台：」網址）一處一處處理完說「補錄好了」；回覆後套用（改字幕、剪掉、補錄接進人聲），再照它印的下一步 build',
+          line: () => stopLines.retake(u('retake', '補錄台網址')),
+          after: [{ when: '回覆「補錄好了」（套用補錄台決定好的；會記 ⑦ 通過）', cmds: [`${TOOLS}/media.mjs retake apply --project ${A}${SAID}`] }, { when: '「只改字幕就好」：在補錄台每一處選「字幕改成錄音講的」，或照 auto-edit-voice 步驟 3 做，再套用', cmds: [`${TOOLS}/media.mjs retake apply --project ${A}${SAID}`] }],
         },
         '⑥ 背景預覽': {
           skill: 'auto-edit-style 步驟 2–4', urlKey: null,

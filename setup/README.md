@@ -15,7 +15,7 @@
 | auto-editor | 剪掉空白和停頓 |
 | HyperFrames Skill、auto-editor Skill | 裝到 `~/.minimax/skills/`（實體檔在 `~/.agents/skills/`，`~/.minimax/skills/` 是連結，兩邊都不要刪） |
 | 工作區的 HyperFrames（`npm install`） | 照工作區根目錄 `package.json` 裝固定版本到 `node_modules/`；之後 `npx hyperframes` 都用這一版 |
-| 9 支 auto-edit Skill | `node setup/install-skills.mjs` 偵測這台電腦裝了哪些 Agent，在工作區建連到正本 `.agents/skills/` 的連結：`.claude/skills/`（Claude Code）、`.minimax/skills/`（MiniMax Code）；Codex、Cursor 直接讀 `.agents/skills/`。子代理定義 `.agents/agents/auto-edit-worker.md` 一起連到 `.claude/agents/`（Claude Code）。之後改正本不用重裝 |
+| 10 支 auto-edit Skill | `node setup/install-skills.mjs` 偵測這台電腦裝了哪些 Agent，在工作區建連到正本 `.agents/skills/` 的連結：`.claude/skills/`（Claude Code）、`.minimax/skills/`（MiniMax Code）；Codex、Cursor 直接讀 `.agents/skills/`。子代理定義 `.agents/agents/auto-edit-worker.md` 一起連到 `.claude/agents/`（Claude Code）。之後改正本不用重裝 |
 | HyperFrames 的瀏覽器（chrome-headless-shell） | **一定要裝**：S6 用 `npx -y hyperframes browser ensure` 下載到 `~/.cache/hyperframes/chrome`，約 200 MB。瘦臉（`look.mjs`）、版面量測（`audit.mjs`）、分鏡截圖在第一次 render 之前就要用，等 render 自動下載會來不及（瘦臉會被略過、設計師自查跑不了）。系統裝的 Google Chrome 不算：doctor 看到它也會打 ✓，但這些工具只認 HyperFrames 下載的這一份；檢測腳本的 `hyperframes_chrome` 那一項才準 |
 | 臉部偵測檔（MediaPipe，約 18.7 MB；加瘦小腹用的姿勢模型共約 24.5 MB） | 瘦臉、瘦小腹用。已經在 `shared/template/vendor/mediapipe/`，不用裝；S5 只檢查檔案完整 |
 | 人物去背模型（選用，約 170 MB） | 只有用到「講者站在動畫前面」的模板（`x-wall`、`x-magazine`、`x-breakout`）才需要。不在安裝清單裡：build 用到時會說，問過使用者再跑 `node shared/template/tools/media.mjs matte-setup`，下載到 `~/.cache/hyperframes/background-removal/` |
@@ -85,7 +85,7 @@
     3–6. 用 Homebrew 一次裝一個：node（執行 npx）、ffmpeg（讀寫影片）、whisper-cpp（轉逐字稿）、auto-editor（剪空白）
     7–8. 安裝兩組 Skill：npx -y skills add heygen-com/hyperframes …、npx -y skills add …/auto-editor …
     9. 在工作區裝固定版本的 HyperFrames：npm install（會多出 node_modules/ 資料夾）
-    10. 裝本工作區的 9 支 auto-edit Skill：node setup/install-skills.mjs
+    10. 裝本工作區的 10 支 auto-edit Skill：node setup/install-skills.mjs
     11. 請你重開 MiniMax Code，回來再說一次「幫我檢測環境」
     重開後我會接著做：檢查臉部偵測檔（瘦臉用，只檢查不下載）、下載 HyperFrames 的瀏覽器（約 200 MB，瘦臉、版面檢查、分鏡截圖都要用）並做 HyperFrames 自我檢查、確認 auto-editor 能執行、列出專案素材的影片、錄音資訊、最後檢測。
     過程中 MiniMax Code 會跳出權限詢問，按允許即可。
@@ -112,8 +112,8 @@ S1–S9 的指令都可以加 PATH 前綴（Mac：`export PATH="/opt/homebrew/bi
 **S3 安裝工作區的 HyperFrames**（`hyperframes_local` 是 `ok` 就跳過）：在工作區根目錄執行 `npm install`。
 驗證：`node -p "require('./node_modules/hyperframes/package.json').version"` 印出的版本和 `package.json` 的 `devDependencies.hyperframes` 一樣；`node shared/template/tools/caps.mjs` 的 HyperFrames 那一列是「可用」（這時 Chrome 那一列還沒好是正常的，S6 處理）。失敗看 `troubleshooting.md`「共用」。
 
-**S4 安裝 9 支 auto-edit Skill**（`skill_auto_edit` 是 `ok` 就跳過）：`node setup/install-skills.mjs`（只想看會做什麼：加 `--dry-run`；只比對不寫檔：加 `--check`；不偵測、指定 Agent：`--agent claude,minimax`；給程式讀：加 `--json`）。它看家目錄有哪些 Agent 的設定資料夾（`.claude`、`.minimax`、`.codex`、`.cursor`），在工作區建連結：Mac 用 symlink、Windows 用 junction（一般帳號就能建，不用系統管理員）；這個磁碟建不了連結才改成複製。舊版裝在 `~/.minimax/skills/` 的 `auto-edit-*` 會自動移除（專案層優先），刪不掉時它會印要執行的指令，交給使用者執行。
-驗證：最後一行 `✓ 完成：9 支 × N 個 Agent（…）…`（只偵測到 Codex、Cursor 時是 `✓ Codex、Cursor 直接讀 .agents/skills/，不用裝`），結束碼 0。印 `✖ 衝突` 時看 `troubleshooting.md`「共用」。
+**S4 安裝 10 支 auto-edit Skill**（`skill_auto_edit` 是 `ok` 就跳過）：`node setup/install-skills.mjs`（只想看會做什麼：加 `--dry-run`；只比對不寫檔：加 `--check`；不偵測、指定 Agent：`--agent claude,minimax`；給程式讀：加 `--json`）。它看家目錄有哪些 Agent 的設定資料夾（`.claude`、`.minimax`、`.codex`、`.cursor`），在工作區建連結：Mac 用 symlink、Windows 用 junction（一般帳號就能建，不用系統管理員）；這個磁碟建不了連結才改成複製。舊版裝在 `~/.minimax/skills/` 的 `auto-edit-*` 會自動移除（專案層優先），刪不掉時它會印要執行的指令，交給使用者執行。
+驗證：最後一行 `✓ 完成：10 支 × N 個 Agent（…）…`（只偵測到 Codex、Cursor 時是 `✓ Codex、Cursor 直接讀 .agents/skills/，不用裝`），結束碼 0。印 `✖ 衝突` 時看 `troubleshooting.md`「共用」。
 
 **S5 臉部偵測檔**（瘦臉用；`mediapipe` 是 `ok` 就跳過，`missing` 不擋其他步驟）：`node shared/template/tools/look.mjs ensure`。驗證：最後一行 `✓ 5 個檔都對`（4 個臉部偵測的檔＋瘦小腹用的姿勢模型 `pose_landmarker_lite.task`）。出現 ✖：先 `git checkout -- shared/template/vendor/mediapipe`（下載 ZIP 的使用者：重新下載工作區），再跑一次；還是 ✖ 就照那一行的 → 做（`--download` 只下載缺的檔，全缺約 24.5 MB、只缺姿勢模型約 5.8 MB，算安裝：先把指令和用途告訴使用者，同意才跑）。不想處理也可以跳過，之後剪片只調光、不瘦臉；只缺姿勢模型時瘦臉照常，只是不能瘦小腹。
 

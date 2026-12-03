@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadScenes, loadIcons, loadFx, motionConsts } from './scenes.mjs';
-import { loadMusic } from './music.mjs';
+import { loadMusic, chapterFadeOf } from './music.mjs';
 import { readSettings } from './settings.mjs';
 import { readEndingSetting } from './ending.mjs';
 import { syncLocalSfx } from './sfx-local.mjs';
@@ -61,6 +61,7 @@ export function loadLib(templateDir, projectDir = null) {
     scenes: loadScenes(templateDir), icons: loadIcons(templateDir), fx: loadFx(templateDir),
     consts: motionConsts(kit), sfx: (() => { const k = read(path.join(kit, 'sfx.json'), {}); return { ...k, ...syncLocalSfx(sharedDir, { kit: k }), ...loadMusic({ sharedDir, projectDir }) }; })(), accent,   // 自備音效（shared/sfx-local/，030）蓋過內建的同名音效
     musicDefault: readSettings(sharedDir).data.music?.bed ?? null,
+    chapterFade: chapterFadeOf(readSettings(sharedDir).data.music),   // 章節卡前後底樂收掉幾秒（094；0＝不收）
     // 片尾配樂的預設曲名（music.mjs outro）、片尾模板（brand.mjs ending）：每個人本機不一樣，測試用 AUTO_EDIT_NO_LOCAL_BRAND=1 關掉（033）
     outroDefault: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? null : readSettings(sharedDir).data.music?.outro ?? null,
     ending: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? null : readEndingSetting(sharedDir),

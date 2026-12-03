@@ -150,7 +150,8 @@ input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: var(--
 .side-row.k-design { border-left-color: var(--accent); }
 .side-row.k-media { border-left-color: var(--c-media); }
 .side-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.side-row.cue { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.side-row.cue { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+.cue-rt[aria-pressed="true"] { background: rgba(255,212,0,.18); border-color: #FFD400; color: #FFD400; font-weight: 700; }
 .side-row.cue .x { white-space: normal; }
 /* 038 重點字幕：每一句右邊的開關（沒標時很淡，滑過或選到那一列才有框；標了是實心主色），標了的那一列左邊一條主色 */
 .side-row.cue.em { border-left-color: var(--accent); }

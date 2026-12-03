@@ -291,3 +291,12 @@ test('只改了聲音：重新 build 做出來的音量是新的值，live.json 
   assert.ok(calls.includes('render'), `重新輸出了：${calls.join(',')}`);
   assert.equal(fs.readFileSync(F.final, 'utf8'), 'new-video');
 });
+
+test('疊上去的補錄（<audio id="retake-…">）算人聲：跟著整支的人聲音量和靜音；不看範圍音量（已經烤進檔案）', () => {
+  const k = L.soundKind('retake-mA', []);
+  assert.deepEqual(k, { kind: 'voice', at: -1 });
+  const b = { voice: 0, gains: [{ from: 0, to: 100, db: -6 }] };
+  assert.equal(L.liveScale(k, { built: b, now: b, t: k.at }), 1);
+  assert.ok(Math.abs(L.liveScale(k, { built: b, now: { ...b, voice: 6 }, t: k.at }) - L.dbGain(6)) < 1e-9);
+  assert.equal(L.liveScale(k, { built: b, now: { ...b, gains: [{ from: 0, to: 100, db: 3 }] }, t: k.at }), 1, '範圍音量改了：更新預覽才換');
+});

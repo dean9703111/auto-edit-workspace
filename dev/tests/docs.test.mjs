@@ -24,7 +24,7 @@ const noProblems = (list, what, fix) =>
 
 // ---------- 檔案清單 ----------
 const SKILLS = ['auto-edit-longform', 'auto-edit-setup', 'auto-edit-rough', 'auto-edit-storyboard', 'auto-edit-screen',
-  'auto-edit-motion', 'auto-edit-review', 'auto-edit-deliver', 'auto-edit-style'];
+  'auto-edit-motion', 'auto-edit-review', 'auto-edit-deliver', 'auto-edit-style', 'auto-edit-voice'];
 const SK = '.agents/skills';
 const skillMd = (n) => `${SK}/${n}/SKILL.md`;
 const refsOf = (n) => {
@@ -51,6 +51,7 @@ const STOPS = [
   { n: STOP.final, skill: 'auto-edit-review', line: stopLines.final('<完成影片預覽網址>') },
   { n: STOP.editor, skill: 'auto-edit-review', line: stopLines.editor('<剪輯台網址>') },
   { n: STOP.bg, skill: 'auto-edit-style', line: stopLines.bg('<暫存資料夾>') },
+  { n: STOP.retake, skill: 'auto-edit-voice', line: stopLines.retake('<補錄台網址>') },   // 093
 ];
 // 停點 ③ 的改版變體（014）、⑥ 的配樂變體（2026-11-11 作者定：沿用 ⑥，不新增停點）；停點仍是六個
 const STOP_VARIANTS = [
@@ -88,12 +89,12 @@ const frontmatter = (text) => {
 };
 
 // ===================================================================================
-test('T1 skills：9 支 auto-edit Skill 都在', () => {
+test('T1 skills：10 支 auto-edit Skill 都在', () => {
   const found = exists(SK) ? fs.readdirSync(abs(SK)).filter((d) => d.startsWith('auto-edit-')).sort() : [];
   const missing = SKILLS.filter((n) => !exists(skillMd(n)));
   const extra = found.filter((d) => !SKILLS.includes(d));
   noProblems([...missing.map((n) => `少了 ${skillMd(n)}`), ...extra.map((d) => `多了 ${SK}/${d}`)],
-    '.agents/skills/ 的 auto-edit Skill 和固定的 9 支不一致', '照 specs/001-skills-docs/skill-outline.md §1 的名稱建立或改名');
+    '.agents/skills/ 的 auto-edit Skill 和固定的 10 支不一致', '照 specs/001-skills-docs/skill-outline.md §1 的名稱建立或改名');
 });
 
 test('T2 skills：frontmatter 只有 name／description／version', () => {
@@ -174,7 +175,7 @@ test('T5 skills：hyperframes 指令用子殼、不寫絕對路徑', () => {
   noProblems(bad, 'Skill 的指令寫法不符 FR-007', 'hyperframes 指令寫成 (cd projects/<專案>/work/hyperframes && npx hyperframes …)；路徑一律相對工作區根目錄');
 });
 
-test('T6 停點：AGENTS.md「停點總表」恰好 6 列、①–⑥', () => {
+test('T6 停點：AGENTS.md「停點總表」恰好 7 列、①–⑦', () => {
   const sec = section(read('AGENTS.md'), '## 停點總表');
   check(sec != null, 'AGENTS.md 沒有「## 停點總表」這一節 → 照 specs/contracts/stop-points.md §1 新增');
   const ls = sec.split('\n');
@@ -182,7 +183,7 @@ test('T6 停點：AGENTS.md「停點總表」恰好 6 列、①–⑥', () => {
   const rows = [];
   for (let i = start + 2; i < ls.length && ls[i].startsWith('|'); i++) rows.push(ls[i].split('|')[1].trim());
   const want = STOPS.map((s) => s.n);
-  check(JSON.stringify(rows) === JSON.stringify(want), `停點總表第一張表的第一欄是 ${JSON.stringify(rows)}，要是 ${JSON.stringify(want)}（shared/template/tools/lib/stops.mjs 的 STOP）→ 只有六列，名稱照 lib/stops.mjs`);
+  check(JSON.stringify(rows) === JSON.stringify(want), `停點總表第一張表的第一欄是 ${JSON.stringify(rows)}，要是 ${JSON.stringify(want)}（shared/template/tools/lib/stops.mjs 的 STOP）→ 只有七列，名稱照 lib/stops.mjs`);
 });
 
 test('T7 停點：六個（＋③ 改版）最後兩行原文都在 AGENTS.md（060：Skill 不再抄）', () => {

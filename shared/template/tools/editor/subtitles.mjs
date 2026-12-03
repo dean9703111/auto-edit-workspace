@@ -327,7 +327,8 @@ export function settlePlan(plan0, plan, cues0, cues) {
 
 const TIME_KEYS = new Set(['from', 'to', 'at', 'until']);
 const SKIP_KEYS = new Set(['vars', 'note', 'anchor', 'css', 'src', 'label', 'id', 'type', 'scene', 'fx', 'layout']);
-const isRefList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && parseRef(x));   // media 的 clicks：["#236+0.2", "#240"]
+// media 的 clicks：["#236+0.2", "#240"]；093：混著相對秒數（"+0.6"、"12.5"）也算——裡面的 #N 要跟著換，相對秒數原樣留著
+const isRefList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && (parseRef(x) || /^[+-]?\d+(\.\d+)?$/.test(x.trim()))) && v.some((x) => parseRef(x));
 const ATTRS_TAIL = /\s*[｜|]\s*((?:[\w.-]+=(?:"[^"]*"|\S+)\s*)+)$/;
 const ATTR_AT = /(^|\s|[｜|])at=(?:"([^"]*)"|(\S+))/;   // at="#12@Claude Code"（有空格的詞要加引號）
 

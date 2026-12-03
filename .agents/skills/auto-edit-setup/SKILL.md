@@ -1,6 +1,6 @@
 ---
 name: auto-edit-setup
-description: 檢測並安裝這個工作區要用的工具（git、Node.js 22、ffmpeg／ffprobe、whisper-cli、auto-editor、根目錄 npm install 的 HyperFrames、hyperframes 與 auto-editor 兩組外部 Skill、9 支 auto-edit Skill），最後探測生圖能力。當使用者說「幫我檢測環境」「檢測環境」「安裝環境」「裝工具」「Skills 看不到 auto-edit」時使用。已經在剪片、只是某個剪片指令出錯時不要用（看那個階段 Skill 的退路表）。
+description: 檢測並安裝這個工作區要用的工具（git、Node.js 22、ffmpeg／ffprobe、whisper-cli、auto-editor、根目錄 npm install 的 HyperFrames、hyperframes 與 auto-editor 兩組外部 Skill、10 支 auto-edit Skill），最後探測生圖能力。當使用者說「幫我檢測環境」「檢測環境」「安裝環境」「裝工具」「Skills 看不到 auto-edit」時使用。已經在剪片、只是某個剪片指令出錯時不要用（看那個階段 Skill 的退路表）。
 version: 0.1.0
 ---
 # 環境準備
@@ -65,7 +65,7 @@ auto-editor --version
 ```
 
 依序是 S1、S2、S3（在工作區根目錄）、S4、S5、S6、S7；S8 列素材、S9 最後檢測照手冊原文。每一步先看檢測 JSON，那一項是 `ok` 就跳過（手冊每一步括號裡的條件）。手冊裡的 `npx` 一律加 `-y`，才不會停在 `Ok to proceed?`。
-完成判準：S3 之後 `node_modules/hyperframes/package.json` 的 version 和根目錄 `package.json` 釘的一樣；S4 最後一行 `✓ 完成：9 支 × N 個 Agent…`（或 `✓ Codex、Cursor 直接讀 .agents/skills/，不用裝`）；S5 最後一行 `✓ 4 個檔都對`（✖ 不擋其他步驟，照手冊 S5 處理）；S9 的 `all_ok` 是 `true`。
+完成判準：S3 之後 `node_modules/hyperframes/package.json` 的 version 和根目錄 `package.json` 釘的一樣；S4 最後一行 `✓ 完成：10 支 × N 個 Agent…`（或 `✓ Codex、Cursor 直接讀 .agents/skills/，不用裝`）；S5 最後一行 `✓ 4 個檔都對`（✖ 不擋其他步驟，照手冊 S5 處理）；S9 的 `all_ok` 是 `true`。
 常見錯誤：`npm install` 在 `setup/` 裡跑 → 一定在工作區根目錄（有 `package.json` 的那層）；S4 印 `✖ 衝突` → 退路表「衝突」那兩列。
 
 **4. 能力探測**（只讀，不裝、不登入）
@@ -119,7 +119,7 @@ node shared/template/tools/brand.mjs speaker
 | 項目 | 狀態 | 版本或位置 |
 |---|---|---|
 | Node.js | ✅ | v24.16.0 |
-| 9 支 auto-edit Skill | ✅ | .claude/skills/、.minimax/skills/（連到 .agents/skills/） |
+| 10 支 auto-edit Skill | ✅ | .claude/skills/、.minimax/skills/（連到 .agents/skills/） |
 （其他項目）
 能力表：<caps.mjs 的表>
 講者：<brand.mjs speaker 印的姓名｜還沒設定，請給我姓名與頭銜（或說「不要講者介紹」）>

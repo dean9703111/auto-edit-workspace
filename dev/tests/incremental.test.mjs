@@ -108,7 +108,6 @@ test('diffStates：非局部改動一律整支，並給一行原因', () => {
     ['kit', state({ sigs: { 'kit/brand.css': 'k2' } }), /kit\/brand\.css 變了/],
     ['主題／版式（head）', state({ head: '<link rel="stylesheet" href="kit/dark.css">' }), /版式、主題/],
     ['版式（畫布）', state({ canvas: [1080, 1920] }), /畫布/],
-    ['片長', state({ film: 101 }), /片長變了/],
     ['畫質', state({ quality: 'high' }), /畫質/],
     ['fps', state({ fps: 60 }), /fps/],
     ['HyperFrames 版本', state({ hf: '0.9.4' }), /HyperFrames/],
@@ -128,6 +127,12 @@ test('diffStates：非局部改動一律整支，並給一行原因', () => {
   }
   assert.match(I.diffStates(null, state()).full, /沒有上次/);
   assert.match(I.diffStates({ ...state(), index: '<html>亂寫</html>' }, state()).full, /看不懂/);
+  // 片長變了：094 起不一定整支（底片多出來的那一秒才重畫，細節在 timemap.test.mjs）；shift: false 照舊整支
+  const longer = I.diffStates(state(), state({ film: 101 }));
+  assert.equal(longer.full, null);
+  assert.deepEqual(longer.ranges, [[100, 101]]);
+  assert.equal(longer.audio, true);
+  assert.match(I.diffStates(state(), state({ film: 101 }), { shift: false }).full, /片長變了/);
 });
 
 test('diffStates：素材換內容——index 直接用的算那段；只有合成檔裡用的不知道影響到哪，整支；新增的檔不算', () => {
@@ -182,7 +187,7 @@ test('pruneIndex：窗外的段、音效拿掉；常駐的留著；root 拉長�
   assert.match(/<video id="v0"[^>]*>/.exec(shifted)[0], /data-media-start="0\.5"/);
 });
 
-test('audioOnlyHtml：一支底片＋音效才做；片長一定整除；底片有切段、錄影帶聲音 → 交給整支', () => {
+test('audioOnlyHtml：底片（一支或切段）＋音效才做；片長一定整除；錄影帶聲音、底片調音量 → 交給整支', () => {
   const foot = '<video id="v0" src="assets/rough.mp4" data-start="0" data-duration="100" data-has-audio="true"></video>';
   const r = I.audioOnlyHtml(indexHtml({ foot }));
   assert.equal(r.fps, 30 / 30);
@@ -194,8 +199,15 @@ test('audioOnlyHtml：一支底片＋音效才做；片長一定整除；底片�
   const odd = I.audioOnlyHtml(indexHtml({ foot: foot.replace('data-duration="100"', 'data-duration="100.5"'), film: 100.5 }));
   assert.equal(odd.fps, 2);
   assert.equal(odd.frames, 201);
-  assert.equal(I.audioOnlyHtml(indexHtml({ foot: `${foot}<video src="assets/rough.mp4" data-start="50" data-duration="1" data-media-start="4" data-has-audio="true"></video>` })), null);
-  assert.equal(I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-media-start="3" ') })), null);
+  // 底片切段（edit.cuts）：每一支都換成 <audio>，data-media-start、淡入淡出照留（093：實測和 <video> 混出來逐點相同）
+  const cut = I.audioOnlyHtml(indexHtml({ foot: '<video id="v0" src="assets/rough.mp4" data-start="0" data-duration="50" data-media-start="0" data-has-audio="true" data-fade-out="0.02"></video><video id="v1" src="assets/rough.mp4" data-start="50" data-duration="50" data-media-start="52" data-has-audio="true" data-fade-in="0.02"></video>' }));
+  assert.ok(cut);
+  assert.match(cut.html, /<audio id="v0" src="\.\.\/assets\/rough\.mp4" data-start="0" data-duration="50" data-media-start="0" data-fade-out="0\.02"><\/audio>/);
+  assert.match(cut.html, /<audio id="v1" src="\.\.\/assets\/rough\.mp4" data-start="50" data-duration="50" data-media-start="52" data-fade-in="0\.02"><\/audio>/);
+  assert.equal(I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-media-start="3" ') })).frames, 100);
+  // 底片調了音量、錄影段帶聲音 → 交給整支
+  assert.equal(I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-volume="0.8" ') })), null);
+  assert.equal(I.audioOnlyHtml(indexHtml({ foot: `${foot}<video src="assets/media/rec.mp4" data-start="50" data-duration="1" data-has-audio="true"></video>` })), null);
 });
 
 // ---------- 接回去：真的 ffmpeg ----------
@@ -442,7 +454,7 @@ test('實跑：改一段、字幕、音效都只重畫改到的（其他畫面�
 
     // 改一則字幕：只有那一則的時間
     const srt = fs.readFileSync(R.srt, 'utf8');
-    fs.writeFileSync(R.srt, srt.replace('第5句字幕', '第五句字幕'));
+    fs.writeFileSync(R.srt, srt.replace(/第 ?5 ?句字幕/, '第五句字幕'));   // build 會補半形空格（093）：檔案裡是「第 5 句字幕」
     r = cli(R);
     ok(r);
     assert.match(r.stdout, /只重畫改到的/);
@@ -570,7 +582,7 @@ test('實跑：--review 內容沒變的段沿用上次的量測和截圖；改�
     assert.match(r.stdout, /audit：✖ 0/);
 
     // 字幕改一則：那個時間的段才算變
-    fs.writeFileSync(R.srt, fs.readFileSync(R.srt, 'utf8').replace('第5句字幕', '第五句字幕'));
+    fs.writeFileSync(R.srt, fs.readFileSync(R.srt, 'utf8').replace(/第 ?5 ?句字幕/, '第五句字幕'));   // build 會補半形空格（093）
     r = review();
     ok(r);
     assert.match(r.stdout, /這次重做 1 段（s02）/);

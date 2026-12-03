@@ -30,6 +30,20 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 // 暫存檔名帶 pid：中途被砍又重跑時，舊的 ffmpeg 還在寫也不會和新的寫同一個檔（同一個檔兩邊一起寫，影片會壞，ffmpeg 不會報錯）
 export function tmpFor(dst, pid = process.pid) { const ext = path.extname(dst); return path.join(path.dirname(dst), `.${path.basename(dst, ext)}.${pid}.tmp${ext}`); }
+// 寫好的暫存檔換上正式檔。Windows：正式檔剛好被別的程式開著（剪輯台正在送這個檔給預覽頁、防毒在掃）改名會 EPERM——
+// 等一下再試，最多約 20 秒；還是換不上就刪掉暫存檔、丟一句看得懂的話（不然幾分鐘的重新編碼白做，還留一個半成品）
+const LOCKED = ['EPERM', 'EACCES', 'EBUSY'];
+const waitMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export function replaceFile(tmp, dst, { tries = 80, gap = 250 } = {}) {
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, dst); return; } catch (e) {
+      if (process.platform === 'win32' && LOCKED.includes(e.code) && i < tries) { waitMs(gap); continue; }
+      fs.rmSync(tmp, { force: true });
+      if (LOCKED.includes(e.code)) throw new Error(`換不上 ${path.basename(dst)}：有別的程式開著它（${e.code}；常見：播放器、檔案總管的預覽窗格、舊版的剪輯台）→ 關掉那個程式，或重新啟動剪輯台，再跑一次`);
+      throw e;
+    }
+  }
+}
 // 清掉主人已經不在的暫存檔（.名稱.<pid>.tmp.副檔名）
 export function sweepTmp(dir) {
   let names;
@@ -78,16 +92,50 @@ export function noteTranscript(tj, video) {
   } catch { /* 記不下來只是之後重輸出初剪時要重轉 */ }
 }
 
+// 探測結果的快取：長片一次 build 要問 ffprobe 兩三百次（每段錄影、圖片各問一次；EP2 實測 41 秒裡占 37 秒），而那些檔幾乎都沒變。
+// 同一個檔（路徑＋大小＋修改時間都一樣）只問一次：這個行程裡記在記憶體；build 另外用 useProbeCache(檔) 存到 work/hyperframes/.cache/probe.json，
+// 下一次 build 接著用。讀不到的（丟錯）不記。AUTO_EDIT_PROBE_CACHE=off 關掉
+const PROBE = { mem: new Map(), file: null, dirty: false, hooked: false };
+const probeKey = (kind, file) => { try { const s = fs.statSync(file); return s.isFile() ? `${kind}|${path.resolve(file)}|${s.size}|${s.mtimeMs}` : null; } catch { return null; } };
+function probed(kind, file, compute) {
+  const key = process.env.AUTO_EDIT_PROBE_CACHE === 'off' ? null : probeKey(kind, file);
+  if (key && PROBE.mem.has(key)) return structuredClone(PROBE.mem.get(key));
+  const v = compute();
+  if (key) { PROBE.mem.set(key, structuredClone(v)); PROBE.dirty = true; }
+  return v;
+}
+export function useProbeCache(file) {
+  PROBE.file = file;
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j?.v === 1 && j.data) for (const [k, v] of Object.entries(j.data)) if (!PROBE.mem.has(k)) PROBE.mem.set(k, v); } catch { /* 沒有或壞了：從頭記 */ }
+  if (!PROBE.hooked) { PROBE.hooked = true; process.once('exit', saveProbeCache); }
+}
+// 存檔：只留檔案還在、大小和時間還對得上的（改過、刪掉的檔，舊的那一筆丟掉）
+export function saveProbeCache() {
+  if (!PROBE.file || !PROBE.dirty) return;
+  const data = {};
+  for (const [k, v] of PROBE.mem) { const [kind, file] = k.split('|'); if (probeKey(kind, file) === k) data[k] = v; }
+  try {
+    fs.mkdirSync(path.dirname(PROBE.file), { recursive: true });
+    const tmp = `${PROBE.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, data }));
+    fs.renameSync(tmp, PROBE.file);
+    PROBE.dirty = false;
+  } catch { /* 存不了只是下次重問 */ }
+}
+
 export function probeDuration(file) {
-  const r = run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
-  const d = Number(String(r.stdout).trim());
-  if (r.status !== 0 || !Number.isFinite(d)) throw new Error(`ffprobe 讀不到 ${file} 的長度：${String(r.stderr).trim().slice(0, 200)}`);
-  return d;
+  return probed('dur', file, () => {
+    const r = run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
+    const d = Number(String(r.stdout).trim());
+    if (r.status !== 0 || !Number.isFinite(d)) throw new Error(`ffprobe 讀不到 ${file} 的長度：${String(r.stderr).trim().slice(0, 200)}`);
+    return d;
+  });
 }
 
 const rate = (s) => { const [a, b] = String(s || '0/1').split('/').map(Number); return b ? a / b : a; };
 
-export function probeMedia(file) {
+export function probeMedia(file) { return probed('media', file, () => probeMediaNow(file)); }
+function probeMediaNow(file) {
   const ext = path.extname(file).toLowerCase();
   const r = run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,duration,color_transfer:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation', '-of', 'json', file]);
   if (r.status !== 0) throw new Error(`ffprobe 讀不到 ${path.basename(file)}：${tail(r.stderr, 200)}（檔案壞了，或不是影片／圖片）`);
@@ -217,7 +265,7 @@ export function encodeFootage(src, dst, { audioFilter = null, audioRaw = null, c
   args.push('-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
   const r = run('ffmpeg', args);
   if (r.status !== 0) { fs.rmSync(tmp, { force: true }); throw new Error(`ffmpeg 重新編碼失敗：${String(r.stderr).trim().slice(0, 400)}`); }
-  fs.renameSync(tmp, dst);
+  replaceFile(tmp, dst);
 }
 
 // 濾鏡圖裡的路徑：ffmpeg 先拆濾鏡圖（'…' 裡面原樣），再拆選項（\: → :），所以 C:\x\a.cube 要寫成 'C\:/x/a.cube'
@@ -276,7 +324,7 @@ export function encodeMedia(src, dst, { speed = 1, keepAudio = false, width, hei
   args.push('-movflags', '+faststart', tmp);
   const r = run('ffmpeg', args);
   if (r.status !== 0) { fs.rmSync(tmp, { force: true }); throw new Error(`ffmpeg 轉檔失敗（${path.basename(src)}）：${tail(r.stderr)}`); }
-  fs.renameSync(tmp, dst);
+  replaceFile(tmp, dst);
 }
 
 // 同一段裡變速、定格（media 的 retime）：knots＝[[段內秒, 素材秒], …]，產出的檔案長度＝段長（只轉用到的區間），之後當一般錄影放。
@@ -328,7 +376,7 @@ export function encodeRetime(src, dst, { knots, width, height, redact = null } =
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-an', '-movflags', '+faststart', tmp];
   const r = run('ffmpeg', args);
   if (r.status !== 0) { fs.rmSync(tmp, { force: true }); throw new Error(`ffmpeg 變速失敗（${path.basename(src)}）：${tail(r.stderr)}`); }
-  fs.renameSync(tmp, dst);
+  replaceFile(tmp, dst);
 }
 
 // 全黑偵測：門檻很嚴，只抓「聲音檔配的合成純黑」（真人錄影再暗也不會整格 99.8% 的像素都是黑）

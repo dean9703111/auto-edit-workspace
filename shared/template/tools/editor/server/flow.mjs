@@ -19,10 +19,13 @@ export function flowState(ctx) {
   ].filter((s) => !s.skip);
   // 091 封面：不是停點、不算步數（optional），剪乾淨之後就能去；選定了一張（output/cover/cover.jpg）算走過
   const cover = { id: 'cover', no: '◎', label: '封面', url: '/cover', optional: true, ready: exists(path.join(work, 'rough.mp4')) || exists(path.join(work, 'main.mp4')), state: exists(path.join(P.project, 'output', 'cover', 'cover.jpg')) ? 'done' : 'none', said: null };
+  // 093 補錄台：也是 optional（不算步數），有初剪就能去；停點 ⑦ 通過算走過
+  const retakeRow = log.last?.get('⑦ 補錄台');
+  const retake = { id: 'retake', no: '◎', label: '補錄台', url: '/retake', optional: true, ready: exists(path.join(work, 'rough.mp4')), state: !retakeRow ? 'none' : ['通過', '略過'].includes(retakeRow.state) ? 'done' : 'waiting', said: retakeRow?.state ?? null };
   const stateOf = (row) => (!row ? 'none' : ['通過', '略過'].includes(row.state) ? 'done' : 'waiting');
   const out = steps.map(({ stop, skip, ...s }) => ({ ...s, state: stateOf(log.last?.get(stop)), said: log.last?.get(stop)?.state ?? null }));
   const lastRow = log.rows?.at(-1);
   const waiting = lastRow && stateOf(lastRow) === 'waiting' ? steps.find((s) => s.stop === lastRow.stop)?.id ?? null : null;
   // ⑤ 剪輯台不在流程列上，頁面的「下一步」還是要知道現在等的是它
-  return { steps: [...out, cover], waiting, stop: lastRow && stateOf(lastRow) === 'waiting' ? lastRow.stop : null };
+  return { steps: [...out, retake, cover], waiting, stop: lastRow && stateOf(lastRow) === 'waiting' ? lastRow.stop : null };
 }

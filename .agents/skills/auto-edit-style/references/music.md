@@ -19,6 +19,8 @@
 | 「片尾配樂從結語金句講完那句開始」 | `node shared/template/tools/build.mjs --project projects/<專案> --set outro.from=#N`，照它印的下一步跑 build |
 | 「這集片尾不要配樂」 | `node shared/template/tools/build.mjs --project projects/<專案> --set outro.music=none` |
 | 「以後片尾都不要配樂」 | `node shared/template/tools/music.mjs outro none` |
+| 「章節卡的時候底樂不要停」「底樂不要在章節收掉」 | `node shared/template/tools/music.mjs chapter-fade off`（預設是收掉：章節卡那幾秒沒有底樂、只聽得到章節音效，卡片開始前淡出、結束後淡入各 1.5 秒）。下次 build 生效 |
+| 「章節卡的底樂收掉」「淡出淡入改成 N 秒」 | `node shared/template/tools/music.mjs chapter-fade on`（回到預設 1.5 秒）；改秒數 `node shared/template/tools/music.mjs chapter-fade <秒數>`（0.2–5）。現在的設定看 `music.mjs status` 的「章節卡的底樂」那一行 |
 | 「底樂大聲一點／小聲一點」 | `node shared/template/tools/build.mjs --project projects/<專案> --set bed.volume=3`（dB，−40～+6；0＝曲庫檔原本的音量、−40＝靜音。一次調 3 dB：照 plan.json 現在的 `bed.volume`（沒寫＝0）加減 3，例 現在 0 → 大聲寫 `3`、小聲寫 `-3`），照它印的下一步跑 build。使用者想自己邊聽邊調：剪輯台「整支 → 聲音 → 背景音樂」或背景音樂軌的軌頭也能調（寫同一個 `bed.volume`） |
 
 ## 步驟 A：放自己的音樂

@@ -168,23 +168,27 @@ export function parseLoudness(stderr) {
 
 // ---------- 純函式：完成影片時間 ↔ rough.mp4 時間（cuts）、對到段落 ----------
 
-const sortCuts = (cuts) => (cuts || []).filter((c) => Array.isArray(c) && c.length === 2).map(([a, b]) => [Number(a), Number(b)]).sort((x, y) => x[0] - y[0]);
+// cuts：[a, b]＝剪掉；[a, b, len]＝補錄的變速段（rough [a, b] 在完成影片裡長 len 秒，照比例）——timingOf(edit) 兩種一起給
+const sortCuts = (cuts) => (cuts || []).filter((c) => Array.isArray(c) && (c.length === 2 || c.length === 3)).map(([a, b, len = 0]) => [Number(a), Number(b), Number(len) || 0]).sort((x, y) => x[0] - y[0]);
+export const timingOf = (edit) => [...(edit?.cuts || []), ...(edit?.stretch || []).map((s) => [s.from, s.to, s.len])];
 
 // 完成影片第 o 秒 → rough.mp4 第幾秒（cuts 是 rough 時間）
 export function finalToRough(o, cuts) {
-  let acc = 0;
-  for (const [a, b] of sortCuts(cuts)) {
-    if (o > a - acc + 1e-9) acc += b - a; else break;
+  let acc = 0;   // rough − 完成影片
+  for (const [a, b, len] of sortCuts(cuts)) {
+    if (!(o > a - acc + 1e-9)) break;
+    if (len > 0 && o < a - acc + len) return r3(a + (o - (a - acc)) * ((b - a) / len));
+    acc += b - a - len;
   }
   return r3(o + acc);
 }
 
-// rough.mp4 第 t 秒 → 完成影片第幾秒（落在被剪掉的區間時，對到剪接點）
+// rough.mp4 第 t 秒 → 完成影片第幾秒（落在被剪掉的區間時，對到剪接點；變速段裡照比例）
 export function roughToFinal(t, cuts) {
   let acc = 0;
-  for (const [a, b] of sortCuts(cuts)) {
-    if (t >= b) acc += b - a;
-    else if (t > a) { acc += t - a; break; }
+  for (const [a, b, len] of sortCuts(cuts)) {
+    if (t >= b) acc += b - a - len;
+    else if (t > a) { acc += (t - a) * (1 - len / (b - a)); break; }
     else break;
   }
   return r3(t - acc);
@@ -564,8 +568,8 @@ function expectedFromBuild(P, flags) {
   const { json: j, error } = checkJsonOf(P, flags);
   if (!j) return { error: `build --check --json 沒有輸出 JSON：${error}` };
   const black = { voiceOnly: j.voiceOnly || [], roughBlack: j.roughBlack || [] };
-  if (!j.ok) return { error: `build --check 有 ✖：${(j.errors || []).slice(0, 2).join('；')}`, items: j.items || [], cuts: j.edit?.cuts || [], tail: j.ending ?? null, ...black };
-  return { expected: j.outputDur, items: j.items || [], cuts: j.edit?.cuts || [], tail: j.ending ?? null, ...black };
+  if (!j.ok) return { error: `build --check 有 ✖：${(j.errors || []).slice(0, 2).join('；')}`, items: j.items || [], cuts: timingOf(j.edit), tail: j.ending ?? null, ...black };
+  return { expected: j.outputDur, items: j.items || [], cuts: timingOf(j.edit), tail: j.ending ?? null, ...black };
 }
 
 // 凍結與黑畫面用每秒 10 格、一半解析度量（門檻是 3 秒、0.5 秒，不用 30 格全解析；實測 15 分鐘片快 5 倍以上，凍結的起點與全解析相同或差 < 0.1 秒）
@@ -1394,7 +1398,7 @@ export async function storyboardRun(P, flags) {
   const jobs = jobsOf(flags.jobs);
   // 子母畫面段沒有講者小視窗（F2）：初剪壞了就先別截，截到的都是錯的（--check 的「只有聲音的區間沒有畫面」多半也是同一個原因，所以先報這個）
   if (!hasVoiceSource(P.project)) {
-    const miss = pipMissing({ items: j.items, scenes: planScenes(P), voiceOnly: j.voiceOnly, roughBlack: j.roughBlack, cuts: j.edit?.cuts || [], project: pj, portrait });
+    const miss = pipMissing({ items: j.items, scenes: planScenes(P), voiceOnly: j.voiceOnly, roughBlack: j.roughBlack, cuts: timingOf(j.edit), project: pj, portrait });
     if (miss.length) throw new Error(miss.map((m) => m.msg).join('\n✖ '));
   }
   // --only：其他段的 ✖ 不擋（和 audit --only 一樣）
@@ -1410,7 +1414,7 @@ export async function storyboardRun(P, flags) {
   } else if (fs.existsSync(P.plan) && fs.statSync(P.plan).mtimeMs > fs.statSync(index).mtimeMs + 1) {
     warnings.push('plan.json 比 index.html 新：改過 plan.json 還沒 build 的話，截圖會是舊版 → 先跑 build.mjs');
   }
-  const { list, fallback } = outOf(j.items, j.edit?.cuts || []);
+  const { list, fallback } = outOf(j.items, timingOf(j.edit));
   if (fallback) warnings.unshift('--check --json 還沒有 items[].out：每段只截一張完成態，條列與錄影標註不分張 → 002 更新 build.mjs 後自動恢復');
   if (only) {
     const ids0 = list.map((g) => g.id), bad = only.filter((id) => !ids0.includes(id));
@@ -1629,7 +1633,7 @@ export async function observeRun(P, flags) {
   if (!c.json?.items?.length) warnings.push(`build --check --json ${c.json ? '有 ✖' : '沒有輸出'}：格子不標段 id、不做接縫條帶 → 先修好 plan.json 再重跑 observe`);
   else {
     if (!c.json.ok) warnings.push(`build --check 有 ✖（第一個：${c.json.errors?.[0] ?? '?'}）：段 id 照 plan.json 標，修好之前僅供參考`);
-    cuts = c.json.edit?.cuts || []; segs = outOf(c.json.items, cuts).list;
+    cuts = timingOf(c.json.edit); segs = outOf(c.json.items, cuts).list;
   }
   // 測試片段（build --test 起點＝--offset）不含起點在它之前的段：格子不標它，免得「畫面和段落對不上」
   if (offset > 0) for (const g of segs.filter((x) => x.start < offset - 1e-6 && x.end > from)) warnings.push(`${g.id} 在 ${fmtT(g.start)} 就開始了，測試片段不含這段：格子不標它（要看這段，build --test 的起點改成 ${r3(g.start)}）`);

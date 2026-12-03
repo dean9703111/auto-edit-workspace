@@ -1,6 +1,6 @@
 // 時間軸（canvas）：照疊放順序由上到下——總覽、時間尺、動畫（資訊卡／字卡動態）、插入素材、主軌畫面、字幕、人聲、音效、背景音樂
 // 這裡只管畫圖、點到什麼（hit test）、吸附；點下去／拖曳要做什麼由 app.js 的 app.tl* 決定。
-import { fmt, fmtTC, fmtSec, fmtDb, clamp, cutIndexAt, joinFor, dbToGain, gainAt, outOf, roughOf, bedFadeAt, bedNoneText } from './model.mjs';
+import { fmt, fmtTC, fmtSec, fmtDb, clamp, cutIndexAt, joinFor, dbToGain, gainAt, outOf, roughOf, timing, bedFadeAt, bedNoneText } from './model.mjs';
 import { speedLabel } from './speed.mjs';
 import { transitionOf } from './motion.mjs';
 
@@ -598,10 +598,10 @@ export class Timeline {
       const B = A.bedView;
       const O = A.outroView;   // 076 片尾配樂
       // 底樂鋪到片尾卡結束：片尾卡那幾秒現在畫得出來，整條畫到那裡（沒有片尾卡區段時照舊停在影片結尾、尾巴寫還有幾秒）
-      const bedAfter = B?.kind === 'on' ? Math.max(0, B.outEnd - outOf(this.vdur, A.edit.cuts)) : 0, bedEnd = B?.kind === 'on' ? (this.dur > this.vdur && B.end >= this.vdur - 0.05 ? Math.min(this.dur, B.end + bedAfter) : B.end) : 0;
+      const bedAfter = B?.kind === 'on' ? Math.max(0, B.outEnd - outOf(this.vdur, timing(A.edit))) : 0, bedEnd = B?.kind === 'on' ? (this.dur > this.vdur && B.end >= this.vdur - 0.05 ? Math.min(this.dur, B.end + bedAfter) : B.end) : 0;
       if (B?.kind !== 'on') { g.font = font(11.5); g.fillStyle = C.dim; g.textBaseline = 'middle'; g.fillText(bedNoneText(B, O), PAD + 6, (y0 + y1) / 2); }
       else if (vis(B.start, bedEnd)) {
-        const y = y0 + 3, h = y1 - y0 - 6, bot = y + h, cuts = A.edit.cuts;
+        const y = y0 + 3, h = y1 - y0 - 6, bot = y + h, cuts = A.edit.cuts, T = timing(A.edit);
         const xa = X(B.start), xb = X(bedEnd), x0 = Math.max(0, Math.floor(xa)), x1 = Math.min(W, Math.ceil(xb));
         const sel = A.selLane === 'bed', muted = !!A.trackMuted?.('bed'), vol = A.bedVol ?? 0, kv = bedLevel(vol);
         rr(xa, y, Math.max(3, xb - xa), h, 4); g.fillStyle = muted ? 'rgba(255,255,255,0.05)' : C.bedBody; g.fill();
@@ -615,11 +615,11 @@ export class Timeline {
           const duck = di < B.ducks.length && B.ducks[di][0] < tb;
           const cut = cutIndexAt(ta, cuts) >= 0;
           // 音量（淡入淡出 × 壓低）：從底下往上填，講話時壓低的地方比較低、比較暗
-          const lv = bedFadeAt(outOf(ta, cuts), B) * (duck ? BED_LOW : 1) * kv, top = bot - 1 - lv * (h - 3);
+          const lv = bedFadeAt(outOf(ta, T), B) * (duck ? BED_LOW : 1) * kv, top = bot - 1 - lv * (h - 3);
           if (!muted) { g.fillStyle = cut ? 'rgba(255,90,95,0.16)' : duck ? C.bedFillLow : C.bedFill; g.fillRect(x, top, 1, bot - top); }
           line.push([x + 0.5, top]);
           if (pk?.peaks?.length) {
-            const oa = outOf(ta, cuts) - (pk.at || 0), ob = Math.max(oa, outOf(tb, cuts) - (pk.at || 0));
+            const oa = outOf(ta, T) - (pk.at || 0), ob = Math.max(oa, outOf(tb, T) - (pk.at || 0));
             const i0 = Math.max(0, Math.floor(oa * pk.rate)), i1 = Math.max(i0 + 1, Math.ceil(ob * pk.rate));
             let m = 0;
             for (let i = i0; i < i1 && i < pk.peaks.length; i++) if (pk.peaks[i] > m) m = pk.peaks[i];
@@ -644,7 +644,7 @@ export class Timeline {
       }
       // 076 片尾配樂：從起播那一句畫到片尾卡結束（完成影片秒數換回時間軸；頭尾是淡入淡出的斜坡）。和底樂同一軌、顏色不同；音量、起播句不在這裡調
       if (O) {
-        const cuts = A.edit.cuts, a = roughOf(O.outStart, cuts), b = Math.min(this.dur, roughOf(O.outEnd, cuts));
+        const cuts = timing(A.edit), a = roughOf(O.outStart, cuts), b = Math.min(this.dur, roughOf(O.outEnd, cuts));
         if (b > a && vis(a, b)) {
           const y = y0 + 3, h = y1 - y0 - 6, bot = y + h;
           const xa = X(a), xb = X(b), x0 = Math.max(0, Math.floor(xa)), x1 = Math.min(W, Math.ceil(xb)), sel = A.selLane === 'outro';
@@ -653,7 +653,7 @@ export class Timeline {
           for (let x = x0; x < x1; x++) {
             const ta = this.t0 + (x - PAD) / this.pps;
             const lv = bedFadeAt(outOf(ta, cuts), O) * OUTRO_LV, top = bot - 1 - lv * (h - 3);
-            g.fillStyle = cutIndexAt(ta, cuts) >= 0 ? 'rgba(255,90,95,0.16)' : C.outroFill; g.fillRect(x, top, 1, bot - top);
+            g.fillStyle = cutIndexAt(ta, A.edit.cuts) >= 0 ? 'rgba(255,90,95,0.16)' : C.outroFill; g.fillRect(x, top, 1, bot - top);
             line.push([x + 0.5, top]);
           }
           if (line.length) { g.strokeStyle = C.outro; g.lineWidth = 1.5; g.beginPath(); line.forEach(([lx, ly], i) => (i ? g.lineTo(lx, ly) : g.moveTo(lx, ly))); g.stroke(); }
@@ -815,7 +815,7 @@ export class Timeline {
     }
     if (lane === 'bed') {
       const O = A.outroView;
-      if (O && t >= roughOf(O.outStart, A.edit.cuts) && t <= roughOf(O.outEnd, A.edit.cuts)) { h.kind = 'outro'; return h; }
+      if (O && t >= roughOf(O.outStart, timing(A.edit)) && t <= roughOf(O.outEnd, timing(A.edit))) { h.kind = 'outro'; return h; }
       h.kind = 'bed'; return h;
     }
     if (lane === 'sfx') {

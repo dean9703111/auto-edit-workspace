@@ -188,15 +188,15 @@ export const WAIT = { speed: 5, minLen: 3, speech: 0.3, lead: 0.2, minCard: 1.8,
 // 錄影段裡的「等待」（完成影片秒數）：retime 兩點之間、或整段用 out 快轉，×5 以上、至少 2 秒、而且那幾秒沒人講話；連著的併成一段。
 // 回傳 [{ a, b, real（實際經過幾秒＝素材被跳過的長度）, speed }]。邊錄邊講、在剪輯清單勾了的等待（10 秒以上）就是這種；一邊講一邊快轉的不算。
 // toOut：rough 秒數 → 完成影片秒數
-export function waitSpans(it, toOut = (x) => x, cues = []) {
+export function waitSpans(it, toOut = (x) => x, cues = [], tm = null) {
   const m = it.media;
   if (!m || m.kind !== 'video') return [];
   const spans = [];
   if (m.retime) {
-    const r0 = it.rough0 ? it.rough0[0] : it.start, k = m.retime.knots;
+    const r0 = it.rough0 ? it.rough0[0] : it.start, k = m.retime.knots, fl = flowOf(tm), unfl = unflowOf(tm);
     m.retime.speeds.forEach((sp, i) => {
       if (!(sp >= WAIT.speed - 0.05)) return;
-      const a = toOut(r0 + k[i][0]), b = toOut(r0 + k[i + 1][0]), real = k[i + 1][1] - k[i][1], l = spans[spans.length - 1];
+      const a = toOut(unfl(fl(r0) + k[i][0])), b = toOut(unfl(fl(r0) + k[i + 1][0])), real = k[i + 1][1] - k[i][1], l = spans[spans.length - 1];
       if (l && a - l.b < 0.05) { l.b = b; l.real += real; l.j = i + 1; } else spans.push({ a, b, real, i, j: i + 1 });
     });
   } else if (m.out != null && m.speed >= WAIT.speed - 0.05) spans.push({ a: it.start, b: it.end, real: m.out - (m.in ?? 0) });
@@ -715,11 +715,11 @@ export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null,
 function mediaPieces({ it, m, s, e, tm, err, warn }) {
   // 錄影片段：接點（cut）切開，檔案的第 t 秒＝素材的第 t×speed 秒
   if (m.kind === 'video' && !m.retimeRaw) {
-    const r0 = tm.unmapStart(s);
+    const r0 = tm.unmapStart(s), fl = flowOf(tm);
     const [rs, re] = it.rough0 || [r0, tm.unmapEnd(e)];
     // out：速度由素材起訖與段長算；段 ≤ 3 秒的快轉（跳過等待）可到 64 倍
     if (m.out != null) {
-      const len = r3(re - rs), sp = r3((m.out - m.in) / len);
+      const len = r3(fl(re) - fl(rs)), sp = r3((m.out - m.in) / len);
       if (sp < 0.5) err(`out：素材 ${m.in}–${m.out}s 只有 ${r3(m.out - m.in)}s，放進 ${len}s 的段要慢到 ×${sp}（下限 0.5）→ out 改大，或段落縮短`);
       else if (sp > WAIT.fast || (sp > 4 && len > WAIT.short)) err(`out：素材 ${m.in}–${m.out}s 放進 ${len}s 的段要 ×${sp}（一般上限 4；段 ≤ ${WAIT.short} 秒的快轉上限 ${WAIT.fast}）→ 拆成兩段、中間等待的部分另開一段短的快轉`);
       else {
@@ -728,10 +728,10 @@ function mediaPieces({ it, m, s, e, tm, err, warn }) {
       }
     }
     const fileDur = m.info.duration / m.speed;
-    const pieces = splitAtJoins(s, e, tm).map((p) => ({ s: p.s, e: p.e, fms: r3(m.in / m.speed + (p.ms - r0)) }));
-    const need = r3(m.in + (re - rs) * m.speed);
+    const pieces = splitAtJoins(s, e, tm, [], { stretch: false }).map((p) => ({ s: p.s, e: p.e, fms: r3(m.in / m.speed + (fl(p.ms) - fl(r0))) }));
+    const need = r3(m.in + (fl(re) - fl(rs)) * m.speed);
     if (need > m.info.duration + 1 / FPS + 1e-6) {
-      err(`素材 ${m.src} 長 ${m.info.duration}s；從第 ${m.in}s 起播 ${r3(re - rs)}s${m.speed !== 1 ? `（×${m.speed}）` : ''} 要用到第 ${need}s → to 提早、in 改小，或 speed 改小`);
+      err(`素材 ${m.src} 長 ${m.info.duration}s；從第 ${m.in}s 起播 ${r3(fl(re) - fl(rs))}s${m.speed !== 1 ? `（×${m.speed}）` : ''} 要用到第 ${need}s → to 提早、in 改小，或 speed 改小`);
     }
     m.pieces = [];
     for (const p of pieces) {
@@ -786,16 +786,16 @@ function mediaRetime({ it, m, s, e, tm, tAt, inSeg, err }) {
   // --- 同一段裡變速、定格（retime）：檔案就是這一段，長度＝段長，第 t 秒＝照 knots 內插的素材秒數 ---
   m.retime = null;
   if (m.kind === 'video' && m.retimeRaw) {
-    const r0 = tm.unmapStart(s);
+    const r0 = tm.unmapStart(s), fl = flowOf(tm);
     const [, re] = it.rough0 || [r0, tm.unmapEnd(e)];
-    const len = r3(re - r0);
+    const len = r3(fl(re) - fl(r0));
     const pts = [];
     let bad = false, clipped = false;
     m.retimeRaw.forEach((k, i) => {
       if (clipped) return;
       const t = tAt(k.at, `retime[${i}].at`);
       if (t == null) { bad = true; return; }
-      const rel = r3(tm.unmapStart(t) - r0), prev = pts[pts.length - 1];
+      const rel = r3(fl(tm.unmapStart(t)) - fl(r0)), prev = pts[pts.length - 1];
       // 段被調短（剪輯台拖邊緣）：相對時間 +秒 超過段尾的點，改成段尾那一格，速度不變
       if (/^\+/.test(String(k.at)) && t > e + 1e-6 && prev && rel > prev[0]) {
         pts.push([len, r3(prev[1] + (k.src - prev[1]) * (len - prev[0]) / (rel - prev[0])), i]);
@@ -823,7 +823,7 @@ function mediaRetime({ it, m, s, e, tm, tAt, inSeg, err }) {
         else if (sp > WAIT.fast || (sp > 16 && dt > WAIT.short + 1e-6)) err(`retime：第 ${r3(knots[i - 1][0])}–${r3(knots[i][0])} 秒要 ×${sp}（上限 ×16，${WAIT.short} 秒內的跳過等待可到 ×${WAIT.fast}）→ 多留一點時間給這段，或 src 改小`);
       }
       m.retime = { knots, speeds, len };
-      m.pieces = splitAtJoins(s, e, tm).map((p) => ({ s: p.s, e: p.e, fms: r3(p.ms - r0) }));
+      m.pieces = splitAtJoins(s, e, tm, [], { stretch: false }).map((p) => ({ s: p.s, e: p.e, fms: r3(fl(p.ms) - fl(r0)) }));
     } else m.pieces = [];
   }
 }
@@ -871,18 +871,21 @@ export function privacyOf(projectDir, src) {
 
 // validateMedia 的一節（055）：段內時間 ↔ 錄影秒數（srcAt、segAt）、這支錄影的畫面事件（ev）、
 // 最後一框多停的那 1 秒不能落進去的區間（stopSpans：捲動、retime 快轉、跳接；完成影片秒數）
-const TM_ID = { unmapStart: (x) => x, map: (x) => x };   // 沒有剪接表（單元測試）＝完成影片秒數就是 rough 秒數
+const TM_ID = { unmapStart: (x) => x, map: (x) => x };
+// 錄影的經過時間（rough 秒數 r0 → x）：補錄的變速段照新錄音的長度算（tm.flow），錄影照常速連續播
+const flowOf = (tm) => (tm?.flow ? tm.flow : (x) => x);
+const unflowOf = (tm) => (tm?.unflow ? tm.unflow : (y) => y);   // 沒有剪接表（單元測試）＝完成影片秒數就是 rough 秒數
 function mediaSource({ m, s, e, tm: tm0 }) {
   const tm = tm0 || TM_ID;
-  const r0 = tm.unmapStart(s);
-  const segOf = (rel) => r3(tm.map(r0 + rel));
+  const r0 = tm.unmapStart(s), fl = flowOf(tm), unfl = unflowOf(tm);
+  const segOf = (rel) => r3(tm.map(unfl(fl(r0) + rel)));
   const k = m.retime?.knots;
   const isRec = m.hold != null || m.kind === 'video';
   // 完成影片第 t 秒是錄影的第幾秒（圖片 null；定格＝hold）
   const srcAt = (t) => {
     if (m.hold != null) return m.hold;
     if (m.kind !== 'video') return null;
-    const rel = tm.unmapStart(t) - r0;
+    const rel = fl(tm.unmapStart(t)) - fl(r0);
     if (!k) return r3(m.in + rel * m.speed);
     if (rel <= k[0][0]) return k[0][1];
     for (let i = 1; i < k.length; i++) if (rel <= k[i][0] + 1e-9) return r3(k[i - 1][1] + (k[i][1] - k[i - 1][1]) * (rel - k[i - 1][0]) / (k[i][0] - k[i - 1][0]));
@@ -923,8 +926,8 @@ function mediaRedact({ m, seg, s, tm, keysOk, boxOf, tAt, inSeg, err, warn }) {
   // --- 打碼（redact）：框的座標換成轉出來的檔案尺寸，時間換成檔案的秒數，轉檔時燒進去 ---
   m.redact = [];
   if (Array.isArray(seg.redact)) {
-    const r0 = tm.unmapStart(s);
-    const fileAt = (t) => (m.retime ? r3(tm.unmapStart(t) - r0) : r3(m.in / m.speed + (tm.unmapStart(t) - r0)));
+    const r0 = tm.unmapStart(s), fl = flowOf(tm);
+    const fileAt = (t) => (m.retime ? r3(fl(tm.unmapStart(t)) - fl(r0)) : r3(m.in / m.speed + (fl(tm.unmapStart(t)) - fl(r0))));
     seg.redact.forEach((rd, i) => {
       const what = `redact[${i}]`;
       if (!keysOk(rd, what, ['at', 'until', 'box'])) return;
@@ -1734,7 +1737,7 @@ function mediaWaits({ it, m, s, F, G, tm, cues, waitLead, warn }) {
     const limR = m.side ? G.left + G.width - 16 : F.format !== 'portrait' && F.pip ? F.pip[0] - 24 : F.W - 40, limL = m.side ? G.left + 16 : F.win ? F.safe[0] : 40;
     const scale = Math.min(1, Math.round(((limR - limL) / cardW) * 1000) / 1000);
     const w = cardW * scale, cx = Math.round(Math.min(Math.max(G.left + G.width / 2, limL + w / 2), limR - w / 2)), cy = Math.round(G.top + G.height / 2);
-    const spans = waitSpans(it, (x) => (tm.identity ? x : tm.map(x)), cues);
+    const spans = waitSpans(it, (x) => (tm.identity ? x : tm.map(x)), cues, tm);
     // 從最後一個往前處理：補定格會多一個 knot，前面的編號才不會跑掉
     m.waits = spans.map((x, k) => ({ x, k })).reverse().map(({ x, k }) => {
       const lead = x.knots && waitLead > WAIT.lead ? Math.max(WAIT.lead, Math.min(waitLead, r3(x.b - x.a - WAIT.minCard))) : WAIT.lead;
@@ -1839,8 +1842,8 @@ function mediaPrivacy({ m, s, e, F, tm: tm0, srcAt, camAt, toStage, warn }) {
   if (!items.length) return;
   const tm = tm0 || TM_ID;
   const rec = m.kind === 'video' || m.hold != null, moving = m.kind === 'video' && m.hold == null;
-  const r0 = tm.unmapStart(s);
-  const fileAt = (t) => (m.retime ? r3(tm.unmapStart(t) - r0) : r3(m.in / m.speed + (tm.unmapStart(t) - r0)));
+  const r0 = tm.unmapStart(s), fl = flowOf(tm);
+  const fileAt = (t) => (m.retime ? r3(fl(tm.unmapStart(t)) - fl(r0)) : r3(m.in / m.speed + (fl(tm.unmapStart(t)) - fl(r0))));
   const rdBox = (b) => xyxy([b[0] / m.file.sx, b[1] / m.file.sy, b[2] / m.file.sx, b[3] / m.file.sy]);
   for (const p of items) {
     const pb = xyxy(p.box), area = p.box[2] * p.box[3];

@@ -152,7 +152,7 @@
 
 | 情境 | 底片（講者）會怎樣 | 時間 |
 |---|---|---|
-| 03 半版側邊欄 | 整個底片往右平移 `sideShift`（預設 480），左半邊推入 960 寬的面板 | 段起點 0.7 秒推入、段尾前 0.7 秒推回；講者和面板用同一條 9 點曲線，所以同步、中間不露黑縫 |
+| 03 半版側邊欄、custom `layout: "side"` | 整個底片往右平移 `sideShift`（預設 480），左半邊推入 960 寬的面板 | 段起點 0.7 秒推入、段尾前 0.7 秒推回；講者和面板用同一條 9 點曲線，所以同步、中間不露黑縫 |
 | 04a–d 全畫面、custom `layout: "fullscreen"` | 不透明幕蓋住講者（聲音照常）；右下角出現子母畫面＝同一支影片的靜音複本，外框 `kit/pip-frame.png` | 幕、子母畫面、外框一起淡入 0.5 秒、淡出 0.5 秒；寫 `"pip": false` 就沒有子母畫面 |
 | 01 章節轉場、fx `bg` 為 dark／light／accent | 不透明幕整個蓋住講者，沒有子母畫面 | 淡入淡出 0.5 秒 |
 | media 段（插入螢幕錄影、圖片） | 素材整張蓋住講者（聲音照常）；橫式預設不放子母畫面（`"pip": true` 才放，同 04），直式下半是講者；只有聲音的區間不放子母畫面 | 依 `enter`／`exit`（`USAGE.md` 5.3） |
@@ -294,12 +294,13 @@
 ### R7.2 檔案與版面
 
 1. 檔內 `data-composition-id` 要等於檔名（`x-flow`），script 要登記 `window.__timelines['x-flow']`，`<style>` 要放在 `<template>` 裡；不符合時 `--check` 會出錯。
-2. 兩種版面，build 做的事不一樣：
+2. 三種版面，build 做的事不一樣：
 
 | `layout` | 用在 | build 會做什麼 | 你要做什麼 |
 |---|---|---|---|
 | `"fullscreen"` | 不透明全畫面圖解 | 整段淡入淡出 0.5 秒、加子母畫面（`"pip": false` 可以拿掉）、和相鄰不透明幕接縫不淡 | 第一個子元素放滿版底 `<div class="sc-surface-fs fill"></div>`；主內容右緣 ≤ 1380（範例目前排到 1300）；內容從第 0.5 秒（淡入完）之後才開始動 |
 | `"overlay"` | 透明、疊在講者上 | 只在時間到時掛上、時間到拿掉，**不幫你淡入淡出** | 自己寫進場與退場（`P.out(..., P.dur() - P.OUT)`）；不放滿版底；不能壓到 speakerBox |
+| `"side"`（只有橫式） | 半畫面：講者右移、左半邊放動畫 | 底片層和 03 側邊欄一樣在段起點 0.7 秒右移 `sideShift`、段尾 0.7 秒移回；audit 量「壓到講者」時講者框加 `sideShift` | 根元素不加 `data-matte`；第一個子元素放面板 `<div class="sc-side sc-surface-side" data-layout="free" data-layout-allow-overflow="self"></div>`，`P.sideIn('.sc-side', 0)` 推入、`P.sideOut('.sc-side', P.dur() - P.PUSH)` 推出；內容在面板裡 x 96–864、y 120–870，0.7 秒之後才動，`P.dur() - P.PUSH - P.OUT` 前淡完 |
 
 - 直式：`fullscreen` 的子合成照樣用 1920×1080 寫，build 自動整張縮 0.8475 放進上半資訊窗（R4.7），內容一樣留在 x 120–1300、y 130–880；`overlay` 用 1080×1920 座標寫，文字留在文字安全區（`shared/style.md`「直式」）。
 - 直式的樣子：同一支檔靠參數換，不複製成兩個檔。縮進上半的 1920×1080 子合成，直式時 root 自動多一個 `data-format="portrait"`（`P.portrait` 是 true；橫式、1080×1920 的 overlay 都沒有），用法：
@@ -549,3 +550,4 @@ node shared/template/tools/build.mjs --project projects/<專案>
 - **字卡動態 14／27／31／38** 第一次 render 需要網路（R3）。
 - `check`／`snapshot`／`render` 開頭印出 `Not inlining "kit/fonts/NotoSansTC-VF.woff2" (5.2 MB exceeds the 2 MB inline limit)` 是正常的，字型仍會從檔案載入，不用處理。
 - **render 很慢**：記憶體 ≤ 8GB 的電腦 HyperFrames 會自動改用單一 worker，會更慢。
+- **輸出的開關（094，平常不用動）**：`deliver.mjs` 自己判斷能不能只重畫改到的地方（片長變了也可以：剪掉一段、補錄台插入停頓、片尾加長，後面沒變的畫面從上一支完成影片搬過去），不行會印一行原因再整支重畫；要強制整支：加 `--force`。分段時同時跑幾段照核心數和記憶體算（最多 3），環境變數 `AUTO_EDIT_RENDER_PARALLEL=1` 改回一段一段跑。整條聲音不經過 HyperFrames 直接混（成品和它混的一樣），`AUTO_EDIT_AUDIO_MIX=hf` 改回交給 HyperFrames。

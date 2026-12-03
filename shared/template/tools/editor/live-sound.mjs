@@ -130,6 +130,7 @@ export function liveOk(b, n) {
 //   sfx-mood1…（情緒點）、sfx-own1…（自己加的，第 N 顆＝edit.sfx 的第 N−1 個）、bgm-bed、mv-<段>、mv-<段>-2…（素材原聲）
 export function soundKind(id, segIds = []) {
   if (/^rough(-\d+)?$/.test(id)) return { kind: 'voice' };
+  if (id.startsWith('retake-')) return { kind: 'voice', at: -1 };   // 疊上去的補錄：跟著整支的人聲音量、靜音走（範圍音量已經烤進檔案，更新預覽才換）
   if (id === 'bgm-bed') return { kind: 'bed' };
   let m = /^sfx-own(\d+)$/.exec(id);
   if (m) return { kind: 'own', i: Number(m[1]) - 1 };

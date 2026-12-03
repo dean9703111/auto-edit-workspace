@@ -131,6 +131,28 @@
  *       預設只印計畫表（檔案｜搬到哪｜依據）與待確認，不搬。有畫面、檔名又看不出是螢幕錄影的影片：截中間一格，拼成 work/分類-總表.jpg（每格標檔名），表上寫「看圖」；
  *       看完用 --as 回答（camera＝真人在講解、screen＝電腦或手機的操作畫面；也收 voice、images、script＝當講稿、skip＝不動；檔名寫專案裡的相對路徑或只寫檔名）。
  *       --apply 才搬：只搬，不轉檔、不刪、不改檔名（講稿改名成 講稿.md 例外）；目的地已經有同名檔不覆寫、看圖沒回答的不搬、跨磁碟搬不動的，都列為待確認。
+ *   node shared/template/tools/media.mjs voicecheck --project projects/<專案> [--single] [--again] [--said "<使用者原話>"] [--no-editor] [--wait <秒>]
+ *       093 聲音檢查（auto-edit-voice）：work/rough.mp4 的人聲辨識兩次（剪乾淨的逐字稿或 whisper small、再用 whisper-cli＋large-v3-turbo），逐字對照 work/rough.srt，
+ *       兩次都聽到不一樣才列（同音字、Claude→cloud、數字寫法、語助詞不算）；連續幾句合成一處，真人入鏡的建議只改字幕、唸出一整段提示詞的建議剪掉。
+ *       寫 work/voice-check.json 與 work/reports/聲音檢查.md（手寫的舊報告先留成 .bak-<日期>.md），開補錄台、記停點 ⑦、印回報段。背景跑（長片十幾分鐘），結束碼 75＝還在跑。
+ *       已經檢查過（voice-check.json 比 rough.mp4 新）就不重跑辨識，只開補錄台、重貼回報；--again 重新檢查。--single：只辨識一次（沒有第二個模型時；誤判較多）。
+ *   node shared/template/tools/media.mjs voicecheck --setup
+ *       下載第二次辨識的模型（ggml-large-v3-turbo-q5_0.bin，約 550 MB，放 ~/.cache/hyperframes/whisper/models/，只下載一次）。跑之前先問使用者。
+ *   node shared/template/tools/media.mjs retake apply --project projects/<專案> [--said "<使用者原話>"]
+ *       套用補錄台決定好的每一處：字幕改字（#N@詞 跟著字走）、剪掉的寫進 plan.json 的 edit.cuts、補錄的記進 work/retakes/retakes.json。
+ *       補錄：新錄音加速成這集的語速、音量對齊前後句，盡量變速成放得進原本那一句的位置——放得進去的疊上去（build 把原本那一句靜音、新錄音另外放一條聲音；
+ *       rough.mp4、底片都不重做，幾秒就好）；放不進去或選了「正常語速」的也疊上去，另外在 plan.json 的 edit.stretch 記一筆：那一句的畫面照比例變速成
+ *       新錄音的長度，後面跟著移（剪輯層的時間對應，一樣不重做影片檔）。變速超出 0.1–10 倍的才照實際長度接進 work/rough.mp4（後面整段跟著移，
+ *       要重新編碼整支初剪），一律在背景跑，結束碼 75＝還在跑。套用前整批備份在 work/retakes/backup-<時間>/。記停點 ⑦ 通過，印下一步（有完成影片設定就 build）。
+ *   node shared/template/tools/media.mjs retake undo --project projects/<專案>
+ *       還原上一次套用（整批：初剪、字幕、逐字稿、plan.json 放回備份；套用後又改過字幕或 plan.json 就不動）。
+ *   node shared/template/tools/media.mjs retake export --project projects/<專案>
+ *       匯出標記（補錄台的「標記」、剪輯台的「🔖 標記講錯」）成純文字 work/reports/補錄標記.txt：每一處一段，第一行「第 N 句（分:秒）」，接著上一句、要重錄、下一句、備註。
+ *       補錄台的「匯出標記 txt」是同一份。
+ *   node shared/template/tools/media.mjs retake status --project projects/<專案>
+ *       補錄台的數字：幾處、還沒處理、待套用、已套用。
+ *   node shared/template/tools/media.mjs retake revert --project projects/<專案> --id <處>
+ *       還原一處：拿掉它加的剪掉、補錄，字幕改回原本的字（補錄台的「還原」）。
  *   node shared/template/tools/media.mjs new <名稱>
  *       開新專案：建 projects/<名稱>/ 與 assets/camera、voice、screen、images 四個空資料夾；已經有就 ✖。印要告訴使用者「各放什麼」的那段話。
  *
@@ -174,10 +196,10 @@ export { ROUGH, roughToSource, mergeBlack, lumaAt, verifyRough } from './lib/rou
 export { ALIGN, scriptLines, displayText, alignSeq, alignLines, CONNECTIVE, breakPoints, breakBad, splitRow, keepPauses, alignCues, clausesFromSrt, refMapper, remapPlanByTime, ALIGN_SHOW, evenOutCrushed, srtAlign, captionMax } from './lib/rough/align.mjs';
 export { readIllusList, illusShow, illusLint } from './lib/rough/illus.mjs';
 
-const VALUE_FLAGS = ['project', 'template', 'src', 'at', 'box', 'order', 'below', 'edit', 'margin', 'v1', 'max', 'file', 'wait', 'said', 'say', 'transcript', 'format', 'only', 'name', 'every', 'pick', 'title', 'kicker', 'keep', 'cut', 'as', 'opts', 'states'];
-const BOOL_FLAGS = ['all', 'grid', 'help', 'dry-run', 'remap-plan', 'no-sheet', 'write-plan', 'again', 'skip-stop', 'no-editor', 'retranscribe', 'verbose', 'apply', 'brief'];
+const VALUE_FLAGS = ['id', 'project', 'template', 'src', 'at', 'box', 'order', 'below', 'edit', 'margin', 'v1', 'max', 'file', 'wait', 'said', 'say', 'transcript', 'format', 'only', 'name', 'every', 'pick', 'title', 'kicker', 'keep', 'cut', 'as', 'opts', 'states'];
+const BOOL_FLAGS = ['single', 'setup', 'all', 'grid', 'help', 'dry-run', 'remap-plan', 'no-sheet', 'write-plan', 'again', 'skip-stop', 'no-editor', 'retranscribe', 'verbose', 'apply', 'brief'];
 // 這兩個指令的第一個參數不用旗標：media.mjs new <名稱>、media.mjs illus-show <元件>
-const POSITIONAL = ['new', 'illus-show'];
+const POSITIONAL = ['new', 'illus-show', 'retake'];
 
 // --help：檔頭整段 8 千字，模型通常只要一條指令。預設印指令清單；media.mjs <指令> --help 印那一條；--help --all 印全部
 export function helpText(raw, { cmd = null, all = false } = {}) {
@@ -220,8 +242,9 @@ export function parseArgs(argv) {
 async function cli() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help || !flags.cmd || flags.cmd === '--help') { console.log(helpText(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''), { cmd: flags.cmd === '--help' ? null : flags.cmd, all: flags.all })); return 0; }
-  if (!['prep', 'rough', 'cuts', 'transcribe', 'scan', 'frame', 'main', 'snap-srt', 'ng-scan', 'ng-snap', 'cutpoints', 'screen-sync', 'srt-align', 'verify-rough', 'illus-lint', 'illus-show', 'ref', 'matte-setup', 'cover', 'shorts', 'cut-check', 'sort', 'new'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 prep、rough、cuts、transcribe、scan、frame、main、snap-srt、ng-scan、ng-snap、cutpoints、screen-sync、srt-align、verify-rough、illus-lint、illus-show、ref、sort、new（用 --help 看用法）`);
+  if (!['prep', 'rough', 'cuts', 'transcribe', 'scan', 'frame', 'main', 'snap-srt', 'ng-scan', 'ng-snap', 'cutpoints', 'screen-sync', 'srt-align', 'verify-rough', 'illus-lint', 'illus-show', 'ref', 'matte-setup', 'cover', 'shorts', 'cut-check', 'sort', 'new', 'voicecheck', 'retake'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 prep、rough、cuts、transcribe、scan、frame、main、snap-srt、ng-scan、ng-snap、cutpoints、screen-sync、srt-align、verify-rough、illus-lint、illus-show、ref、sort、new、voicecheck、retake（用 --help 看用法）`);
   if (flags.cmd === 'matte-setup') { matteSetup(); return 0; }   // 不看專案
+  if (flags.cmd === 'voicecheck' && flags.setup) { await (await import('./lib/voicecheck.mjs')).downloadModel(); return 0; }   // 不看專案
   // 不看專案：new 要建的專案還不存在；illus-show 只讀 kit/illus.js
   if (flags.cmd === 'new' || flags.cmd === 'illus-show') {
     const P0 = pathsFrom({ template: flags.template }, process.cwd(), { needProject: false });
@@ -232,6 +255,8 @@ async function cli() {
   if (!process.env.AUTO_EDIT_JOB) console.log(`專案：${rel(P.project)}`);   // 背景工作的子行程不重複印
   if (['prep', 'rough', 'transcribe', 'scan'].includes(flags.cmd)) return (await import('./lib/rough-flow.mjs')).flowCli(flags.cmd, P, flags);
   if (flags.cmd === 'cuts') return (await import('./lib/rough-flow.mjs')).cutsCli(P, flags);
+  if (flags.cmd === 'voicecheck') return (await import('./lib/voice-flow.mjs')).voicecheckCli(P, flags);
+  if (flags.cmd === 'retake') return (await import('./lib/voice-flow.mjs')).retakeCli(P, flags);
   if (flags.cmd === 'sort') return (await import('./lib/sort-assets.mjs')).sortCli(P, flags);
   if (flags.cmd === 'ng-scan') { ngScan(P); return 0; }
   if (flags.cmd === 'cut-check') { cutCheck(P); return 0; }

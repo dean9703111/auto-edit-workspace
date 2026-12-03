@@ -152,6 +152,24 @@ test('AI 手寫的 compositions/x-*.html 不會被 build 動到；plan 拿掉的
   assert.equal(node().status, 0);
 });
 
+test('動畫段 layout "side"（半畫面）：講者底片層照 03 側邊欄右移再移回；其他 layout 報錯', () => {
+  const x = path.join(out, 'compositions', 'x-flow.html');
+  fs.writeFileSync(x, '<!doctype html><html><body><template><div id="x-flow" data-composition-id="x-flow"><div class="sc-side sc-surface-side"></div></div><script>window.__timelines[\'x-flow\'] = gsap.timeline({ paused: true });</script></template></body></html>');
+  writePlan([...SCENES.filter((s) => s.id !== 's03'), { id: 'x01', type: 'custom', src: 'compositions/x-flow.html', layout: 'side', from: '#9', to: '#10e' }]);
+  const r = node();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const html = read('index.html');
+  assert.match(html, /tl\.fromTo\('#footage', \{ x: 0 \}, \{ x: \d+,/);
+  assert.match(html, /tl\.fromTo\('#footage', \{ x: \d+ \}, \{ x: 0,/);
+  writePlan([...SCENES.filter((s) => s.id !== 's03'), { id: 'x01', type: 'custom', src: 'compositions/x-flow.html', layout: 'pip', from: '#9', to: '#10e' }]);
+  const bad = node('--check');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout + bad.stderr, /layout 要寫 "overlay".*"side"（半畫面/);
+  fs.rmSync(x);
+  writePlan(SCENES);
+  assert.equal(node().status, 0);
+});
+
 test('--test 產生 compositions/test-clip.html（不放專案根目錄，免得變成第二個 root）', () => {
   const r = node('--test', '15,6');
   assert.equal(r.status, 0, r.stdout + r.stderr);
