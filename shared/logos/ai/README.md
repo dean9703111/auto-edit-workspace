@@ -24,3 +24,19 @@
 | `googlecloud.svg` | Google Cloud |
 
 這一版圖示庫沒有的（下載時 404，要用得另外找官方素材）：Midjourney、Runway、Gamma、Grok、Microsoft Copilot、Cohere、Groq、Stability AI。
+
+## 2026-12-04 補充：課程常用的 AI 工具，一個工具只用一種標誌
+
+作者 2026-12-04：「這堂課使用到 ChatGPT / Antigravity / Cursor / Claude Code 等 AI 工具時，Logo 請從網路抓取，並且要一致」。下面這幾個從 [LobeHub Icons](https://lobehub.com/icons)（`@lobehub/icons-static-svg` 1.107.0，MIT；`https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/<名稱>.svg`）抓，和原本 Simple Icons 的是同一個圖形。**同一個工具每一段都用同一個檔、同一個顏色、同樣放在白底圓角方塊裡**：
+
+| 講到 | 用哪個檔 | 顏色 |
+|---|---|---|
+| ChatGPT、OpenAI | `openai.svg` | 黑 `#000000`（深色主題用白） |
+| Codex | `codex-color.svg` | 原檔的漸層，整個 svg 貼進去，不改色 |
+| Claude（App、網頁） | `claude.svg` | `#D97757` |
+| Claude Code | `claudecode-color.svg` | 原檔的 `#D97757`，整個 svg 貼進去 |
+| Cursor | `cursor.svg` | 黑 `#000000`（深色主題用白） |
+| Google Antigravity | `antigravity-color.svg` | 原檔的漸層，整個 svg 貼進去，不改色（單色版 `antigravity.svg`） |
+
+- 只寫名字、沒放標誌的地方也要補上標誌（標誌在左、名字在右）。
+- 漸層版裡的 `id`（`lobe-icons-…`）同一段用兩次以上時，第二個起把 `id` 和 `url(#…)` 一起改名（加 `-2`），不然會抓到同一組漸層。

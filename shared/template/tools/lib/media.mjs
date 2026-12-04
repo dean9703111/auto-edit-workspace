@@ -29,7 +29,7 @@ import { visibleLen, nearest, loadIcons } from './scenes.mjs';
 import { CANVAS } from './canvas.mjs';
 import { fitWin } from './screen-frame.mjs';
 
-export const MEDIA_KEYS = ['id', 'type', 'src', 'from', 'to', 'duration', 'anchor', 'in', 'out', 'speed', 'hold', 'retime', 'redact', 'fit', 'pip', 'volume', 'enter', 'exit', 'kenburns', 'start', 'moves', 'marks', 'lens', 'sfx', 'sfxVolume', 'callouts', 'spot', 'steps', 'arrows', 'clicks', 'sfxExtra', 'stepsSide', 'side', 'wait', 'caption', 'switches', 'note'];
+export const MEDIA_KEYS = ['id', 'type', 'src', 'from', 'to', 'duration', 'anchor', 'in', 'out', 'speed', 'hold', 'retime', 'redact', 'fit', 'pip', 'volume', 'enter', 'exit', 'kenburns', 'start', 'moves', 'marks', 'lens', 'sfx', 'sfxVolume', 'callouts', 'spot', 'steps', 'arrows', 'clicks', 'sfxExtra', 'stepsSide', 'side', 'wait', 'caption', 'switches', 'crop', 'note'];
 export const MEDIA_DIRS = ['assets/screen/', 'assets/images/'];
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'zoom', 'whip'];
 export const ENTER = { cut: 0, fade: 0.5, slide: 0.6, zoom: 0.5, whip: 0.3, tape: 0.6, tilt: 0.65 };
@@ -235,6 +235,7 @@ export const MEDIA_FIELDS = [
   ['retime', '[{ "at", "src" }]', '—', '同一段裡變速、定格：講到 at 時錄影要在第 src 秒，兩點之間自動算速度，src 一樣＝定格；運鏡、紅框跨整段不會斷。第一點之前、最後一點之後是正常速度（錄影用完就停在最後一格）；不保留原聲。和 in／out／speed／hold 擇一'],
   ['redact', '[{ "at", "until", "box": [x,y,w,h] }]', '—', '打碼：框裡的東西模糊後燒進影片（金鑰、密碼、個資）；at、until 不寫＝整段。放大鏡也看不到原文；框要蓋住這段時間裡它會出現的所有位置'],
   ['fit', '"contain"／"cover"', '"contain"', 'contain＝整張看得到、放在字幕帶上方（16:9 縮到 87%），四周純黑（plan.json／shared/setting.json 的 screenBg 寫 "white"＝純白）；cover＝鋪滿畫面，多的裁掉（圖片上下多出來的裁在下面，上緣對齊）。有錄影畫面框（plan.json 第一層 screenFrame）時兩種都放進框裡'],
+  ['crop', '[x, y, w, h]／false', '手機直式自動裁', '只留素材的這一塊（素材原尺寸的像素）。長寬比 ≥ 1.9 的直式素材不寫就裁掉狀態列、導覽列；false＝不裁；marks、moves 的座標照素材原尺寸'],
   ['pip', 'true／false', '橫式 false、直式 true', '右下角子母畫面露臉（055：橫式錄影、圖片段預設不放，要露臉寫 true）；只有聲音的區間自動不放'],
   ['volume', 'null 或 −60～+12（dB）', 'null', 'null＝素材靜音；寫數字＝保留素材原聲'],
   ['enter／exit', TRANSITIONS.map((x) => `"${x}"`).join('／') + '（enter 另有 "tape"／"tilt"）', '"fade"', '進場／出場；接在別的整張幕後面時 fade 自動變 cut；"whip"＝0.3 秒橫向甩進／甩出（有水平動態模糊）；"tape"＝圖片縮小貼在全幕背景上、紙膠帶貼兩角（只給圖片、fit "contain"、橫式）；"tilt"＝面板從透視斜躺擺平（錄影、圖片都可以，fit "contain"，直式也可以）'],
@@ -266,6 +267,15 @@ function listDir(projectDir, dir) {
 //   top（046，圖片＋cover）：上下多出來的全部裁在下面，圖的上緣貼著可見區上緣（使用者：「螢幕類型如果是圖片，應該要置頂」：網頁截圖的頁首要看得到）
 //   073 錄影自帶黑邊（info.content＝[x0, y0, x1, y1] 來源像素）：照黑邊裡的畫面放；left／top／width／height 是看得到的畫面，
 //   ox／oy＝黑邊（來源像素，stageOf 換算時扣掉），el＝整個檔案（含黑邊）的位置（render 的 video／img 用；黑邊落在框外被裁掉）
+// 手機直式畫面（錄影、截圖）上方的狀態列（時間、電量）、下方的導覽列（□ ○ ◁）不是內容，預設裁掉（使用者 2026-12-04：「使用手機畫面時，上面的電量跟下面的操作是多餘的」）
+//   長寬比 ≥ 1.9 的直式素材算手機畫面；高度照 dp 換算：畫面寬約 411 dp，狀態列 30 dp、導覽列 48 dp（Android 三鍵；手勢列比較矮，會多裁一點點）
+//   seg.crop：不寫＝手機畫面自動裁；false＝不裁；[x, y, w, h]＝素材原尺寸的像素，只留這一塊。回傳 [x0, y0, x1, y1] 或 null
+export const PHONE_BARS = { top: 30, bottom: 48, dpw: 411, ratio: 1.9 };
+export function phoneCrop({ width: W, height: H } = {}) {
+  if (!(W > 0 && H / W >= PHONE_BARS.ratio)) return null;
+  const dp = W / PHONE_BARS.dpw;
+  return [0, Math.round(PHONE_BARS.top * dp), W, H - Math.round(PHONE_BARS.bottom * dp)];
+}
 export function mediaGeometry(info, fit = 'contain', F = LAND, { top = false } = {}) {
   const [x0, y0, x1, y1] = info.content || [0, 0, info.width, info.height], W = x1 - x0, H = y1 - y0;
   const [vx, vy, vw, vh] = F.view[fit];
@@ -460,6 +470,22 @@ export function checkMediaSeg(seg, { projectDir, probe = probeMedia, err, warn }
   if (kind === 'video' && !(info.duration > 0)) { err(`src：${src} 讀不到影片長度`); return null; }
   // 073 錄影檔自帶黑邊：記下黑邊裡的畫面（info.content），版面、角標、小視窗都照它排（mediaGeometry）
   if (kind === 'video') { const box = blackBars(abs, info, path.join(projectDir, 'work', 'hyperframes', '.cache', 'media-bars.json')); if (box) info = { ...info, content: box }; }
+  // 裁切（crop）：手機畫面預設裁掉狀態列與導覽列；和黑邊取交集（座標照舊寫素材原尺寸的像素）
+  {
+    let c = null, how = null;
+    if (seg.crop === false) c = null;
+    else if (Array.isArray(seg.crop)) {
+      const [x, y, w, h] = seg.crop;
+      if (seg.crop.length !== 4 || ![x, y, w, h].every(isNum) || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > info.width + 0.5 || y + h > info.height + 0.5) err(`crop 要寫 [x, y, w, h]（素材原尺寸的像素，只留這一塊；${info.width}×${info.height} 以內），不裁寫 false，現在是 ${JSON.stringify(seg.crop)}`);
+      else { c = [x, y, x + w, y + h]; how = 'crop'; }
+    } else if (seg.crop != null) err(`crop 只能是 [x, y, w, h] 或 false（手機直式畫面不寫就自動裁掉狀態列與導覽列），現在是 ${JSON.stringify(seg.crop)}`);
+    else { c = phoneCrop(info); how = c ? 'phone' : null; }
+    if (c) {
+      const b = info.content || [0, 0, info.width, info.height];
+      const box = [Math.max(b[0], c[0]), Math.max(b[1], c[1]), Math.min(b[2], c[2]), Math.min(b[3], c[3])];
+      if (box[2] - box[0] > 8 && box[3] - box[1] > 8) info = { ...info, content: box, crop: { how, bars: info.content || null } };
+    }
+  }
 
   // 有說明卡、聚光燈、箭頭時畫面要停住對準：圖片預設不慢推
   const hasAnn = ANN_KEYS.some((k) => Array.isArray(seg[k]) && seg[k].length > 0);
@@ -1924,7 +1950,7 @@ function mediaReport({ m, seg, s, e, W, H, F, G, stepList, dropped, warn }) {
   const nCam = m.cams.filter((c) => !c.open).length;   // 066 開場推近不算運鏡次數
   const c = m.info.content;
   const parts = [
-    c ? `錄影自帶黑邊（左 ${c[0]}、右 ${m.info.width - c[2]}、上 ${c[1]}、下 ${m.info.height - c[3]} px），框照黑邊裡的畫面放` : '',
+    c && m.info.crop ? `${m.info.crop.how === 'phone' ? '手機畫面裁掉狀態列、導覽列' : '裁切（crop）'}（上 ${c[1]}、下 ${m.info.height - c[3]}${c[0] || m.info.width - c[2] ? `、左 ${c[0]}、右 ${m.info.width - c[2]}` : ''} px）${m.info.crop.how === 'phone' ? '；不要裁寫 "crop": false' : ''}` : c ? `錄影自帶黑邊（左 ${c[0]}、右 ${m.info.width - c[2]}、上 ${c[1]}、下 ${m.info.height - c[3]} px），框照黑邊裡的畫面放` : '',
     m.start ? `起始鏡位 ${r3(m.start.z)} 倍${m.start.cropped ? '（撐滿寬度，框的下面裁掉）' : ''}${m.open ? `（先看全景 ${m.open.hold} 秒再推近）` : ''}` : '',
     nCam ? `運鏡 ${nCam}` : '', m.kb ? '慢推' : '',
     m.marks.length ? `紅框 ${m.marks.length}${pathN ? `（跟捲動 ${pathN} 次）` : ''}` : '',
@@ -2058,8 +2084,10 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
   const tl = [];
   const html = [];
   const style = `left:${G.left}px;top:${G.top}px;width:${G.width}px;height:${G.height}px`;
-  // 073 錄影自帶黑邊：video／img 照整個檔案放（G.el），黑邊落在看得到的畫面外（有框：框裁掉；沒框：面板 overflow hidden）
-  const elStyle = G.el ? `left:${G.el[0]}px;top:${G.el[1]}px;width:${G.el[2]}px;height:${G.el[3]}px` : style;
+  // 073 錄影自帶黑邊、手機狀態列／導覽列（crop）：video／img 照整個檔案放（G.el），看得到的那一塊以外用 clip-path 裁在元素自己身上
+  //   （裁切跟著運鏡一起放大、移動；推近時畫面可以超出原本的框，和沒有裁切的錄影一樣，不會被面板的框擋掉一半）
+  const clipIn = G.el ? [G.top - G.el[1], G.el[0] + G.el[2] - G.left - G.width, G.el[1] + G.el[3] - G.top - G.height, G.left - G.el[0]].map((v) => Math.max(0, Math.round(v))) : null;
+  const elStyle = G.el ? `left:${G.el[0]}px;top:${G.el[1]}px;width:${G.el[2]}px;height:${G.el[3]}px;clip-path:inset(${clipIn.map((v) => `${v}px`).join(" ")})` : style;
   // 直式：畫面座標的層（.mstage／.mmarks／.mann／.mlreg）寬高吃 --cw／--ch（kit/media.css 預設 1920×1080）
   // tilt：透視放在整層上、消失點對準面板中心（面板擺平後是 2D，不留 3D 圖層）
   // 061 錄影畫面框：面板＝框（WIN：圓角、淡陰影、超出的裁掉），框外是主題的純底色（不放背景圖：作者「有螢幕錄影全畫面時，不需要放背景，這樣畫面很衝突」）
@@ -2070,7 +2098,7 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
   const taped = it.enterFx === 'tape';
   html.push(`    <div id="mbg-${id}" class="clip mbg${taped ? ' mbg--paper' : `${win ? ' mbg--frame' : ''}${m.bg === 'white' ? ' mbg--white' : ''}`}" data-start="${sh(s)}" data-duration="${n3(e - s)}" data-track-index="${nextTrack()}"></div>`);
   // 面板：不計時的外框，大小＝錄影可見區（P.grow 從小視窗長成它）；運鏡層放在裡面、位移抵回去，座標還是畫面座標
-  html.push(`    <div id="mgr-${id}" class="mgrow${win ? ' mgrow--frame' : ''}" style="${win ? winStyle : `${style}${G.el ? ';overflow:hidden' : ''}`}" data-layout-allow-overflow>`);
+  html.push(`    <div id="mgr-${id}" class="mgrow${win ? ' mgrow--frame' : ''}" style="${win ? winStyle : style}" data-layout-allow-overflow>`);
   // 框裡的黑底要計時：面板（.mgrow）不計時、整支片都在，底色和框線放在這個 clip 上（不然每一段的框都會疊在全片上）
   if (win) html.push(`    <div id="mwb-${id}" class="clip mwin${m.bg === 'white' ? ' mwin--white' : ''}" data-start="${sh(s)}" data-duration="${n3(e - s)}" data-track-index="${nextTrack()}"></div>`);
   html.push(`    <div id="mst-${id}" class="mstage" style="left:${-PR[0]}px;top:${-PR[1]}px" data-layout-allow-overflow>`);

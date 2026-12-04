@@ -121,7 +121,7 @@ function renderMain() {
   const portrait = (S.vw && S.vh && S.vh > S.vw);
   $('#main').innerHTML = `
     <div class="rt-head"><span class="n">第 ${i + 1}／${list.length} 處</span><h1>#${x.cues[0]}${x.cues[1] !== x.cues[0] ? `–#${x.cues[1]}` : ''}　${clock(x.from)}</h1>
-      <span class="tag ${x.kind}">${KIND[x.kind] || ''}</span>${x.camera ? '<span class="tag cam">真人入鏡</span>' : ''}${s.status === 'applied' ? `<span class="tag" style="background:var(--good);color:#06210F">已套用</span> ${s.applied?.baked ? '<span class="rt-hint">新錄音已經接進初剪（要還原用右上「還原上一次套用」）</span>' : '<button class="small" id="revertBtn">還原</button>'}` : ''}<span style="flex:1"></span><span class="rt-tools" role="group" aria-label="這一處"><button class="small markBtn" id="markBtn" aria-pressed="${!!s.mark}" title="標記講錯：先不錄，之後匯出 txt 交給別人或 AI 重錄（M）">🔖 ${s.mark ? '已標記' : '標記'}</button></span></div>
+      <span class="tag ${x.kind}">${KIND[x.kind] || ''}</span>${x.camera ? '<span class="tag cam">真人入鏡</span>' : ''}${s.status === 'applied' ? `<span class="tag" style="background:var(--good);color:#06210F">已套用</span> ${s.applied?.baked ? '' : '<button class="small" id="revertBtn">還原</button>'}${s.action === 'retake' ? (s.redo ? '<span class="rt-hint">重錄：套用時換掉原本那一次</span>' : '<span class="rt-hint">要重錄：直接再錄一次，選用新的那一次，套用時換掉</span>') : ''}` : ''}<span style="flex:1"></span><span class="rt-tools" role="group" aria-label="這一處"><button class="small markBtn" id="markBtn" aria-pressed="${!!s.mark}" title="標記講錯：先不錄，之後匯出 txt 交給別人或 AI 重錄（M）">🔖 ${s.mark ? '已標記' : '標記'}</button></span></div>
     ${s.mark ? `<div class="rt-mark"><span>🔖 已標記</span><input type="text" id="markNote" maxlength="200" placeholder="備註（選填）：例如「專案」要唸清楚、整句換說法" value="${esc(s.mark.note)}"></div>` : ''}
     <div class="rt-stage">
       <div class="rt-video ${portrait ? 'portrait' : ''}" id="vbox"><video id="vid" muted playsinline preload="auto" src="${esc(d.video)}"></video>${d.picture === '完成影片' ? '' : `<div class="cap"><span id="capText">${esc(texts[0])}</span></div>`}<span class="badge" id="vbadge" hidden></span></div>
@@ -216,14 +216,14 @@ function renderRec() {
   const x = item(), el = $('#rec');
   if (!x) { el.innerHTML = ''; return; }
   const s = x.state, ch = S.choice ?? s.action;
-  const on = ch === 'retake' && s.status !== 'applied' && !S.noMic;
+  const on = ch === 'retake' && (s.status !== 'applied' || s.action === 'retake') && !S.noMic;   // 套用過的補錄也能再錄（套用時換掉）
   const speed = S.data.speed || 1, target = (x.to - x.from) * speed;
   let say = esc(sayText(x));
   for (const w of x.words || []) say = say.split(esc(w.sub)).join(`<mark>${esc(w.sub)}</mark>`);
   const selN = S.sel ?? s.use ?? s.takes.at(-1)?.n ?? null;
   el.classList.toggle('off', !on);
   el.innerHTML = `
-    ${!on ? `<div class="rt-off-msg">${S.noMic ? esc(S.noMic) : s.status === 'applied' ? '這一處已經套用了。要重錄先按左邊的「還原」。' : '選「補錄」（或按 R）才會開始錄音。'}</div>` : ''}
+    ${!on ? `<div class="rt-off-msg">${S.noMic ? esc(S.noMic) : s.status === 'applied' ? '這一處已經套用了。要改成別的處理先按左邊的「還原」。' : '選「補錄」（或按 R）才會開始錄音。'}</div>` : ''}
     <div class="rt-mic"><span>🎙</span><span style="font-size:14px">${esc(S.mic?.label || '系統預設麥克風')}</span><span class="meter"><i id="liveMeter"></i></span></div>
     <div class="rt-prompt">
       <div class="sub"><span>照著念</span><a href="#" id="editSay">${S.editSay ? '完成' : '改字'}</a></div>
@@ -242,12 +242,12 @@ function renderRec() {
       <li class="rt-take ${t.n === selN ? 'on' : ''}" data-n="${t.n}">
         <div class="h"><input type="radio" name="take" ${t.n === selN ? 'checked' : ''} aria-label="Take ${t.n}"><b>Take ${t.n}</b><small>${r1(t.rawDur)} 秒 → ${r1(t.len)} 秒</small>${s.use === t.n && ['pending', 'applied'].includes(s.status) ? '<small class="ok">用這次</small>' : ''}<span style="flex:1"></span>
           <button class="small ghost" data-play="${t.n}" title="只聽新錄">▶</button><button class="small ghost" data-del="${t.n}" title="刪掉" ${s.status === 'applied' && s.use === t.n ? 'disabled' : ''}>🗑</button></div>
-        ${t.need && s.status !== 'applied' ? `<div class="row" style="display:flex;gap:6px;flex-wrap:wrap;padding-left:26px" role="group" aria-label="長度"><button class="small ${t.mode === 'fit' ? 'primary' : 'ghost'}" data-mode="fit" data-n="${t.n}" title="變速剛好放進原本的長度，後面不用移">塞進原本長度（${t.need >= 1 ? '加速' : '放慢'} ${Math.round(Math.min(1.5, Math.max(0.9, t.need)) * 100) / 100} 倍）</button><button class="small ${t.mode === 'natural' ? 'primary' : 'ghost'}" data-mode="natural" data-n="${t.n}" title="照正常語速，那一句的畫面照比例變速成新錄音的長度，後面的聲音、字幕、字卡跟著移（初剪不動，套用一樣幾秒）">正常語速（後面${t.natural - t.target >= 0 ? '往後' : '往前'} ${Math.abs(Math.round((t.natural - t.target) * 10) / 10)} 秒）</button></div>` : ''}
+        ${t.need && !(s.applied && t.n === s.applied.take) ? `<div class="row" style="display:flex;gap:6px;flex-wrap:wrap;padding-left:26px" role="group" aria-label="長度"><button class="small ${t.mode === 'fit' ? 'primary' : 'ghost'}" data-mode="fit" data-n="${t.n}" title="變速剛好放進原本的長度，後面不用移">塞進原本長度（${t.need >= 1 ? '加速' : '放慢'} ${Math.round(Math.min(1.5, Math.max(0.9, t.need)) * 100) / 100} 倍）</button><button class="small ${t.mode === 'natural' ? 'primary' : 'ghost'}" data-mode="natural" data-n="${t.n}" title="照正常語速，那一句的畫面照比例變速成新錄音的長度，後面的聲音、字幕、字卡跟著移（初剪不動，套用一樣幾秒）">正常語速（後面${t.natural - t.target >= 0 ? '往後' : '往前'} ${Math.abs(Math.round((t.natural - t.target) * 10) / 10)} 秒）</button></div>` : ''}
         <ul>${t.checks.map((c) => `<li class="${c.pending ? 'unk pending' : c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'unk'}">${c.pending ? '⏳' : c.ok === true ? '✓' : c.ok === false ? '⚠' : '?'} ${esc(c.text)}</li>`).join('')}</ul>
       </li>`).join('')}</ol>
     ${s.takes.length ? `<div style="display:grid;gap:8px">
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button id="playTakeCtx">放進前後聽</button><button id="playTakeOnly" class="ghost">只聽新錄</button><span class="rt-hint">播放中按 <span class="kbd">A</span> 原本／新錄來回切</span></div>
-      <button class="primary" id="useTake" ${selN == null || s.status === 'applied' ? 'disabled' : ''}>用 Take ${selN ?? ''}，下一處 <span class="kbd">Enter</span></button></div>` : ''}
+      <button class="primary" id="useTake" ${selN == null || (s.status === 'applied' && s.applied && selN === s.applied.take) ? 'disabled' : ''}>用 Take ${selN ?? ''}${s.applied && selN !== s.applied.take ? '（換掉已套用的）' : ''}，下一處 <span class="kbd">Enter</span></button></div>` : ''}
     <div class="rt-opts">
       <label><input type="checkbox" id="optPre" ${S.opts.preroll ? 'checked' : ''}> 開始前先播上一句（要戴耳機）</label>
       <label><input type="checkbox" id="optAuto" ${S.opts.autostop ? 'checked' : ''}> 講完停 1.5 秒自動停止</label>
@@ -458,7 +458,7 @@ const WORKLET = `class Rec extends AudioWorkletProcessor{constructor(){super();t
 let workletReady = null;
 async function startRec() {
   const x = item(); if (!x || S.rec || S.busy) return;
-  if (x.state.status === 'applied') return say('這一處已經套用了：要重錄先按「還原」', true);
+  if (x.state.status === 'applied' && x.state.action !== 'retake') return say('這一處已經套用了：要改先按「還原」', true);
   if (x.camera && S.choice !== 'retake' && !confirm('這幾句畫面看得到你在講話，換聲音會對不上嘴型。還是要錄？')) return;
   if (S.choice !== 'retake') { S.choice = 'retake'; renderMain(); }
   if (!live) await openLive();
@@ -592,7 +592,7 @@ function select(id) {
   if (item()?.state.action === 'retake' && !live) openLive().then(() => renderRec());
 }
 function choose(c) {
-  const x = item(); if (!x || x.state.status === 'applied') return;
+  const x = item(); if (!x || (x.state.status === 'applied' && !(c === 'retake' && x.state.action === 'retake'))) return;
   if (c === 'cut' && !x.cut) return;
   if (c === 'retake' && x.camera && !confirm('這幾句畫面看得到你在講話，換聲音會對不上嘴型。還是要補錄？')) return;
   S.choice = c; renderMain(); renderRec();

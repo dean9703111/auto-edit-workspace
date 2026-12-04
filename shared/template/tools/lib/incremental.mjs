@@ -147,7 +147,7 @@ function scanChildren(html, from, to) {
 }
 
 // 元素自己和底下所有 data-start／data-duration 的時間範圍；沒有就回 null
-function timeOf(outer) {
+export function timeOf(outer) {
   let lo = Infinity, hi = -Infinity;
   for (const m of outer.matchAll(/<[a-zA-Z][^<>]*?\sdata-start="(-?[\d.]+)"[^<>]*>/g)) {
     const s = Number(m[1]), d = Number(/\sdata-duration="([\d.]+)"/.exec(m[0])?.[1] ?? 0);
@@ -158,9 +158,9 @@ function timeOf(outer) {
 }
 
 // data-track-index 只給時間軸介面看，render 不讀（HyperFrames 文件）：新增一段時後面的都會變號，不算改動
-const normTag = (s) => s.replace(/\s+data-track-index="\d+"/g, '').replace(/\s+/g, ' ').trim();
-const idsIn = (outer) => [...outer.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
-const BAND = /^tx\d+[ab]$/;
+export const normTag = (s) => s.replace(/\s+data-track-index="\d+"/g, '').replace(/\s+/g, ' ').trim();
+export const idsIn = (outer) => [...outer.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+export const BAND = /^tx\d+[ab]$/;
 
 // 拆開 index.html；看不懂丟例外（呼叫端當成 full）
 export function parseIndex(html) {
@@ -189,7 +189,7 @@ export function parseIndex(html) {
 }
 
 // 頂層節點分類：timed＝有時間的（段落、子母畫面、錄影段…）；audios＝會出聲的標籤；rest＝其他（比全文，變了就整支）
-function classify(p, sigs) {
+export function classify(p, sigs) {
   const timed = new Map(), owner = new Map(), audios = [], rest = [];
   let footage = '', capHost = null, chb = '';
   for (const n of p.nodes) {
@@ -212,7 +212,7 @@ function classify(p, sigs) {
 }
 
 // 字幕：整份的殼（樣式、結構）＋一則一則（文字＋開關時間）；編號會隨前面的句子變，比內容不比編號
-function parseCaptions(text) {
+export function parseCaptions(text) {
   if (text == null) return null;
   const items = new Map();
   // 038 重點字幕（class="cg cg--em"）：標或取消只算那一則變了（鍵多一個 em），不是整份的殼變了
@@ -234,7 +234,7 @@ function mergeRanges(ranges) {
   return out;
 }
 
-const PERSISTENT = /#footage|#chb|#edit-|getElementById\('(?:footage|chb)/;   // 這些元素的狀態會往後延續，改了影響到不知道哪裡
+export const PERSISTENT = /#footage|#chb|#edit-|getElementById\('(?:footage|chb)/;   // 這些元素的狀態會往後延續，改了影響到不知道哪裡
 
 // 094 章節角標只是時間不一樣（補錄台在章節前插入停頓，章節卡跟著移動，前一章的角標晚一點收）：只重畫時間變了的那幾秒。
 // 角標的標記除了顯示範圍都要一樣；動畫要「同一行、只有時間不同」而且一行對一行；同一個角標在挪動的這段時間裡不能有別的動畫（先後順序會換）。
@@ -250,7 +250,7 @@ function badgeRanges(a, b) {
   }
   return out;
 }
-const badgeOnly = (l) => /#chb-\d/.test(l) && [...l.matchAll(/#([\w-]+)/g)].every((m) => /^chb-\d/.test(m[1])) && !/getElementById\(|stagger|repeat/.test(l);
+export const badgeOnly = (l) => /#chb-\d/.test(l) && [...l.matchAll(/#([\w-]+)/g)].every((m) => /^chb-\d/.test(m[1])) && !/getElementById\(|stagger|repeat/.test(l);
 function badgeTween(l) {
   const id = /#(chb-\d+)/.exec(l)?.[1];
   const dur = Number(/\bdur(?:ation)?:\s*([\d.]+)/.exec(l)?.[1] ?? CHB_DUR);
@@ -289,8 +289,8 @@ function badgeTweenRanges(oldLines, newLines, allNew) {
 const FOOT_BASE = { x: 0, scale: 1 }, FOOT_PAD = 0.1;
 const FOOT_FROMTO = /^tl\.fromTo\('#footage', \{ (x|scale): (-?[\d.]+) \}, \{ \1: (-?[\d.]+), duration: ([\d.]+), (ease(?:: '[\w.]+')?)(, immediateRender: false)? \}, (-?[\d.]+)\);$/;
 const FOOT_SET = /^tl\.set\('#footage', \{ (x|scale): (-?[\d.]+) \}, (-?[\d.]+)\);$/;
-const footOnly = (l) => FOOT_FROMTO.test(l) || FOOT_SET.test(l);
-function footIntervals(lines) {
+export const footOnly = (l) => FOOT_FROMTO.test(l) || FOOT_SET.test(l);
+export function footIntervals(lines) {
   const ev = { x: [], scale: [] };
   for (const l of lines) {
     if (!/footage/.test(l)) continue;
@@ -665,7 +665,7 @@ export function roughSpan(html) {
 const gcd = (x, y) => (y ? gcd(y, x % y) : x);
 // 聲音會裁／補到 frames/fps：f＝30/gcd(N,30) 讓 frames/f 正好等於片長。放在 compositions/（和 test-clip 一樣），路徑前面加 ../
 // 支援「底片（一支，或 edit.cuts 切成好幾支）＋<audio>」：底片的 <video> 換成同樣屬性的 <audio>（data-media-start、淡入淡出照留；
-// 093 實測：切段底片當 <video> 和當 <audio> 混出來的聲音逐點相同）。錄影段帶聲音、底片調了音量時回 null
+// 093 實測：切段底片當 <video> 和當 <audio> 混出來的聲音逐點相同）。錄影段帶聲音時回 null
 export function audioOnlyHtml(html) {
   const p = parseIndex(html);
   const audios = [];
@@ -681,7 +681,9 @@ export function audioOnlyHtml(html) {
   }
   if (audible === 0) return buildAudioHtml(audios, [], p.rootDur);
   if (audible !== foots.length) return null;   // 錄影段帶聲音
-  if (foots.some((v) => !/\ssrc="assets\/rough\.mp4"/.test(v) || /\sdata-volume=/.test(v))) return null;
+  // 095：底片分段調音量（edit.gains 寫的 data-volume）照樣能單獨做：直接混（audiomix）和 HyperFrames 的 <audio> 都認 data-volume。
+  // 以前這裡回 null，長片就退回整支一次 render（EP2：4 小時 52 分後卡在最後一格）
+  if (foots.some((v) => !/\ssrc="assets\/rough\.mp4"/.test(v))) return null;
   return buildAudioHtml(audios, foots, p.rootDur);
 }
 
@@ -746,7 +748,7 @@ async function videoInfo(run, file) {
 }
 
 // [{ pts, key }]（整數，單位 time_base）
-async function packetsOf(run, file) {
+export async function packetsOf(run, file) {
   const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts,flags', '-of', 'csv=p=0', file], {});
   if (r.code !== 0) throw new Error(`ffprobe 失敗：${String(r.stderr).slice(-200)}`);
   const out = [];
@@ -831,7 +833,7 @@ export async function spliceFinal({ base, dest, parts, audio = null, run, fps = 
 // ---------- 做 ----------
 
 const COPY_SKIP = new Set(['assets', 'compositions', 'node_modules', 'index.html', 'plan.json', 'renders']);
-function linkOrCopy(src, dst) {
+export function linkOrCopy(src, dst) {
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); }   // exFAT 等不支援硬連結
 }
@@ -971,7 +973,7 @@ async function pool(n, jobs, each) {
   return { out, stop };
 }
 // 同時跑的 render 不排隊（HyperFrames 預設同一個帳號一次一個）
-const SIDE_BY_SIDE = { HYPERFRAMES_RENDER_LOCK: 'off' };
+export const SIDE_BY_SIDE = { HYPERFRAMES_RENDER_LOCK: 'off' };
 // Windows：時間窗每次都先試 BeginFrame、失敗再整段退回截圖（EP2 每段白花 13–20 秒）：直接用截圖
 const WINDOW_ENV = process.platform === 'win32' ? { PRODUCER_FORCE_SCREENSHOT: 'true' } : {};
 
@@ -1015,7 +1017,7 @@ export async function renderIncremental(o) {
     const dirtySec = windows.reduce((s, [a, b]) => s + b - a, 0);
     if (dirtySec > newSec * MAX_DIRTY_SHARE) return { full: `改到 ${Math.round(dirtySec)} 秒，超過片長四成` };
     const audioPlan = diff.audio ? audioOnlyHtml(indexHtml) : null;
-    if (diff.audio && !audioPlan) return { full: '這支片子有錄影帶聲音或底片的音量調過，聲音要整支重混' };
+    if (diff.audio && !audioPlan) return { full: '這支片子有錄影帶聲音，聲音要整支重混' };
     const side = Math.max(1, Math.min(parallel, windows.length + (audioPlan ? 1 : 0)));
     say(`${windows.length ? `只重畫改到的 ${dirtySec.toFixed(1)} 秒（${windows.length} 段${side > 1 ? `，同時跑 ${side} 個` : ''}）${diff.audio ? '＋重混聲音' : ''}` : '畫面不用重畫，只重混聲音'}${shift ? `，其他 ${(newSec - dirtySec).toFixed(1)} 秒的畫面照搬` : ''}：${diff.why.slice(0, 4).join('、')}${diff.why.length > 4 ? '…' : ''}`);
     const sideEnv = side > 1 ? SIDE_BY_SIDE : {};
@@ -1073,9 +1075,9 @@ export const CHUNK_SEC = 120;        // 一段的長度：和 MAX_WINDOW_SEC 一
 export const CHUNK_MIN_FILM = 600;   // 片長超過這麼久才分段（短片一次 render 比較快：每段要多花半分鐘開 Chrome、量速度）
 export const CHUNK_TAIL_MERGE = 20;  // 最後一段不到這麼久（段長短於 80 秒時是段長的四分之一）就併進前一段
 const MANIFEST = 'manifest.json';
-const MIN_SPLIT_SEC = 4;             // 太大的段切一半；切到不到 8 秒就不再切（回報失敗）
+export const MIN_SPLIT_SEC = 4;             // 太大的段切一半；切到不到 8 秒就不再切（回報失敗）
 // Windows：render 剛結束時 Chrome 還抓著檔案，刪暫存會丟 EPERM。刪不掉就算了（系統暫存，下一次 render 會掃 hf-render-*）
-const rmQuiet = (p) => { try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 留著 */ } };
+export const rmQuiet = (p) => { try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 留著 */ } };
 
 // 時間窗都落在整秒（CHUNK_SEC 的倍數），最後一段到片尾
 export function planChunks(filmSec, { chunkSec = CHUNK_SEC, tailMerge = Math.min(CHUNK_TAIL_MERGE, chunkSec / 4) } = {}) {

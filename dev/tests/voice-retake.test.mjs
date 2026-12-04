@@ -813,3 +813,46 @@ test('一處有好幾句字幕：分句時間照新錄音的字重排（找不�
   assert.equal(RT.retimeCues(srt, [2], words, 3.5).old, null);
   assert.equal(RT.retimeCues(srt, [2, 3], [], 3.5).old, null);
 });
+
+test('重錄已經套用的一處：再錄、選用新的那一次 → 套用時換掉舊的（疊上去的先還原）；選回原本那一次＝不重錄；整批還原回到重錄前', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P, items } = toneProject(t);
+  const id = items[0].id;
+  const st = () => JSON.parse(fs.readFileSync(RT.stateFile(P.project), 'utf8')).items[id];
+  const a = await RT.addTake(P, id, takeWav(P.project, 3.3), { transcribe: async () => ({ words: [{ text: '第一次', start: 0.1, end: 3.2 }] }) });
+  RT.decide(P, id, { action: 'retake', use: a.n });
+  await RT.applyPending(P, deps);
+  assert.equal(st().status, 'applied');
+  // 套用過還能再錄（以前會擋：要先還原）
+  const b = await RT.addTake(P, id, takeWav(P.project, 3.4), { transcribe: async () => ({ words: [{ text: '第二次', start: 0.1, end: 3.3 }] }) });
+  assert.equal(st().status, 'applied', '錄完還是已套用（還沒選用）');
+  await assert.rejects(RT.setTakeMode(P, id, a.n, 'natural'), /已經套用/, '套用中的那一次不能改長度');
+  assert.throws(() => RT.decide(P, id, { action: 'text', texts: ['x'] }), /要改成別的處理先按「還原」/);
+  // 選回原本那一次：不算重錄
+  RT.decide(P, id, { action: 'retake', use: a.n });
+  assert.equal(st().status, 'applied');
+  // 選新的那一次：待套用（重錄）
+  RT.decide(P, id, { action: 'retake', use: b.n });
+  assert.equal(st().status, 'pending');
+  assert.equal(st().redo, true);
+  const r = await RT.applyPending(P, deps);
+  assert.deepEqual(r.applied, [id]);
+  const s = st();
+  assert.equal(s.status, 'applied');
+  assert.equal(s.applied.retake.take, b.n, '換成第二次');
+  assert.equal(s.history.length, 1);
+  assert.equal(s.history[0].retake.take, a.n, '舊的那一次記在 history');
+  const list = RT.overlayRetakes(P.project);
+  assert.equal(list.length, 1, '只有一條新錄音（舊的拿掉了）');
+  assert.match(list[0].file, new RegExp(`take-${b.n}\.wav$`));
+  const words = JSON.parse(fs.readFileSync(path.join(P.project, 'work', 'transcript.json'), 'utf8'));
+  assert.deepEqual(words.filter((w) => w.start >= 3.4 && w.start < 7).map((w) => w.text), ['第二次'], '逐字稿換成第二次的詞（不是疊兩層）');
+  // 整批還原：回到套用前（第一次還是套用中、第二次回到待套用）
+  RT.undoLast(P);
+  assert.equal(st().status, 'pending');
+  assert.equal(st().applied.retake.take, a.n);
+  assert.equal(RT.overlayRetakes(P.project)[0].file.endsWith(`take-${a.n}.wav`), true, 'build 用回第一次');
+  // 刪掉重錄選的那一次 → 回到已套用
+  RT.deleteTake(P, id, b.n);
+  assert.equal(st().status, 'applied');
+  assert.equal(st().use, a.n);
+});

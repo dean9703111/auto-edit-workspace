@@ -187,7 +187,7 @@ test('pruneIndex：窗外的段、音效拿掉；常駐的留著；root 拉長�
   assert.match(/<video id="v0"[^>]*>/.exec(shifted)[0], /data-media-start="0\.5"/);
 });
 
-test('audioOnlyHtml：底片（一支或切段）＋音效才做；片長一定整除；錄影帶聲音、底片調音量 → 交給整支', () => {
+test('audioOnlyHtml：底片（一支或切段、調了音量）＋音效才做；片長一定整除；錄影帶聲音 → 交給整支', () => {
   const foot = '<video id="v0" src="assets/rough.mp4" data-start="0" data-duration="100" data-has-audio="true"></video>';
   const r = I.audioOnlyHtml(indexHtml({ foot }));
   assert.equal(r.fps, 30 / 30);
@@ -205,8 +205,10 @@ test('audioOnlyHtml：底片（一支或切段）＋音效才做；片長一定�
   assert.match(cut.html, /<audio id="v0" src="\.\.\/assets\/rough\.mp4" data-start="0" data-duration="50" data-media-start="0" data-fade-out="0\.02"><\/audio>/);
   assert.match(cut.html, /<audio id="v1" src="\.\.\/assets\/rough\.mp4" data-start="50" data-duration="50" data-media-start="52" data-fade-in="0\.02"><\/audio>/);
   assert.equal(I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-media-start="3" ') })).frames, 100);
-  // 底片調了音量、錄影段帶聲音 → 交給整支
-  assert.equal(I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-volume="0.8" ') })), null);
+  // 底片調了音量（edit.gains）：照樣單獨做，音量跟著帶過去（095；以前回 null，長片就退回整支一次 render）
+  const vol = I.audioOnlyHtml(indexHtml({ foot: foot.replace('<video ', '<video data-volume="0.8" ') }));
+  assert.match(vol.html, /<audio data-volume="0\.8" id="v0" src="\.\.\/assets\/rough\.mp4"[^>]*><\/audio>/);
+  // 錄影段帶聲音 → 交給整支
   assert.equal(I.audioOnlyHtml(indexHtml({ foot: `${foot}<video src="assets/media/rec.mp4" data-start="50" data-duration="1" data-has-audio="true"></video>` })), null);
 });
 

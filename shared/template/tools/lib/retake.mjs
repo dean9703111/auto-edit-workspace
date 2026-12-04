@@ -124,7 +124,7 @@ function merge(x, s, cues, words = []) {
   if (now.next) now.afterExtra = unsubtitled(words, now.to, now.next.start);
   return { ...x, ...now, state: s ? publicState(s) : { status: 'todo', action: null, takes: [] } };
 }
-const publicState = (s) => ({ mark: s.mark?.on ? { note: s.mark.note || '', at: s.mark.at } : null, status: s.status || 'todo', action: s.action ?? null, texts: s.texts ?? null, cut: s.cut ?? null, use: s.use ?? null, takes: s.takes || [], applied: s.applied ? { at: s.applied.at, baked: !!s.applied.retake?.baked } : null, say: s.say ?? null, error: s.error ?? null });
+const publicState = (s) => ({ mark: s.mark?.on ? { note: s.mark.note || '', at: s.mark.at } : null, status: s.status || 'todo', action: s.action ?? null, texts: s.texts ?? null, cut: s.cut ?? null, use: s.use ?? null, takes: s.takes || [], applied: s.applied ? { at: s.applied.at, baked: !!s.applied.retake?.baked, take: s.applied.retake?.take ?? null } : null, redo: !!s.redo, say: s.say ?? null, error: s.error ?? null });
 
 // 剪輯台選幾句字幕按「補錄」：手動加一處
 export function addManual(P, { from, to, mark = false, note = '' }) {
@@ -250,7 +250,13 @@ export function decide(P, id, body = {}) {
   const it = findItem(P, id);
   const st = readState(P.project);
   const s = st.items[id] ??= { status: 'todo', takes: [] };
-  if (s.status === 'applied') throw fail('這一處已經套用了：要改先按「還原」', 409);
+  // 已經套用的：可以再錄、改選新錄的那一次（使用者 2026-12-04：「補錄完成確定的，可以自己再要求補錄」），套用時換掉舊的；改成別種處理才要先還原
+  if (s.status === 'applied') {
+    const use = body.use ?? null, now = s.applied?.retake?.take ?? null;
+    if (body.action === 'retake' && (use == null || use === now)) { delete s.redo; s.use = now ?? s.use; writeState(P.project, st); return publicState(s); }   // 選回原本套用的那一次＝不重錄
+    if (body.action !== 'retake' || !s.takes.some((x) => x.n === use)) throw fail('這一處已經套用了：要重錄就再錄一次、選用新的那一次（套用時換掉）；要改成別的處理先按「還原」', 409);
+    s.redo = true;
+  }
   const action = body.action ?? null;
   if (action != null && !ACTIONS.includes(action)) throw fail(`沒有「${action}」這種處理方式`);
   s.action = action;
@@ -269,7 +275,7 @@ export function decide(P, id, body = {}) {
     const use = body.use ?? s.use;
     if (use != null && !s.takes.some((t) => t.n === use)) throw fail(`沒有 Take ${use}`);
     if (use != null) s.use = use;
-    if (s.use == null) { s.status = 'todo'; writeState(P.project, st); return publicState(s); }
+    if (s.use == null) { s.status = s.applied ? 'applied' : 'todo'; delete s.redo; writeState(P.project, st); return publicState(s); }
     const t = s.takes.find((x) => x.n === s.use);
     if (t && !t.fits) throw fail(`Take ${t.n} 太長，放不進原本的位置（${t.why}）→ 再錄一次，講快一點或少講幾個字`);
   }
@@ -413,7 +419,7 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
   fs.mkdirSync(dir, { recursive: true });
   const st = readState(P.project);
   const s = st.items[id] ??= { status: 'todo', takes: [] };
-  if (s.status === 'applied') throw fail('這一處已經套用了：要重錄先按「還原」', 409);
+  if (s.status === 'applied' && replaceN != null && replaceN === s.applied?.retake?.take) throw fail('這一次已經套用了，不能重新處理 → 再錄一次新的', 409);
   const old = replaceN != null ? s.takes.find((t) => t.n === replaceN) : null;
   if (replaceN != null && !old?.raw) throw fail(`第 ${replaceN} 次沒有原始錄音，不能重新處理`);
   const n = old ? old.n : Math.max(0, ...s.takes.map((t) => t.n)) + 1;
@@ -568,7 +574,7 @@ export function addPreparedTake(P, id, file, { srcA, srcB, label = '', heard = '
 export async function setTakeMode(P, id, n, mode, opts = {}) {
   if (!['fit', 'natural'].includes(mode)) throw fail('長度只有 fit（塞進原本長度）、natural（正常語速）');
   const st = readState(P.project), s = st.items[id];
-  if (s?.status === 'applied') throw fail('這一處已經套用了', 409);
+  if (s?.applied && Number(n) === s.applied.retake?.take) throw fail('這一次已經套用了，不能改長度 → 再錄一次新的', 409);
   return addTake(P, id, null, { ...opts, mode, replaceN: Number(n) });
 }
 
@@ -577,7 +583,10 @@ export function deleteTake(P, id, n) {
   if (!s) throw fail('找不到這一處', 404);
   if (s.status === 'applied' && s.use === n) throw fail('這一次已經套用了：要刪先按「還原」', 409);
   s.takes = s.takes.filter((t) => t.n !== n);
-  if (s.use === n) { s.use = null; if (s.action === 'retake') s.status = 'todo'; }
+  if (s.use === n) {
+    if (s.applied) { s.use = s.applied.retake?.take ?? null; s.status = 'applied'; delete s.redo; }
+    else { s.use = null; if (s.action === 'retake') s.status = 'todo'; }
+  }
   writeState(P.project, st);
   return publicState(s);
 }
@@ -700,12 +709,38 @@ function restoreCueTimes(srtText, old) {
 const BACKUP_FILES = ['rough.srt', 'transcript.json', 'cutpoints.json', 'voice-check.json', 'retakes/retakes.json', 'hyperframes/plan.json'];
 const sha = (t) => createHash('sha1').update(t ?? '').digest('hex').slice(0, 12);
 const readOr = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
-export async function applyPending(P, deps, { now = new Date(), onProgress = () => {}, only = null } = {}) {
+export async function applyPending(P, deps, { now = new Date(), onProgress = () => {}, only = null, _backup = null } = {}) {
   const st = readState(P.project);
   const { items } = listItems(P);
   const todo = items.filter((x) => st.items[x.id]?.status === 'pending' && (!only || only.includes(x.id)));   // only：只套用這幾處
   if (!todo.length) return { applied: [], skipped: [], message: '沒有待套用的' };
   const work = path.join(P.project, 'work');
+  // 整批備份（還原上一次套用用）
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+  const bdir = _backup || path.join(retakeDir(P.project), `backup-${stamp}`);
+  const backup = () => {
+    fs.mkdirSync(bdir, { recursive: true });
+    for (const rel of BACKUP_FILES) { const src = path.join(work, ...rel.split('/')); if (fs.existsSync(src)) { const d = path.join(bdir, ...rel.split('/')); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(src, d); } }
+    if (!fs.existsSync(P.plan)) fs.writeFileSync(path.join(bdir, 'no-plan'), '');
+  };
+  // 重錄（已經套用過、又選了新錄的那一次；使用者 2026-12-04：「補錄完成確定的，可以自己再要求補錄」）：
+  //   先備份，再換掉舊的：疊上去的先還原那一處（靜音、變速、字幕分句、逐字稿都放回去）；接進初剪的不用拆，新錄音直接疊在上面
+  //   整批還原會回到重錄之前（舊的那一次還在）
+  const redo = todo.filter((x) => st.items[x.id].applied);
+  if (redo.length && !_backup) {
+    onProgress({ step: '備份', pct: 0 });
+    backup();
+    const keep = {};
+    for (const x of redo) {
+      const s = st.items[x.id];
+      keep[x.id] = { use: s.use, action: 'retake', history: [...(s.history || []), s.applied] };
+      if (!s.applied.retake?.baked) revertItem(P, x.id, deps);
+    }
+    const st2 = readState(P.project);
+    for (const [id, k] of Object.entries(keep)) { const s = st2.items[id]; delete s.applied; delete s.redo; Object.assign(s, k, { status: 'pending' }); }
+    writeState(P.project, st2);
+    return applyPending(P, deps, { now, onProgress, only, _backup: bdir });
+  }
   const planText = fs.existsSync(P.plan) ? fs.readFileSync(P.plan, 'utf8') : `${JSON.stringify({ version: 1 }, null, 2)}\n`;
   const plan = JSON.parse(planText);
   let srtText = fs.readFileSync(P.srt, 'utf8');
@@ -744,12 +779,7 @@ export async function applyPending(P, deps, { now = new Date(), onProgress = () 
   }
   if (!applied.length) return { applied, skipped, message: '沒有待套用的' };
   // 整批備份（還原上一次套用用）
-  onProgress({ step: '備份', pct: 0 });
-  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
-  const bdir = path.join(retakeDir(P.project), `backup-${stamp}`);
-  fs.mkdirSync(bdir, { recursive: true });
-  for (const rel of BACKUP_FILES) { const src = path.join(work, ...rel.split('/')); if (fs.existsSync(src)) { const d = path.join(bdir, ...rel.split('/')); fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(src, d); } }
-  if (!fs.existsSync(P.plan)) fs.writeFileSync(path.join(bdir, 'no-plan'), '');
+  if (!_backup) { onProgress({ step: '備份', pct: 0 }); backup(); }   // 重錄的已經在還原舊的之前備份過
   if (ripple.length) fs.copyFileSync(P.video, path.join(bdir, 'rough.mp4'));
   // 1) 字幕文字、edit.cuts：照剪輯台存檔的規則（#N@詞 會跟著字走），還是舊的時間
   const body = {};
