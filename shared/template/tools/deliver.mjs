@@ -38,8 +38,10 @@ const HELP = `輸出完成影片（一條指令跑完測試片段、整支、驗
 預先 render：--workers <N>（預設 ${PRERENDER.workers}）。內容的指紋（plan.json、rough.srt、合成、kit、assets）相同且做完 → 直接搬成 final.mp4、跑驗收；
 相同還在跑 → 接著等；只改了幾段 → 跑完自動補上；其他改動 → 取消重來（kit、片長、字幕樣式、版式、主題這類改動使用者存檔後它會自己收掉，再下一次 --prerender 才重開）。失敗不影響正式輸出。
 只改了幾段時，輸出和預先 render 都只重畫改到的時間窗、接回上一支（通常不到一分鐘）；不是局部改動就印一行原因、整支重新 render。--force 一律整支。
-長片分段輸出：片長超過 10 分鐘（1080p＋燒字幕）每 2 分鐘一段、每段自己開 Chrome（同一個 Chrome 截一小時會越截越慢），做好的段存在 work/render-parts/，
-  最後接成一支、聲音整條另外做；中途失敗或被中斷，再跑一次同一條指令只做還沒好的段（預先 render 做好的段正式輸出也直接用）。
+長片區塊輸出：片長超過 10 分鐘（1080p＋燒字幕）照段落的起點切成區塊（約 90 秒一塊，換章一定切），每塊自己開 Chrome、同時跑幾塊，
+  畫好的區塊一直留在 work/render-cache/blocks/（照內容記，最多 8 GB、14 天沒用到的清掉）：之後改一段只重畫那一塊，前面剪掉幾秒後面的區塊整塊照搬，
+  聲音每次整條重混；中途失敗或被中斷，再跑一次同一條指令只畫還沒好的區塊。回報會印「N 個沿用、要重畫 M 個」和重畫的是哪幾塊。
+  AUTO_EDIT_BLOCKS=off 改回每 2 分鐘一段（做好的段存在 work/render-parts/）；Windows ARM64 自動改用系統的原生 Chrome／Edge 截圖（AUTO_EDIT_BROWSER=shell 關掉）。
 記憶體 8 GB 以下、磁碟剩不到 20 GB 不跑。`;
 
 const VALUE_FLAGS = ['project', 'template', 'quality', 'fps', 'wait', 'workers', 'said', 'say', 'resolution'];

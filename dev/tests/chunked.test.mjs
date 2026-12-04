@@ -208,18 +208,24 @@ test('renderChunked：一段的影片太多（PLAN_TOO_LARGE）就切成兩半�
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('renderChunked：聲音不能單獨做（錄影帶聲音、底片調音量）→ { full }，不 render；取消丟 canceled', { skip: ffSkip }, async () => {
+test('renderChunked：聲音不能單獨做（錄影帶聲音）→ { full }，不 render；底片調音量照樣分段（095）；取消丟 canceled', { skip: ffSkip }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-chunk-full-'));
   try {
     const film = 20;
     const hfDir = fakeProject(root, film);
     const idx = path.join(hfDir, 'index.html');
     const html = fs.readFileSync(idx, 'utf8');
-    fs.writeFileSync(idx, html.replace('<video id="v0" ', '<video id="v0" data-volume="0.8" '));
-    const f = fakeRender({ film });
-    const r = await I.renderChunked({ hfDir, dest: path.join(root, 'x.mp4'), run: runner, cacheDir: path.join(root, 'parts'), key: 'k', chunkSec: 8, render: f.render });
+    fs.writeFileSync(idx, html.replace('</video></div>', '</video></div><video id="rec" src="assets/media/rec.mp4" data-start="9" data-duration="2" data-track-index="5" data-has-audio="true" playsinline></video>'));
+    let f = fakeRender({ film });
+    let r = await I.renderChunked({ hfDir, dest: path.join(root, 'x.mp4'), run: runner, cacheDir: path.join(root, 'parts'), key: 'k', chunkSec: 8, render: f.render });
     assert.match(r.full, /聲音不能單獨做/);
     assert.deepEqual(f.calls, []);
+    // 底片調了音量（補錄台的音量對齊）：照樣分段。以前這裡也回 full，長片退回整支一次 render（EP2 跑了 4 小時 52 分後卡在最後一格）
+    fs.writeFileSync(idx, html.replace('<video id="v0" ', '<video id="v0" data-volume="0.8" '));
+    f = fakeRender({ film });
+    r = await I.renderChunked({ hfDir, dest: path.join(root, 'x.mp4'), run: runner, cacheDir: path.join(root, 'parts'), key: 'k', chunkSec: 8, render: f.render, parallel: 1 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(f.spans.length, 3);
     fs.writeFileSync(idx, html);
     await assert.rejects(I.renderChunked({ hfDir, dest: path.join(root, 'x.mp4'), run: runner, cacheDir: path.join(root, 'parts'), key: 'k', chunkSec: 8, render: f.render, isCanceled: () => true }), (e) => e.canceled === true);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -257,7 +263,7 @@ const psnr = (a, b) => { const r = spawnSync('ffmpeg', ['-v', 'info', '-i', a, '
 test('實跑（real-deliver）：分段輸出接起來的總格數、聲音和整支一次 render 一樣，畫面 PSNR ≥ 40 dB；片長不是整格也不會卡在最後一格', { skip: realSkip, timeout: 1500000 }, () => {
   const R = realProject({ film: 20.5 });
   try {
-    let r = cli(R, [], { AUTO_EDIT_CHUNK_SEC: '8', AUTO_EDIT_CHUNK_MIN_FILM: '0' });
+    let r = cli(R, [], { AUTO_EDIT_CHUNK_SEC: '8', AUTO_EDIT_CHUNK_MIN_FILM: '0', AUTO_EDIT_BLOCKS: 'off' });   // 095 之後長片預設走區塊（blocks.test.mjs）；這裡測關掉時的 092 分段
     ok(r);
     assert.match(r.stdout, /分段輸出：3 段/);
     assert.match(r.stdout, /✓ 完成影片/);

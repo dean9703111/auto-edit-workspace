@@ -36,7 +36,7 @@ export function footagePieces(html) {
 // 底片標籤除了時間、聲音（淡入淡出；出不出聲——疊上去的補錄把原本那一句切成不出聲的一支，畫面還是同一條）、編號以外的屬性：不一樣就不是同一種底片
 const footageStyle = (html) => {
   const block = FOOTAGE_RE.exec(html || '')?.[0] || '';
-  const tags = [...block.matchAll(/<video\s[^>]*>/g)].map((m) => m[0].replace(/\s(?:id|data-start|data-duration|data-media-start|data-playback-rate|data-fade-in|data-fade-out|data-track-index|data-has-audio)="[^"]*"/g, '').replace(/\smuted(?=[\s>])/g, '').replace(/\s+/g, ' '));
+  const tags = [...block.matchAll(/<video\s[^>]*>/g)].map((m) => m[0].replace(/\s(?:id|data-start|data-duration|data-media-start|data-playback-rate|data-fade-in|data-fade-out|data-volume|data-track-index|data-has-audio)="[^"]*"/g, '').replace(/\smuted(?=[\s>])/g, '').replace(/\s+/g, ' '));
   return [block.replace(/<video\s[^>]*><\/video>/g, '').replace(/\s+/g, ' '), [...new Set(tags)].sort().join('|')].join('#');
 };
 

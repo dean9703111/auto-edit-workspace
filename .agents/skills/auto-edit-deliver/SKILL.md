@@ -56,6 +56,7 @@ node shared/template/tools/capcut.mjs --project projects/<專案>
 |---|---|---|
 | `✖ 長度 Ns，預期 Ns，差 Ns（> …s）→ 重新 build 再 render…` | 照 → 重新 build 再 render：再跑一次同一條 `deliver.mjs`（它會先 build；常見原因是 plan.json 比 index.html 新）。有 `edit.cuts` 時預期長度是 rough.mp4 減掉 cuts，不用自己算 | 停下來回報 |
 | `✖ <段> 是全畫面清單卻沒有講者小視窗：work/rough.mp4 在 …–… 是全黑（原始素材不是）→ 初剪壞了…` | 不交、不改 plan.json；照 → 跑 `verify-rough` 重做初剪 | 停下來回報 |
+| `✖ 區塊輸出到一半失敗（畫好 N/M 個區塊，都留著）…` | 照 → 再跑一次同一條 `deliver.mjs`：畫好的區塊直接用，只畫還沒好的 | 同一塊還是失敗：停下來回報那一行 ✖ 原文和 log 最後 20 行 |
 | `✖ 分段輸出到一半失敗（做好 N/M 段，都留著）…` | 照 → 再跑一次同一條 `deliver.mjs`：做好的段直接用，只做還沒好的 | 同一段還是失敗：停下來回報那一行 ✖ 原文和 log 最後 20 行 |
 | render 失敗、記憶體不足 | 看 `work/render.log` 最後幾行，再跑一次（記憶體 8GB 以下會自動單 worker，USAGE-reference.md R13） | 停下來回報：指令、log 最後 20 行、已經試過什麼 |
 | 已經在輸出、被鎖住 | 使用者可能按了剪輯台的「輸出完成影片」，等它做完；要取消：`deliver.mjs --project projects/<專案> --cancel` | 停下來回報 |

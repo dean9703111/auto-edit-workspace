@@ -33,7 +33,8 @@ import { lookNeedsRun, lookKey } from './look.mjs';
 import { speakerGate } from './speaker.mjs';
 import { designFileOf, isBlankDesign } from './custom-fill.mjs';
 import { storyboardDirty } from './storyboard-state.mjs';
-import { captureState, readState, writeState, diffStates, renderIncremental, renderChunked, parseIndex, CHUNK_MIN_FILM, NOT_IN_FINAL } from './incremental.mjs';
+import { captureState, readState, writeState, diffStates, renderIncremental, renderChunked, parseIndex, CHUNK_MIN_FILM, NOT_IN_FINAL, MAX_DIRTY_SHARE } from './incremental.mjs';
+import { renderBlocks, planOnly, nativeBrowser } from './blocks.mjs';
 import { resolveFormat } from './canvas.mjs';
 
 const TOOLS =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -112,6 +113,7 @@ export function deliverPaths(project) {
     lock: path.join(work, '.jobs', 'deliver.lock'), renderPid: (kind) => path.join(work, '.jobs', `render-${kind}.json`),
     finalContent: path.join(work, '.jobs', 'final-content.json'), preContent: path.join(work, '.jobs', 'prerender-content.json'),
     parts: path.join(work, 'render-parts'),   // 分段輸出做好的段（092；接好就清掉，失敗時留著下次接著做）
+    blocks: path.join(work, 'render-cache', 'blocks'),   // 區塊輸出畫好的區塊（095；一直留著：下次輸出內容沒變的區塊直接用）
   };
 }
 
@@ -590,8 +592,22 @@ export async function runDeliver(P, job, deps) {
     }
     if (job.canceled) return;
 
+    // 095 區塊輸出：長片照段落切成區塊，畫好的區塊留在 work/render-cache/blocks/。上次畫好的區塊大部分還能用（要重畫的不到四成）
+    // 就直接走區塊，不拿上一支完成影片來接（那條路只要有一項比不出來就整支重來）。AUTO_EDIT_BLOCKS=off 關掉
+    const envNum0 = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
+    const blocksOn = plain && process.env.AUTO_EDIT_BLOCKS !== 'off' && (deps.chunkSec ?? envNum0('AUTO_EDIT_CHUNK_SEC')) !== 0;
+    const blockMin = deps.chunkMinFilm ?? envNum0('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
+    const blockBrowser = blocksOn ? (deps.browser !== undefined ? deps.browser : nativeBrowser()) : null;
+    let blocksFirst = false;
+    if (!job.source && !deps.force && blocksOn) {
+      try {
+        const bp = planOnly({ hfDir: P.out, state: contentNow(P, opts), cacheDir: F.blocks, fps: opts.fps, extra: blockBrowser ? 'native' : 'shell' });
+        blocksFirst = bp.film > blockMin && bp.missSec <= bp.film * MAX_DIRTY_SHARE;
+      } catch { blocksFirst = false; }
+    }
+
     // 只改了幾段：重畫那幾段、接回上一支（畫面和聲音都沒變就不用動）；只接 1080p＋燒字幕的舊檔
-    if (!job.source && !deps.force && plain) {
+    if (!job.source && !deps.force && plain && !blocksFirst) {
       const inc = await tryIncremental(P, job, { opts, run, say, percent, env: deps.renderEnv, dest: F.tmp, kind: 'final', prefix: '3/4 ' });
       if (job.canceled) return;
       if (inc?.same && inc.pick.kind === 'final') {
@@ -650,7 +666,21 @@ export async function runDeliver(P, job, deps) {
       // 測試用環境變數 AUTO_EDIT_CHUNK_SEC＝段長（0＝不分段）、AUTO_EDIT_CHUNK_MIN_FILM＝片長門檻；deps.chunkSec／chunkMinFilm 優先
       const envNum = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
       const chunkSec = deps.chunkSec ?? envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = deps.chunkMinFilm ?? envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
-      if (plain && chunkSec !== 0 && Number.isFinite(filmDur) && filmDur > chunkMin) {
+      const long = plain && chunkSec !== 0 && Number.isFinite(filmDur) && filmDur > chunkMin;
+      // 095 區塊輸出：畫好的區塊留著，改一段只重畫那一塊；不行（讀不懂、聲音不能單獨做）才照 092 分段
+      if (long && blocksOn) {
+        const hfRun = (args, o) => { const parse = o.onPercent ? progressParser(o.onPercent) : null; return hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...deps.renderEnv, ...o.env }, kind: 'final', cwd: o.cwd, onChunk: (s) => { addLog(s); parse?.(s); } }); };
+        chunked = await renderBlocks({
+          hfDir: P.out, dest: F.tmp, state: content, cacheDir: F.blocks, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, fresh: !!deps.force, browser: blockBrowser,
+          onPercent: percent, isCanceled: () => job.canceled, say: (s) => say(`  ${s}`), render: hfRun,
+        });
+        rm(F.renderPid('final'));
+        if (job.canceled) return;
+        if (chunked.failed) return fail(`區塊輸出到一半失敗（畫好 ${chunked.done}/${chunked.total} 個區塊，都留著），上一支完成影片沒有被動到：把下面的訊息貼給 AI。`, [chunked.failed], `看 ${path.relative(P.root, F.log)} 最後 20 行；再跑一次這條指令會從還沒畫的區塊接著做，同一塊還是失敗就停下來回報`);
+        if (chunked.full) { say(`  不走區塊輸出：${chunked.full}`); chunked = null; }
+        else job.blocks = { total: chunked.blocks, reused: chunked.reused, rendered: chunked.rendered, renderedSec: chunked.renderedSec };
+      }
+      if (!chunked && long) {
         chunked = await renderChunked({
           hfDir: P.out, dest: F.tmp, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, cacheDir: F.parts, key: fp, chunkSec,
           onPercent: percent, isCanceled: () => job.canceled, say: (s) => say(`  ${s}`),
@@ -836,7 +866,19 @@ export async function runPrerender(P, job, deps) {
     const chunkSec = deps.chunkSec ?? envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = deps.chunkMinFilm ?? envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
     let r = null;
     try {
-      if (chunkSec !== 0 && filmSec > chunkMin) {
+      // 095：先走區塊（和正式輸出共用 work/render-cache/blocks/：這裡畫好的區塊正式輸出直接用，之後改一段也只重畫那一塊）
+      if (chunkSec !== 0 && filmSec > chunkMin && process.env.AUTO_EDIT_BLOCKS !== 'off') {
+        capMs = Math.max(capFloor, filmSec * 1000 * PRERENDER.capPerFilm);
+        const bl = await renderBlocks({
+          hfDir: P.out, dest: F.prePart, state: content, cacheDir: F.blocks, run, env: incEnv, quality: opts.quality, fps: opts.fps,
+          browser: deps.browser !== undefined ? deps.browser : nativeBrowser(),
+          onPercent: (p) => { lastTick = Date.now(); save({ percent: p }); }, isCanceled: () => !!stopped, say,
+          render: (args, o) => hfRender(P, run, { args, logFile: F.log, title: `預先 render ${o.title}`, env: { ...incEnv, ...o.env }, kind: 'prerender', cwd: o.cwd, onChunk: () => { lastTick = Date.now(); } }),
+        }).catch((e) => { if (e.canceled) return { canceled: true }; throw e; });
+        if (bl.failed) r = { code: 1, stdout: '', stderr: bl.failed };
+        else if (!bl.full) r = { code: bl.canceled ? 1 : 0 };
+      }
+      if (!r && chunkSec !== 0 && filmSec > chunkMin) {
         capMs = Math.max(capFloor, filmSec * 1000 * PRERENDER.capPerFilm);
         const ch = await renderChunked({
           hfDir: P.out, dest: F.prePart, run, env: incEnv, quality: opts.quality, fps: opts.fps, cacheDir: F.parts, key: fp, chunkSec,
