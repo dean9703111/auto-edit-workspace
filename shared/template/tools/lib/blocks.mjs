@@ -3,14 +3,15 @@
 //   改了哪一段，只有那一段所在的區塊算出來的名字會變 → 只重畫那個區塊；
 //   前面剪掉或加長幾秒，後面的區塊只是整塊往前往後搬，名字不變 → 直接沿用；
 //   輸出到一半失敗、被取消、電腦重開：做好的區塊都還在，再跑一次接著做。
-// 聲音永遠照現在的內容整條重混（lib/audiomix.mjs，51 分鐘約 45 秒），最後視訊 stream copy 接起來。零依賴。
+// 聲音照現在的內容整條重混（lib/audiomix.mjs；EP2 51 分鐘 93 秒），混好的也照內容存著：聲音沒變（只改畫面）就沿用。最後視訊 stream copy 接起來。零依賴。
 //
 //   planBlocks(indexHtml, o)                 → { film, blocks: [{ t0, t1, ids }] }：區塊的起迄（秒；落在段落起點上）
 //   blockKeys(state, blocks, o)              → [key…]：每個區塊的內容鍵（state＝incremental.mjs 的 captureState()）
 //   layoutBlocks(blocks, entries, o)         → [{ t0, t1, key, S, E, use, phi }]：每個區塊佔第幾格到第幾格、沿用哪一個存檔（use＝null 要重畫）
 //   slimWindow(html, a, b)／captionsWindow(text, a, b)   時間窗專案再瘦身：窗外的錄影段、字幕整個拿掉（compile 從 26 秒降下來）
 //   nativeBrowser()                          Windows ARM64：用系統裝的原生 Chrome／Edge 截圖（HyperFrames 自帶的是 x64，靠模擬跑，慢約兩成）
-//   renderBlocks(o)                          → { ok, seconds, blocks, reused, renderedSec }｜{ failed, done, total }｜{ full: 原因 }
+//   renderBlocks(o)                          → { ok, seconds, blocks, reused, renderedSec, audioReused }｜{ failed, done, total }｜{ full: 原因 }
+//   audioKey(audioPlan, sigs)                → 整條聲音的內容鍵（聲音沒變就沿用上次混好的；null＝不存）
 //   planOnly(o)                              → 不 render，只回報這次要重畫幾個區塊、幾秒（deliver 用它決定走哪條路）
 //
 // 半格的問題：段落的起點不一定落在整格上，而畫面只能一格一格接。重畫的區塊照整支片子的格線畫（和整支 render 逐格相同）；
@@ -24,7 +25,7 @@ import { r3 } from './time.mjs';
 import { tweenTime } from './timemap.mjs';
 import {
   parseIndex, pruneIndex, roughSpan, excerptRough, materializeWindow, audioOnlyHtml, makeAudio, concatParts, renderParallel,
-  timeOf, normTag, idsIn, BAND, parseCaptions, footOnly, footIntervals, packetsOf, SIDE_BY_SIDE, MIN_SPLIT_SEC, rmQuiet,
+  timeOf, normTag, idsIn, BAND, parseCaptions, footOnly, footIntervals, packetsOf, SIDE_BY_SIDE, screenshotHint, MIN_SPLIT_SEC, rmQuiet,
 } from './incremental.mjs';
 
 export const BLOCK_TARGET = 90;    // 區塊大概這麼長（秒）：短一點改一段要重畫的少，但每個區塊開 Chrome、compile 要多花半分鐘到一分鐘
@@ -34,6 +35,8 @@ export const PHASE_TOL = 1;        // 沿用的區塊最多可以差幾格
 export const CACHE_MAX_BYTES = 8 * 1024 ** 3;   // 存檔總量上限：超過就從最久沒用到的刪
 export const CACHE_KEEP_DAYS = 14;              // 這次沒用到、又超過這麼多天沒用的存檔刪掉
 const VERSION = 'blk1';
+const AUDIO_VERSION = 'aud1';       // 混音、限幅的做法改了就換（lib/audiomix.mjs、lib/audiolimit.mjs）
+export const AUDIO_KEEP = 4;        // 混好的整條聲音留幾份
 const EPS = 1e-6;
 const ROUGH = 'assets/rough.mp4';
 const sha = (s) => createHash('sha1').update(s).digest('hex').slice(0, 20);
@@ -101,6 +104,7 @@ const mute = (s) => s.replace(/\s+data-has-audio="true"/g, '').replace(/\smuted(
 const relStarts = (s, t0) => s.replace(/(\sdata-start=")(-?[\d.]+)"/g, (all, a, x) => `${a}${r3(Number(x) - t0)}"`);
 const relLine = (l, tw, t0) => (tw ? `${l.slice(0, tw.at)}${r3(tw.t - t0)}${l.slice(tw.at + tw.len)}` : l);
 const blankLine = (l, tw) => (tw ? `${l.slice(0, tw.at)}@${l.slice(tw.at + tw.len)}` : l);
+const LOOSE = Symbol('loose');
 const BADGE = /(\sdata-chapter-badge=")([\d.]+)–([\d.]+)"/g;
 
 // state：captureState() 的結果（index、captions、sigs、norm、hf、quality、fps）；readFile(相對路徑) → 文字或 null（合成檔、kit 裡引用的素材）
@@ -110,6 +114,17 @@ export function blockKeys(state, blocks, { readFile = () => null, extra = null, 
   const sigs = { ...(state.sigs || {}), ...(state.norm || {}) };   // 合成檔用拿掉「在第幾秒」註解的雜湊
   const cache = new Map();
   const text = (f) => { if (!cache.has(f)) cache.set(f, readFile(f)); return cache.get(f); };
+  // 查不到簽名的路徑：動畫裡用字串接出來的檔名（'assets/gen/s0105-f' + kind + '.png'）只抓得到前半 → 以它開頭的檔都算進來
+  // （EP2 s0105：三張圖這樣接，原本算成 none，換圖也不會重畫）。沒有任何檔以它開頭的（畫面上的字「影片放 assets/camera」）照舊記 none
+  const sigNames = Object.keys(sigs).sort(), fams = new Map();
+  const sigOf = (f) => {
+    if (sigs[f] != null) return `${f}=${sigs[f]}`;
+    if (!fams.has(f)) {
+      const fam = sigNames.filter((k) => k.startsWith(f) && sigs[k] != null);
+      fams.set(f, fam.length ? `${f}*=${sha(fam.map((k) => `${k}=${sigs[k]}`).join('|'))}` : `${f}=none`);
+    }
+    return fams.get(f);
+  };
   // 一段文字用到的檔（合成檔再往裡面找一層層）
   const closure = (src) => {
     const seen = new Set(), todo = [...depsIn(src)];
@@ -119,7 +134,7 @@ export function blockKeys(state, blocks, { readFile = () => null, extra = null, 
       seen.add(f);
       if (/^compositions\/[^/]+\.html$/.test(f)) for (const g of depsIn(text(f))) if (!seen.has(g)) todo.push(g);
     }
-    return [...seen].sort().map((f) => `${f}=${sigs[f] ?? 'none'}`);
+    return [...seen].sort().map(sigOf);
   };
   // 1. 頂層節點
   const timed = [], owner = new Map(), rest = [];
@@ -144,11 +159,12 @@ export function blockKeys(state, blocks, { readFile = () => null, extra = null, 
   let mOwner = null;
   for (const raw of lines) {
     const mb = M_OPEN.exec(raw);
-    if (mb) { mOwner = owner.get(mb[1]) ?? `?${mb[1]}`; give(mOwner, { l: raw, tw: null }); continue; }
+    if (mb) { mOwner = owner.get(mb[1]) ?? LOOSE; if (mOwner === LOOSE) persistent.push({ l: raw, tw: null }); else give(mOwner, { l: raw, tw: null }); continue; }
     if (raw === '}') { mOwner = null; continue; }
     if (!isTween(raw)) { shell.push(raw); continue; }
     const l = raw.replace(/#tx\d+([ab])/g, '#tx$1');
     const tw = tweenTime(l);
+    if (mOwner === LOOSE) { persistent.push({ l, tw }); continue; }   // 掛在常駐元素上的動畫區塊：每一塊都算
     if (mOwner) { give(mOwner, { l, tw }); continue; }
     if (footOnly(l)) { footLines.push(l); continue; }
     const ids = idsOf(l);
@@ -186,7 +202,7 @@ export function blockKeys(state, blocks, { readFile = () => null, extra = null, 
   const global = sha(JSON.stringify([
     VERSION, state.hf, state.quality, state.fps, extra, p.head, p.rootOpen.replace(/(\sdata-duration=")[\d.]+"/, '$1"'), shell, rest,
     chb.replace(BADGE, '$1"'), /<div id="footage"[^>]*>/.exec(footOuter)?.[0] ?? '', [...footTags].sort(), capHost, capShell, cuesRest, looseSegs,
-    kitFiles.map((f) => `${f}=${sigs[f]}`), [...kitDeps].sort().map((f) => `${f}=${sigs[f] ?? 'none'}`),
+    kitFiles.map((f) => `${f}=${sigs[f]}`), [...kitDeps].sort().map(sigOf),
   ]));
   const badgeRanges = [...chb.matchAll(BADGE)].map((m) => [Number(m[2]), Number(m[3])]);
   const capItems = cap ? [...cap.keys.values()].filter((x) => x.times.length).map((x) => ({ ...x, lo: Math.min(...x.times), hi: Math.max(...x.times) })).sort((x, y) => x.lo - y.lo) : [];
@@ -220,6 +236,16 @@ export function blockKeys(state, blocks, { readFile = () => null, extra = null, 
     const key = sha(`${global}\n${JSON.stringify(parts)}`);
     return debug ? { key, global, parts } : key;   // debug：測試和查「為什麼這一塊要重畫」用
   });
+}
+
+// 整條聲音的內容鍵：聲音合成（每一軌的來源、起點、長度、音量、淡入淡出、片長）＋每個來源檔的簽名。
+// 有來源檔查不到簽名就回 null（不存、不沿用：換了檔也看不出來的話寧可每次重混）。
+// EP2：混一次 93 秒，其中 87 秒是「壓 AAC → 量峰值 → 限幅再壓」來回 4 次；只改畫面的時候這段可以整個省掉
+export function audioKey(audioPlan, sigs = {}, env = process.env) {
+  if (!audioPlan?.html) return null;
+  const deps = [...depsIn(audioPlan.html)].sort();
+  if (deps.some((f) => sigs?.[f] == null)) return null;
+  return sha(JSON.stringify([AUDIO_VERSION, env.AUTO_EDIT_AUDIO_MIX === 'hf' ? 'hf' : 'mix', audioPlan.html, audioPlan.frames, audioPlan.fps, deps.map((f) => `${f}=${sigs[f]}`)]));
 }
 
 // ---------- 哪幾個區塊沿用、每個區塊佔第幾格 ----------
@@ -323,7 +349,9 @@ export function readCache(dir) {
   try { man = JSON.parse(fs.readFileSync(manFile(dir), 'utf8')); } catch { man = null; }
   const entries = (man?.v === 1 && Array.isArray(man.entries) ? man.entries : []).filter((e) => e && e.file && e.key && e.n > 0 && Number.isFinite(e.phi) && statOf(path.join(dir, e.file))?.size === e.size);
   // big：切過兩半才畫得出來的區塊（第一段|最後一段），下次直接切，不用先白跑一次（EP2：白跑一次 79 秒）
-  return { v: 1, entries, big: Array.isArray(man?.big) ? man.big.filter((x) => typeof x === 'string').slice(-200) : [] };
+  // audio：混好的整條聲音 [{ key, file, size, at, used }]
+  const audio = (man?.v === 1 && Array.isArray(man.audio) ? man.audio : []).filter((e) => e && e.file && e.key && statOf(path.join(dir, e.file))?.size === e.size);
+  return { v: 1, entries, big: Array.isArray(man?.big) ? man.big.filter((x) => typeof x === 'string').slice(-200) : [], audio };
 }
 export function writeCache(dir, man) {
   fs.mkdirSync(dir, { recursive: true });
@@ -347,7 +375,11 @@ export function pruneCache(dir, man, usedFiles, { now = Date.now(), maxBytes = C
     out.push(e);
   }
   man.entries = out;
-  const known = new Set(out.map((e) => e.file));
+  // 混好的聲音：這次用到的一定留，其餘留最近用過的，總共 AUDIO_KEEP 份
+  const aud = (man.audio || []).slice().sort((x, y) => (usedFiles.has(y.file) ? 1 : 0) - (usedFiles.has(x.file) ? 1 : 0) || (y.used || y.at || 0) - (x.used || x.at || 0));
+  man.audio = aud.slice(0, AUDIO_KEEP);
+  for (const e of aud.slice(AUDIO_KEEP)) { rmQuiet(path.join(dir, e.file)); dropped++; }
+  const known = new Set([...out.map((e) => e.file), ...man.audio.map((e) => e.file)]);
   try { for (const name of fs.readdirSync(dir)) if (name !== 'index.json' && !known.has(name)) rmQuiet(path.join(dir, name)); } catch { /* 沒有資料夾 */ }
   return { dropped, bytes: total };
 }
@@ -382,7 +414,7 @@ export async function renderSpan(o) {
   const span = roughSpan(pruned0);
   const K = span ? await excerptRough(run, path.join(hfDir, ROUGH), path.join(dir, ROUGH), span[0], span[1]) : null;
   if (span && K == null) fs.copyFileSync(path.join(hfDir, ROUGH), path.join(dir, ROUGH));
-  materializeWindow(hfDir, dir, K != null ? build(K) : pruned0);
+  materializeWindow(hfDir, dir, screenshotHint(K != null ? build(K) : pruned0));   // Windows：一開始就選截圖模式，不先白試一輪 BeginFrame（lib/incremental.mjs）
   // 字幕只留這段的：materializeWindow 放的是硬連結，先拿掉連結再寫（直接寫會改到專案的檔）
   const capFile = path.join(dir, 'compositions', 'captions.html');
   if (statOf(capFile)) {
@@ -451,13 +483,28 @@ export async function renderBlocks(o) {
     const flying = new Map();
     const doneFrames = () => layout.reduce((n, x) => n + (x.use ? x.E - x.S : 0), 0);
     const tick = () => onPercent(Math.min(94, Math.round(95 * (doneFrames() + [...flying.values()].reduce((x, y) => x + y, 0)) / frames)));
-    let audio = null, failed = null, crashed = null, nth = 0;
+    let audio = null, audioReused = false, failed = null, crashed = null, nth = 0;
+    const aKey = audioKey(audioPlan, state.sigs);
     const doAudio = async () => {
+      const hit = !fresh && aKey ? man.audio.find((e) => e.key === aKey) : null;
+      if (hit) { audio = path.join(cacheDir, hit.file); hit.used = Date.now(); audioReused = true; say('整條聲音和上次一樣，沿用混好的'); return null; }
       const file = path.join(tmp, 'audio.m4a');
       const m = await makeAudio({ audioPlan, hfDir, tmp, out: file, run, render, env: jobEnv, title: '整條聲音', check: canceledCheck, say });
       canceledCheck();
       if (!m.ok) return m.why;
       audio = file;
+      if (aKey) {
+        // 存起來：下次聲音沒變（只改畫面）就不用再混。存不進去照用暫存的那一份
+        try {
+          const name = `audio-${aKey}-${Date.now().toString(36)}.m4a`;
+          fs.copyFileSync(file, path.join(cacheDir, name));
+          for (const e of man.audio.filter((x) => x.key === aKey)) rmQuiet(path.join(cacheDir, e.file));
+          man.audio = man.audio.filter((x) => x.key !== aKey);
+          man.audio.push({ key: aKey, file: name, size: statOf(path.join(cacheDir, name)).size, at: Date.now(), used: Date.now() });
+          writeCache(cacheDir, man);
+          audio = path.join(cacheDir, name);
+        } catch { audio = file; }
+      }
       return null;
     };
     const doBlock = async (blk) => {
@@ -504,12 +551,12 @@ export async function renderBlocks(o) {
     onPercent(96);
     canceledCheck();
     await concatParts({ parts: layout.map((x) => path.join(cacheDir, x.use.file)), audio, dest, run, fps, tmp, frames });
-    const used = new Set(layout.map((x) => x.use.file));
+    const used = new Set([...layout.map((x) => x.use.file), path.basename(audio)]);
     for (const e of man.entries) if (used.has(e.file)) e.used = Date.now();
     const pr = pruneCache(cacheDir, man, used);
     writeCache(cacheDir, man);
     onPercent(99);
-    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), blocks: layout.length, reused: layout.length - todo.length, rendered: todo.length, renderedSec: plan.missSec, cacheBytes: pr.bytes };
+    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), blocks: layout.length, reused: layout.length - todo.length, rendered: todo.length, renderedSec: plan.missSec, audioReused, cacheBytes: pr.bytes };
   } finally {
     rmQuiet(tmp);
   }

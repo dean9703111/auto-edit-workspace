@@ -174,6 +174,27 @@ test('blockKeys：改一段只有那一塊的鍵會變；聲音的改動不算�
   assert.notDeepEqual(B.blockKeys(state(), blocks, { extra: 'native' }), B.blockKeys(state(), blocks, { extra: 'shell' }));
 });
 
+test('blockKeys：動畫裡用字串接出來的檔名，以它開頭的檔都算進那一塊；掛在常駐元素上的動畫區塊每一塊都算', () => {
+  // EP2 s0105：im.setAttribute('href', 'assets/gen/s0105-f' + kind + '.png')——路徑只抓得到前半，原本算成「沒有這個檔」，換圖不會重畫
+  const comp = { 'compositions/x0202.html': "<script>im.setAttribute('href', 'assets/gen/x0202-f' + kind + '.png');</script><p>影片放 assets/camera</p>" };
+  const withFiles = (st) => { const { blocks } = B.planBlocks(st.index, OPT); const keys = B.blockKeys(st, blocks, { readFile: (f) => comp[f] ?? null }); return blocks.map((b, i) => ({ ...b, key: keys[i] })); };
+  const gen = { 'assets/gen/x0202-fng.png': '10:1', 'assets/gen/x0202-ftalk.png': '11:1', 'assets/gen/s0203-a.png': '12:1' };
+  const base = withFiles(state({}, gen));
+  assert.deepEqual(changed(base, withFiles(state({}, { ...gen, 'assets/gen/x0202-fng.png': '10:2' }))), ['s0201'], '同名換了一張圖');
+  assert.deepEqual(changed(base, withFiles(state({}, { ...gen, 'assets/gen/x0202-fpause.png': '9:1' }))), ['s0201'], '多了一張');
+  assert.deepEqual(changed(base, withFiles(state({}, { ...gen, 'assets/gen/s0203-a.png': '12:2' }))), [], '沒有人引用的檔不算');
+  // 沒有任何檔以它開頭（畫面上的字剛好長得像路徑）：照舊，鍵和沒有這條規則時一樣
+  const plain = { 'compositions/x0202.html': '<p>影片放 assets/camera</p>' };
+  const { blocks } = B.planBlocks(state().index, OPT);
+  const k1 = B.blockKeys(state(), blocks, { readFile: (f) => plain[f] ?? null, debug: true });
+  assert.ok(k1.some((d) => d.parts.nodes.some(([, deps]) => deps.includes('assets/camera=none'))));
+  // 動畫區塊掛在不屬於任何段落的元素上（章節角標）：以前整段被丟掉，現在每一塊都算
+  const loose = "  { const M = SceneMotion(tl, document.getElementById('chb'));\n    M.dim('#chb-1', 30, { to: 0.5 });\n  }";
+  assert.equal(changed(base, withFiles(state({ extraTween: loose }, gen))).length, 4);
+  const loose2 = loose.replace('to: 0.5', 'to: 0.8');
+  assert.equal(changed(withFiles(state({ extraTween: loose }, gen)), withFiles(state({ extraTween: loose2 }, gen))).length, 4);
+});
+
 test('blockKeys：前面剪掉一段，剪點所在的那一塊重畫，後面的區塊整塊往前搬、鍵不變', () => {
   const base = keysOf(state());
   const cut = keysOf(state({ gap: { at: 30, d: 1.3 } }));
@@ -407,6 +428,97 @@ test('renderBlocks：第一次全部畫；再跑一次全部沿用；改一段�
     r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render, browser: 'C:\\chrome.exe' });
     assert.equal(f.spans.length, 4);
     assert.ok(f.checks.every((c) => c.env.HYPERFRAMES_BROWSER_PATH === 'C:\\chrome.exe' && c.env.HYPERFRAMES_RENDER_LOCK === 'off'));
+    // Windows：每個時間窗的主合成多一行不會執行的 requestAnimationFrame(，HyperFrames 一開始就選截圖模式，
+    // 不先白試一輪 BeginFrame 再整段退回（EP2 的輸出 log：54 次、共 374 秒）；其他平台不加。專案自己的 index.html 不動
+    const HINT = /<script>if \(false\) requestAnimationFrame\(function \(\) \{\}\);<\/script>\n<\/body>/;
+    assert.ok(f.checks.length && f.checks.every((c) => HINT.test(c.html) === (process.platform === 'win32')));
+    assert.doesNotMatch(fs.readFileSync(path.join(pj.hfDir, 'index.html'), 'utf8'), /requestAnimationFrame/);
+    const page = '<html><body><div id="main"></div>\n</body></html>';
+    assert.match(I.screenshotHint(page, { platform: 'win32', env: {} }), HINT);
+    assert.equal(I.screenshotHint(page, { platform: 'darwin', env: {} }), page);
+    assert.equal(I.screenshotHint(page, { platform: 'win32', env: { AUTO_EDIT_CAPTURE_HINT: 'off' } }), page);
+    assert.equal(I.screenshotHint('<p>沒有 body</p>', { platform: 'win32', env: {} }), '<p>沒有 body</p>');
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});
+
+test('renderBlocks：混好的整條聲音照內容存著——聲音沒變（只改畫面）就沿用；聲音變了、來源檔換了、--force 才重混；來源查不到簽名不存', { skip: ffSkip }, async () => {
+  // EP2 實測：什麼都沒改再輸出一次 101 秒，其中 87 秒是聲音「壓 AAC → 量峰值 → 限幅再壓」來回 4 次；沿用之後 5 秒
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-blk-audio-'));
+  try {
+    const pj = fakeProject(root);
+    const cacheDir = path.join(root, 'cache'), dest = path.join(root, 'final.mp4');
+    const base = { hfDir: pj.hfDir, dest, cacheDir, run: runner, fps: 30, parallel: 2, blockOpts: OPT, browser: null };
+    const SFX = { 'assets/sfx/a.wav': '5:1' };
+    // 鍵：聲音合成＋每個來源檔的簽名
+    const plan = I.audioOnlyHtml(pj.state().index);
+    assert.equal(B.audioKey(plan, SIGS), null, '音效檔查不到簽名：不存、不沿用');
+    assert.equal(B.audioKey(null, SIGS), null);
+    const k1 = B.audioKey(plan, { ...SIGS, ...SFX }, {});
+    assert.match(k1, /^[0-9a-f]{20}$/);
+    assert.equal(B.audioKey(plan, { ...SIGS, ...SFX }, {}), k1);
+    assert.notEqual(B.audioKey(plan, { ...SIGS, 'assets/sfx/a.wav': '5:2' }, {}), k1, '音效檔換過');
+    assert.notEqual(B.audioKey(plan, { ...SIGS, ...SFX, 'assets/rough.mp4': '100:2' }, {}), k1, '底片重做過');
+    assert.notEqual(B.audioKey(I.audioOnlyHtml(film({ vol: true }).index), { ...SIGS, ...SFX }, {}), k1, '底片調了音量');
+    assert.equal(B.audioKey(I.audioOnlyHtml(film({ capText: '第三句改了' }).index), { ...SIGS, ...SFX }, {}), k1, '改字幕不影響聲音');
+    assert.equal(B.audioKey(I.audioOnlyHtml(film({ side: 82 }).index), { ...SIGS, ...SFX }, {}), k1, '畫面的動畫不影響聲音');
+    assert.notEqual(B.audioKey(plan, { ...SIGS, ...SFX }, { AUTO_EDIT_AUDIO_MIX: 'hf' }), k1, '指定走 HyperFrames 混的另外算');
+    // 沒有簽名的時候照舊每次重混
+    let f = fakeRender({ film: 120 });
+    let r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render });
+    assert.equal(r.audioReused, false);
+    assert.equal(B.readCache(cacheDir).audio.length, 0);
+    // 第一次：混好、存起來
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state(SFX), render: f.render });
+    assert.equal(r.ok, true);
+    assert.equal(r.audioReused, false);
+    assert.equal(f.audioCalls(), 1);
+    assert.equal(B.readCache(cacheDir).audio.length, 1);
+    const a1 = audioMd5(dest);
+    // 內容沒變：一塊都不畫、聲音也不混，成品的聲音一樣
+    f = fakeRender({ film: 120 });
+    const said = [];
+    r = await B.renderBlocks({ ...base, state: pj.state(SFX), render: f.render, say: (s) => said.push(s) });
+    assert.equal(r.audioReused, true);
+    assert.equal(f.audioCalls(), 0);
+    assert.deepEqual(f.spans, []);
+    assert.match(said.join('\n'), /整條聲音和上次一樣，沿用混好的/);
+    assert.equal(audioMd5(dest), a1);
+    assert.equal(frameCount(dest), 3600);
+    // 只改畫面（一段的合成檔）：重畫那一塊，聲音沿用
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state({ ...SFX, 'compositions/x0202.html': 'new' }), render: f.render });
+    assert.deepEqual(f.spans, [[60, 100]]);
+    assert.equal(f.audioCalls(), 0);
+    assert.equal(r.audioReused, true);
+    // 音效檔換了：畫面全部沿用（畫面的鍵不看聲音），聲音重混
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state({ 'assets/sfx/a.wav': '5:2' }), render: f.render });
+    assert.deepEqual(f.spans, []);
+    assert.equal(f.audioCalls(), 1);
+    assert.equal(r.audioReused, false);
+    // --force：存檔不用，聲音也重混（混好的照樣存，取代同一個鍵的舊檔）
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state(SFX), render: f.render, fresh: true });
+    assert.equal(f.audioCalls(), 1);
+    assert.equal(r.audioReused, false);
+    assert.equal(B.readCache(cacheDir).audio.filter((e) => e.key === B.audioKey(plan, { ...SIGS, ...SFX })).length, 1);
+    // 只留最近的 AUDIO_KEEP 份；沒登記的 audio 檔清掉、登記的不會被當成暫存刪掉
+    for (let i = 3; i < 9; i++) {
+      f = fakeRender({ film: 120 });
+      r = await B.renderBlocks({ ...base, state: pj.state({ 'assets/sfx/a.wav': `5:${i}` }), render: f.render });
+      assert.equal(r.ok, true);
+    }
+    const man = B.readCache(cacheDir);
+    assert.equal(man.audio.length, B.AUDIO_KEEP);
+    assert.deepEqual(fs.readdirSync(cacheDir).filter((n) => n.startsWith('audio-')).sort(), man.audio.map((e) => e.file).sort());
+    assert.ok(man.audio.some((e) => e.key === B.audioKey(plan, { ...SIGS, 'assets/sfx/a.wav': '5:8' })), '這次用的一定留著');
+    // 存檔的聲音不見了（被手動刪掉）：當成沒有，重混
+    for (const e of man.audio) fs.rmSync(path.join(cacheDir, e.file), { force: true });
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state({ 'assets/sfx/a.wav': '5:8' }), render: f.render });
+    assert.equal(r.audioReused, false);
+    assert.equal(f.audioCalls(), 1);
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
 
