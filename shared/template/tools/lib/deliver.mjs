@@ -334,7 +334,24 @@ function hfRender(P, run, { args, logFile, title, env, kind, onChunk, cwd = P.ou
 // ---------- 誰在輸出 ----------
 
 // 鎖的主人還活著、而且真的是輸出的程式才算（當機、重開機後 pid 可能被別的程式重用）
-const isOurs = (pid) => process.platform === 'win32' || pid === process.pid || /(?:deliver|editor)\.mjs/.test(spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout || '');
+// Windows 沒有 ps：用 PowerShell 問那個 pid 的指令列（約半秒；同一個 pid 一分鐘內不重問）。問不到（沒有 PowerShell、逾時）回 null
+const winAsked = new Map();
+function winCommandLine(pid) {
+  const hit = winAsked.get(pid);
+  if (hit && Date.now() - hit.at < 60000) return hit.cmd;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+  const cmd = r.status === 0 ? String(r.stdout || '').trim() : null;
+  winAsked.set(pid, { at: Date.now(), cmd });
+  return cmd;
+}
+const OURS = /(?:deliver|editor)\.mjs/;
+// Windows 的 pid 重用得很快：輸出被砍掉之後留下的鎖，pid 被別的程式拿去用，以前會一直當成「有人正在輸出」而不開始。
+// 問不到指令列時照舊當成是（寧可等一下，不要兩個同時輸出）
+const isOurs = (pid) => {
+  if (pid === process.pid) return true;
+  if (process.platform === 'win32') { const cmd = winCommandLine(pid); return cmd == null ? true : OURS.test(cmd); }
+  return OURS.test(spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout || '');
+};
 export function lockHolder(P) {
   const rec = readJson(deliverPaths(P.project).lock);
   return rec?.pid && alive(rec.pid) && isOurs(rec.pid) ? rec : null;

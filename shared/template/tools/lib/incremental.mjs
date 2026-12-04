@@ -976,6 +976,15 @@ async function pool(n, jobs, each) {
 export const SIDE_BY_SIDE = { HYPERFRAMES_RENDER_LOCK: 'off' };
 // Windows：時間窗每次都先試 BeginFrame、失敗再整段退回截圖（EP2 每段白花 13–20 秒）：直接用截圖
 const WINDOW_ENV = process.platform === 'win32' ? { PRODUCER_FORCE_SCREENSHOT: 'true' } : {};
+// 095：上面那個環境變數在 HyperFrames 0.9.28 的時間窗模式不管用（resolveDistributedEngineConfig 固定 forceScreenshot: false），
+// 每個時間窗還是先開一輪瀏覽器試 BeginFrame、失敗再整段退回截圖（EP2 的輸出 log：54 次、共 374 秒）。
+// 它編譯時看到主合成的 inline script 裡有 requestAnimationFrame( 就一開始選截圖模式——放一行不會執行的。
+// 實測同一個時間窗有沒有這一行畫出來逐格相同（PSNR inf），30 秒的窗 45 → 42.5 秒。只在 Windows 加；AUTO_EDIT_CAPTURE_HINT=off 關掉
+export function screenshotHint(html, { platform = process.platform, env = process.env } = {}) {
+  if (platform !== 'win32' || env.AUTO_EDIT_CAPTURE_HINT === 'off') return html;
+  const at = html.lastIndexOf('</body>');
+  return at < 0 ? html : `${html.slice(0, at)}<script>if (false) requestAnimationFrame(function () {});</script>\n${html.slice(at)}`;
+}
 
 // 一個時間窗：精簡的專案（只留這段的元素、底片節錄）→ render → 回傳 { file }｜{ error }
 async function renderWindow({ hfDir, srcHtml, a, b, tmp, tag, out, run, render, env, quality, fps, title, onPercent, windowOf = (x, y, offset) => pruneIndex(srcHtml, x, y, { offset }).html }) {
@@ -986,7 +995,7 @@ async function renderWindow({ hfDir, srcHtml, a, b, tmp, tag, out, run, render, 
   fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
   const K = span ? await excerptRough(run, path.join(hfDir, ROUGH_SRC), path.join(dir, ROUGH_SRC), span[0], span[1]) : null;
   if (span && K == null) linkOrCopy(path.join(hfDir, ROUGH_SRC), path.join(dir, ROUGH_SRC));
-  materializeWindow(hfDir, dir, K != null ? windowOf(a, b, K) : pruned0);
+  materializeWindow(hfDir, dir, screenshotHint(K != null ? windowOf(a, b, K) : pruned0));
   const tmpEnv = process.platform === 'win32' ? { TEMP: jobTmp, TMP: jobTmp } : { TMPDIR: jobTmp };
   const r = await render(['render', '--sdr', '--fps', String(fps), '--quality', quality, '--start', String(a), '--end', String(b), '--keyframe-interval', String(KEYFRAME_SEC), '--output', out], { cwd: dir, env: { ...WINDOW_ENV, ...env, ...tmpEnv }, title, onPercent });
   rmQuiet(jobTmp);   // 092：Windows 上 render 剛結束刪不掉（EPERM）不能讓整個輸出失敗
@@ -1121,11 +1130,13 @@ const writeManifest = (dir, m) => { fs.writeFileSync(path.join(dir, `${MANIFEST}
 
 // 分段做好的片段接成一支：視訊 stream copy（全部同一組 SPS/PPS、同一個 time base），聲音從 audio stream copy；接好驗總格數與時間戳
 export async function concatParts({ parts, audio, dest, run, fps = 30, tmp, frames }) {
-  const first = await videoInfo(run, parts[0]);
+  // 每一段問一次時間基準和 SPS/PPS：同時問 8 個（EP2 39 段一個一個問要 3.6 秒）
+  const infos = (await pool(8, parts, (f) => videoInfo(run, f))).out;
+  const first = infos[0];
   const want = Math.round(1 / first.tb);
   const fixed = [];
   for (let i = 0; i < parts.length; i++) {
-    const pi = i ? await videoInfo(run, parts[i]) : first;
+    const pi = infos[i];
     if (pi.extra !== first.extra) throw new Error(`第 ${i + 1} 段的 SPS/PPS 和第 1 段不同（${pi.extra} vs ${first.extra}）`);
     let f = parts[i];
     if (Math.round(1 / pi.tb) !== want) {
