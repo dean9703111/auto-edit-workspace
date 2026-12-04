@@ -3,6 +3,11 @@
     "title": "Anthropic",
     "hex": "#191919"
   },
+  "antigravity": {
+    "title": "Google Antigravity",
+    "hex": "#3186FF",
+    "note": "LobeHub Icons；antigravity-color.svg 是官方漸層版（多色，整個 svg 貼進去，不要再填 fill）"
+  },
   "canva": {
     "title": "Canva",
     "hex": "#00C4CC",
@@ -11,6 +16,16 @@
   "claude": {
     "title": "Claude",
     "hex": "#D97757"
+  },
+  "claudecode": {
+    "title": "Claude Code",
+    "hex": "#D97757",
+    "note": "LobeHub Icons；claudecode-color.svg"
+  },
+  "codex": {
+    "title": "Codex（OpenAI）",
+    "hex": "#5B5BF7",
+    "note": "LobeHub Icons；codex-color.svg 是官方漸層版（整個 svg 貼進去）"
   },
   "cursor": {
     "title": "Cursor",

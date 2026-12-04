@@ -144,7 +144,7 @@ test('073 錄影自帶黑邊：量出黑邊裡的畫面（快取）、框照裡�
   assert.deepEqual(M.toStage(G, [20, 0, 440, 270]).map(Math.round), win);
   const html = M.mediaParts({ ...it, pipIds: [] }, { nextTrack: (() => { let n = 10; return () => n++; })() }).html;
   assert.match(html, /<div id="mgr-m1" class="mgrow mgrow--frame" style="left:204px;top:12px;width:1514px;height:929px;border-radius:16px"/);
-  assert.match(html, /<video id="mv-m1"[^>]*style="left:135px;top:12px;width:1652px;height:929px"><\/video>/s);
+  assert.match(html, /<video id="mv-m1"[^>]*style="left:135px;top:12px;width:1652px;height:929px;clip-path:inset\(0px 69px 0px 69px\)"><\/video>/s, '黑邊用 clip-path 裁在 video 自己身上（跟著運鏡）');
 });
 
 test('validateMedia＋mediaParts：可見區是框、推近塞滿框、標註和步驟標籤在框裡（左下角的標籤和角標同一個距離）、框外是主題背景、子母畫面在框裡', (t) => {

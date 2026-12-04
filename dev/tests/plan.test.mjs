@@ -798,7 +798,7 @@ test('右側步驟清單（錄影段 side）：直式錄影靠左、清單卡在
   fs.mkdirSync(path.join(pdir, 'assets/images'), { recursive: true });
   fs.writeFileSync(path.join(pdir, 'assets/images/p.png'), '');
   const probe = () => ({ width: 1080, height: 2410 });
-  const go = (extra, voiceOnly = []) => resolvePlan({ plan: { version: 1, speakerBox: [700, 200, 1220, 1000], scenes: [{ id: 'm1', type: 'media', src: 'assets/images/p.png', from: '#4', to: '#6e', ...extra }] }, cues, videoDur: VD, lib: L, outDir: os.tmpdir(), projectDir: pdir, probe, voiceOnly });
+  const go = (extra, voiceOnly = []) => resolvePlan({ plan: { version: 1, speakerBox: [700, 200, 1220, 1000], scenes: [{ id: 'm1', type: 'media', src: 'assets/images/p.png', from: '#4', to: '#6e', crop: false, ...extra }] }, cues, videoDur: VD, lib: L, outDir: os.tmpdir(), projectDir: pdir, probe, voiceOnly });
   const side = { title: '配對手機', items: [{ at: '#4', text: '打開 App' }, { at: '#5', text: '掃 QR Code' }] };
   // 055 Q1：橫式錄影段預設不放小視窗，要露臉寫 pip: true
   const a = go({ side, pip: true });
@@ -821,6 +821,23 @@ test('右側步驟清單（錄影段 side）：直式錄影靠左、清單卡在
   assert.ok(byId(go({}), 'm1').warnings.some((w) => w.includes('直式錄影（1080×2410）在橫式影片只佔中間一條')));
   const c = go({ pip: true, side: { title: '配對手機', items: [{ at: '#4', text: '一' }, { at: '#5', text: '二' }, { at: '#6', text: '三' }] } });
   assert.ok(c.errors.some((x) => x.includes('side 有 3 條放不下（有講者小視窗，清單在小視窗上方，最多 2 條）')), c.errors.join('\n'));
+  fs.rmSync(pdir, { recursive: true });
+});
+
+test('手機直式錄影：自動裁掉上面狀態列、下面導覽列（crop）；crop: false 不裁；自己給 [x,y,w,h]；橫式不裁', () => {
+  const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-crop-'));
+  fs.mkdirSync(path.join(pdir, 'assets/images'), { recursive: true });
+  fs.writeFileSync(path.join(pdir, 'assets/images/p.png'), '');
+  const go = (extra, size = { width: 1080, height: 2448 }) => resolvePlan({ plan: { version: 1, speakerBox: [700, 200, 1220, 1000], scenes: [{ id: 'm1', type: 'media', src: 'assets/images/p.png', from: '#4', to: '#6e', ...extra }] }, cues, videoDur: VD, lib: L, outDir: os.tmpdir(), projectDir: pdir, probe: () => size, voiceOnly: [] });
+  const info = (r) => byId(r, 'm1').media.info;
+  const a = go({});
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(info(a).content, [0, 79, 1080, 2322], '1080×2448：上裁 79（狀態列）、下裁 126（導覽列）；content 是 [x0, y0, x1, y1]');
+  assert.equal(info(a).crop.how, 'phone');
+  assert.equal(info(go({ crop: false })).content, undefined, 'crop: false 不裁');
+  assert.deepEqual(info(go({ crop: [0, 100, 1080, 2000] })).content, [0, 100, 1080, 2100]);
+  assert.ok(go({ crop: [0, 100, 1080, 9000] }).errors.some((x) => x.includes('crop')), '超出錄影範圍 ✖');
+  assert.equal(info(go({}, { width: 1920, height: 1080 })).content, undefined, '橫式不裁');
   fs.rmSync(pdir, { recursive: true });
 });
 
