@@ -946,14 +946,28 @@ export function planShift(ranges, map, keys, oldFrames, { fps = 30, maxWindow = 
   return { runs, windows, frames };
 }
 
-// 同時跑幾個 render（094）：每個 render 自己開 Chrome。實測 20 核心 64 GB：3 個同時跑比一個一個跑快 1.9 倍（CPU 吃滿），畫面只有編碼雜訊等級的差別。
-// 環境變數 AUTO_EDIT_RENDER_PARALLEL 可以指定（1＝照舊一個一個跑）
-export function renderParallel({ cpus = os.cpus().length, totalmem = os.totalmem(), env = process.env } = {}) {
+// 同時跑幾個 render（094）：每個 render 自己開 Chrome（一個 render 再開 6 個分工截圖）。
+// 實測 20 核心 64 GB（EP2，6 個 80 秒的區塊）：同時 3 個每秒 41.1 格、4 個 41.0 格、6 個 35.9 格（變慢，記憶體也幾乎用滿）——3 個就到頂。
+// 一個 render 大約多用 10 GB 記憶體（3 個 30 GB）。所以除了核心數、總記憶體，還看「現在」剩多少：別的程式佔著記憶體時少跑幾個，不然會開始換頁、整台變慢。
+// 環境變數 AUTO_EDIT_RENDER_PARALLEL 可以指定（1＝照舊一個一個跑；指定了就不看剩多少記憶體）
+export const RENDER_GB_EACH = 10, RENDER_GB_KEEP = 4;
+// → { n, usual（不看剩多少記憶體時的數字）, freeGb（沒在看＝null）, note（因為記憶體少跑時給使用者看的一句話，否則 ''） }
+// freemem：現在可用的記憶體（位元組）。只在 Windows 自己量（os.freemem() 在 Windows 是「可用」；macOS 只算完全沒人用的那一點，會低估）；
+// 傳了 totalmem（在問另一台機器該跑幾個）而沒傳 freemem 就不看
+export function renderParallelPlan({ cpus = os.cpus().length, totalmem, freemem, platform = process.platform, env = process.env } = {}) {
   const forced = Number(env.AUTO_EDIT_RENDER_PARALLEL);
-  if (Number.isInteger(forced) && forced >= 1) return Math.min(forced, 6);
-  const gb = totalmem / 1024 ** 3;
-  return Math.max(1, Math.min(3, Math.floor(cpus / 6), Math.floor(gb / 12)));
+  if (Number.isInteger(forced) && forced >= 1) { const n = Math.min(forced, 6); return { n, usual: n, freeGb: null, note: '' }; }
+  if (freemem === undefined) freemem = totalmem === undefined && platform === 'win32' ? os.freemem() : null;
+  if (totalmem === undefined) totalmem = os.totalmem();
+  const GB = 1024 ** 3;
+  const usual = Math.max(1, Math.min(3, Math.floor(cpus / 6), Math.floor(totalmem / GB / 12)));
+  if (freemem == null || !Number.isFinite(freemem)) return { n: usual, usual, freeGb: null, note: '' };
+  const freeGb = freemem / GB;
+  const n = Math.max(1, Math.min(usual, Math.floor((freeGb - RENDER_GB_KEEP) / RENDER_GB_EACH)));
+  const note = n < usual ? `現在可用的記憶體只有 ${Math.round(freeGb)} GB（同時畫一個約用 ${RENDER_GB_EACH} GB），這次同時跑 ${n} 個、不是平常的 ${usual} 個；關掉佔記憶體的程式再輸出會比較快` : '';
+  return { n, usual, freeGb, note };
 }
+export function renderParallel(o) { return renderParallelPlan(o).n; }
 // 一次最多 n 個；有一個丟例外或回 stop 就不再開新的（已經在跑的等它跑完）
 const keepPhase = (phase, windows) => {
   let out = (Array.isArray(phase) ? phase : []).map((p) => [...p]);
@@ -1006,7 +1020,7 @@ async function renderWindow({ hfDir, srcHtml, a, b, tmp, tag, out, run, render, 
 // 做不到（改動太多、畫面參數對不上）回 { full: 原因 }；例外也當成 full。取消丟 { canceled: true }
 // diff.map（094：片長變了）時舊畫面照對應表搬到新的位置；回傳多一個 phase（沿用的畫面和內容差不到半格的範圍，存進內容紀錄，下次再搬時算進去）
 export async function renderIncremental(o) {
-  const { hfDir, base, diff, dest, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallel = renderParallel() } = o;
+  const { hfDir, base, diff, dest, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallelPlan = renderParallelPlan(), parallel = parallelPlan.n } = o;
   const t0 = Date.now();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-render-inc-'));
   // 取消時 killTree 會照 owner.json 清掉（lib/deliver.mjs removeRenderTemp）
@@ -1029,6 +1043,7 @@ export async function renderIncremental(o) {
     if (diff.audio && !audioPlan) return { full: '這支片子有錄影帶聲音，聲音要整支重混' };
     const side = Math.max(1, Math.min(parallel, windows.length + (audioPlan ? 1 : 0)));
     say(`${windows.length ? `只重畫改到的 ${dirtySec.toFixed(1)} 秒（${windows.length} 段${side > 1 ? `，同時跑 ${side} 個` : ''}）${diff.audio ? '＋重混聲音' : ''}` : '畫面不用重畫，只重混聲音'}${shift ? `，其他 ${(newSec - dirtySec).toFixed(1)} 秒的畫面照搬` : ''}：${diff.why.slice(0, 4).join('、')}${diff.why.length > 4 ? '…' : ''}`);
+    if (o.parallel === undefined && parallelPlan.note && windows.length + (audioPlan ? 1 : 0) > parallel) say(parallelPlan.note);
     const sideEnv = side > 1 ? SIDE_BY_SIDE : {};
     let doneSec = 0;
     const jobs = windows.map(([a, b], i) => ({ kind: 'window', a, b, i }));
@@ -1166,7 +1181,7 @@ export async function concatParts({ parts, audio, dest, run, fps = 30, tmp, fram
 // 回傳 { ok:true, seconds, chunks, reused }；某一段試過還是失敗回 { failed: 訊息, done: 做好幾段, total }（做好的段留著，再跑一次接著做）；
 // 這支片子不能分段（聲音不能單獨做）回 { full: 原因 }。取消丟 { canceled: true }
 export async function renderChunked(o) {
-  const { hfDir, dest, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, cacheDir, key, chunkSec = CHUNK_SEC, retries = 1, comp = null, parallel = renderParallel() } = o;
+  const { hfDir, dest, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, cacheDir, key, chunkSec = CHUNK_SEC, retries = 1, comp = null, parallelPlan = renderParallelPlan(), parallel = parallelPlan.n } = o;
   const t0 = Date.now();
   const canceledCheck = () => { if (isCanceled()) throw Object.assign(new Error('已取消'), { canceled: true }); };
   const srcHtml = fs.readFileSync(path.join(hfDir, comp || 'index.html'), 'utf8');
@@ -1200,6 +1215,7 @@ export async function renderChunked(o) {
   const todo = man.chunks.filter((c) => !okFile(c)).length + (okFile(man.audio) ? 0 : 1);
   const side = Math.max(1, Math.min(parallel, todo));
   say(`分段輸出：${man.chunks.length} 段，每段 ${chunkSec >= 60 ? `${r3(chunkSec / 60)} 分鐘` : `${chunkSec} 秒`}${side > 1 ? `，同時跑 ${side} 段` : ''}${reused ? `；上次做好的 ${reused} 段直接用` : ''}`);
+  if (o.parallel === undefined && parallelPlan.note && todo > parallel) say(parallelPlan.note);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-render-chunk-'));
   fs.writeFileSync(path.join(tmp, 'owner.json'), JSON.stringify({ pid: process.pid }));
   const sideEnv = side > 1 ? SIDE_BY_SIDE : {};

@@ -477,3 +477,24 @@ test('renderParallel（094）：照核心數和記憶體決定同時跑幾個 re
   assert.equal(I.renderParallel({ cpus: 20, totalmem: 64 * G, env: { AUTO_EDIT_RENDER_PARALLEL: '1' } }), 1);
   assert.equal(I.renderParallel({ cpus: 4, totalmem: 8 * G, env: { AUTO_EDIT_RENDER_PARALLEL: '2' } }), 2);
 });
+
+test('renderParallelPlan（095）：還看現在剩多少記憶體——一個 render 約用 10 GB、留 4 GB；少跑的時候講原因', () => {
+  const G = 1024 ** 3, big = { cpus: 20, totalmem: 64 * G, env: {} };
+  let p = I.renderParallelPlan({ ...big, freemem: 36 * G });
+  assert.deepEqual([p.n, p.usual, p.note], [3, 3, ''], '記憶體夠：照平常');
+  assert.equal(I.renderParallelPlan({ ...big, freemem: 34 * G }).n, 3);
+  p = I.renderParallelPlan({ ...big, freemem: 25 * G });
+  assert.deepEqual([p.n, p.usual], [2, 3]);
+  assert.match(p.note, /可用的記憶體只有 25 GB.*同時跑 2 個、不是平常的 3 個/);
+  assert.equal(I.renderParallelPlan({ ...big, freemem: 20 * G }).n, 1);
+  assert.equal(I.renderParallelPlan({ ...big, freemem: 2 * G }).n, 1, '再少也跑一個');
+  assert.equal(I.renderParallelPlan({ cpus: 8, totalmem: 16 * G, freemem: 3 * G, env: {} }).note, '', '本來就一個：不用講');
+  // 指定了就照指定的；在問另一台機器（給了 totalmem 沒給 freemem）不看這台剩多少
+  p = I.renderParallelPlan({ ...big, freemem: 5 * G, env: { AUTO_EDIT_RENDER_PARALLEL: '3' } });
+  assert.deepEqual([p.n, p.note], [3, '']);
+  assert.equal(I.renderParallelPlan(big).freeGb, null);
+  assert.equal(I.renderParallel({ ...big, freemem: 25 * G }), 2, 'renderParallel 是同一個數字');
+  // 自己量只在 Windows（macOS 的 os.freemem() 只算完全沒人用的，會低估）
+  assert.equal(I.renderParallelPlan({ platform: 'darwin', env: {} }).freeGb, null);
+  assert.equal(typeof I.renderParallelPlan({ platform: 'win32', env: {} }).freeGb, 'number');
+});

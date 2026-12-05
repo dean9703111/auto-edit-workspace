@@ -411,11 +411,14 @@ test('renderBlocks：第一次全部畫；再跑一次全部沿用；改一段�
     // 改了 x0202 的合成檔：只畫 60–100 秒那一塊
     f = fakeRender({ film: 120 });
     said.length = 0;
-    r = await B.renderBlocks({ ...base, state: pj.state({ 'compositions/x0202.html': 'new' }), render: f.render, say: (s) => said.push(s) });
+    // 沒指定同時跑幾個：照電腦現在的狀況（renderParallelPlan）；因為記憶體少跑的時候把原因講出來
+    r = await B.renderBlocks({ ...base, parallel: undefined, parallelPlan: { n: 1, usual: 3, freeGb: 12, note: '現在可用的記憶體只有 12 GB' }, state: pj.state({ 'compositions/x0202.html': 'new' }), render: f.render, say: (s) => said.push(s) });
     assert.deepEqual(f.spans, [[60, 100]]);
     assert.equal(r.rendered, 1);
     assert.equal(r.renderedSec, 40);
     assert.match(said.join('\n'), /重畫的區塊：1:00–1:40/);
+    assert.doesNotMatch(said[0], /同時跑/, '照 parallelPlan 一次一個');
+    assert.ok(said.includes('現在可用的記憶體只有 12 GB'), '少跑的原因有講');
     const after = frameMd5(dest);
     assert.deepEqual(after.slice(0, 1800), first.slice(0, 1800), '前面兩塊逐格相同');
     assert.deepEqual(after.slice(3000), first.slice(3000), '最後一塊逐格相同');
