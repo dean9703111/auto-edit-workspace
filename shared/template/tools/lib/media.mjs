@@ -2357,7 +2357,11 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
   const DRIFT = { right: [CALLOUT.drift, 0], left: [-CALLOUT.drift, 0], bottom: [0, CALLOUT.drift], top: [0, -CALLOUT.drift] };
   for (const c of cos) {
     const b = `#mcb-${id}-${c.k}`, l = `#mcl-${id}-${c.k}`, cd = `#mcc-${id}-${c.k}`;
+    // 上、下的卡靠 CSS translate:-50% 置中。GSAP 接手時把它換成 px，再用「四捨五入的寬度的一半」猜是不是 -50%：
+    // 寬度帶小數（例 604.766）會猜錯，接著 x:0 就把置中蓋掉、卡片往右偏半個卡寬。所以這裡明講 xPercent，不讓它猜
+    const mid = c.side === 'top' || c.side === 'bottom' ? 'xPercent: -50, ' : '';
     if (c.quick) {
+      if (mid) tl.push(`tl.set('${cd}', { xPercent: -50, x: 0 }, ${sh(c.at)});`);
       tl.push(`tl.set('${b}, ${l} path', { strokeDasharray: 'none' }, ${sh(c.at)});`);
       tl.push(`tl.fromTo('${b}, ${l}, ${cd}', { opacity: 0 }, { opacity: 1, duration: ${CALLOUT.quick}, ease: 'power2.out' }, ${sh(c.at)});`);
       tl.push(`tl.set('${l} circle', { opacity: 1 }, ${sh(c.at)});`);
@@ -2368,7 +2372,7 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
       tl.push(`tl.set('${l} circle', { opacity: 1 }, ${sh(c.at + CALLOUT.lineAt)});`);
       tl.push(`tl.fromTo('${l} path', { strokeDashoffset: 1 }, { strokeDashoffset: 0, autoRound: false, duration: ${CALLOUT.lineDur}, ease: 'power1.inOut' }, ${sh(c.at + CALLOUT.lineAt)});`);
       tl.push(`tl.set('${l} path', { strokeDasharray: 'none' }, ${sh(c.at + CALLOUT.lineAt + CALLOUT.lineDur)});`);
-      tl.push(`tl.fromTo('${cd}', { opacity: 0, x: ${dx}, y: ${dy} }, { opacity: 1, x: 0, y: 0, duration: ${CALLOUT.cardDur}, ease: 'power2.out' }, ${sh(c.at + CALLOUT.cardAt)});`);
+      tl.push(`tl.fromTo('${cd}', { opacity: 0, ${mid}x: ${dx}, y: ${dy} }, { opacity: 1, ${mid}x: 0, y: 0, duration: ${CALLOUT.cardDur}, ease: 'power2.out' }, ${sh(c.at + CALLOUT.cardAt)});`);
     }
     tl.push(`tl.fromTo('${b}, ${l}, ${cd}', { opacity: 1 }, { opacity: 0, duration: ${CALLOUT.out}, ease: 'sine.in', immediateRender: false }, ${sh(c.until - CALLOUT.out)});`);
   }
