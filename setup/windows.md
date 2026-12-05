@@ -83,6 +83,31 @@
 - 驗證：重跑檢測。`FFmpeg`、`FFprobe` 兩行是 ✅ 或 ⚠️（`restart`），版本是 `9.` 開頭。
 - 常見錯誤：顯示 `not_in_path` → winget 沒把連結資料夾加進 PATH，看 `troubleshooting.md`「FFmpeg 找得到檔案但不在 PATH」。
 
+### W5b（選用）ARM64 電腦的原生 FFmpeg
+
+- 什麼時候做：只有使用者要求才做。檢測的 `arch` 是 `arm64`（Snapdragon X、NVIDIA N1X 這類電腦）時，W5 裝的 FFmpeg 是 x64 版、靠系統模擬執行；這一步多裝一份 ARM64 原生版。`arch` 是 `x64` 的電腦不用做。
+- 先告訴使用者實測的差別（2026-12-05，20 核心 64 GB 的 N1X 筆電），讓他決定：
+  - 輸出完成影片：**幾乎沒有差別**（同時畫 3 個區塊每秒 40.4 格對 41.1 格；單獨一塊快 3%）。輸出的時間花在瀏覽器截圖，不在 FFmpeg。
+  - 重新編碼攝影機素材（4K 轉 1080p，剪乾淨時做）：快約 1.45 倍（120 秒的素材 18.5 秒對 12.8 秒）。
+  - 拆成 PNG 反而比較慢（0.75 倍），AAC 一樣快。
+- 誰執行：你。裝好約佔 290 MB，看網速約 1–3 分鐘。
+- 指令：
+
+      winget install -e --id BtbN.FFmpeg.GPL.8.1 --architecture arm64 --source winget --accept-source-agreements --accept-package-agreements
+
+- 驗證：重跑檢測，`FFmpeg`、`FFprobe` 兩行**還是** W5 的 Gyan 版（版本 `9.` 開頭）。兩份並存，工具預設用 W5 那一份，這是對的。再確認原生版裝好了：
+
+      & (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BtbN.FFmpeg*\*\bin\ffmpeg.exe").FullName -version | Select-Object -First 1
+
+  預期：`ffmpeg version n8.1` 開頭。
+- 要用它的時候：在那一次的指令前面，把它的 `bin` 資料夾放到 PATH 最前面（只影響那一個視窗）：
+
+      $env:Path = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BtbN.FFmpeg*\*\bin").FullName + ';' + $env:Path
+
+  兩個版本編出來的檔案內容不會逐位元組相同：同一個專案不要一半用這個、一半用那個做。
+- 常見錯誤：裝完之後檢測的 `FFmpeg` 變成 `8.1`（電腦開了開發人員模式，winget 在 `WinGet\Links` 放了連結，排到 W5 前面）→ 不想要就移除：`winget uninstall -e --id BtbN.FFmpeg.GPL.8.1`，再重跑檢測。
+- 移除：同上一行；W5 那一份不受影響。
+
 ## W6 VC++ 執行階段
 
 - 什麼時候做：`vcredist` 是 `missing` 或 `too_old`。whisper-cli.exe 需要它，版本要 14.40 以上。

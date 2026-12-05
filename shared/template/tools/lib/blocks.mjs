@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { r3 } from './time.mjs';
 import { tweenTime } from './timemap.mjs';
 import {
-  parseIndex, pruneIndex, roughSpan, excerptRough, materializeWindow, audioOnlyHtml, makeAudio, concatParts, renderParallel,
+  parseIndex, pruneIndex, roughSpan, excerptRough, materializeWindow, audioOnlyHtml, makeAudio, concatParts, renderParallelPlan,
   timeOf, normTag, idsIn, BAND, parseCaptions, footOnly, footIntervals, packetsOf, SIDE_BY_SIDE, screenshotHint, MIN_SPLIT_SEC, rmQuiet,
 } from './incremental.mjs';
 
@@ -457,7 +457,7 @@ async function splitSpan(o) {
 //    env、quality、fps、parallel、retries、fresh（true＝不用存檔、全部重畫；--force）、browser（nativeBrowser() 的結果，null＝HyperFrames 自帶的）、
 //    blockOpts（planBlocks 的 target／max／min；測試用）
 export async function renderBlocks(o) {
-  const { hfDir, dest, state, cacheDir, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallel = renderParallel(), retries = 1, fresh = false, browser = nativeBrowser(), blockOpts = envBlockOpts() } = o;
+  const { hfDir, dest, state, cacheDir, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallelPlan = renderParallelPlan(), parallel = parallelPlan.n, retries = 1, fresh = false, browser = nativeBrowser(), blockOpts = envBlockOpts() } = o;
   const t0 = Date.now();
   const canceledCheck = () => { if (isCanceled()) throw Object.assign(new Error('已取消'), { canceled: true }); };
   const srcHtml = fs.readFileSync(path.join(hfDir, 'index.html'), 'utf8');
@@ -474,6 +474,7 @@ export async function renderBlocks(o) {
   const mm = mmss;
   say(`區塊輸出：${layout.length} 個區塊（以段落為界）${layout.length - todo.length ? `，${layout.length - todo.length} 個沿用上次畫好的（${mm(reuseSec)}）` : ''}，要重畫 ${todo.length} 個（${mm(plan.missSec)}）${side > 1 ? `，同時跑 ${side} 個` : ''}${browser ? '；用系統的原生瀏覽器截圖' : ''}`);
   if (todo.length && todo.length <= 12) say(`  重畫的區塊：${todo.map((x) => `${mm(x.t0)}–${mm(x.t1)}`).join('、')}`);
+  if (o.parallel === undefined && parallelPlan.note && todo.length + 1 > parallel) say(parallelPlan.note);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-render-blk-'));
   fs.writeFileSync(path.join(tmp, 'owner.json'), JSON.stringify({ pid: process.pid }));
   const jobEnv = { ...env, ...(side > 1 ? SIDE_BY_SIDE : {}), ...(browser ? { HYPERFRAMES_BROWSER_PATH: browser } : {}) };

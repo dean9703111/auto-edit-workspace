@@ -550,4 +550,4 @@ node shared/template/tools/build.mjs --project projects/<專案>
 - **字卡動態 14／27／31／38** 第一次 render 需要網路（R3）。
 - `check`／`snapshot`／`render` 開頭印出 `Not inlining "kit/fonts/NotoSansTC-VF.woff2" (5.2 MB exceeds the 2 MB inline limit)` 是正常的，字型仍會從檔案載入，不用處理。
 - **render 很慢**：記憶體 ≤ 8GB 的電腦 HyperFrames 會自動改用單一 worker，會更慢。
-- **輸出的開關（094，平常不用動）**：`deliver.mjs` 自己判斷能不能只重畫改到的地方（片長變了也可以：剪掉一段、補錄台插入停頓、片尾加長，後面沒變的畫面從上一支完成影片搬過去），不行會印一行原因再整支重畫；要強制整支：加 `--force`。分段時同時跑幾段照核心數和記憶體算（最多 3），環境變數 `AUTO_EDIT_RENDER_PARALLEL=1` 改回一段一段跑。整條聲音不經過 HyperFrames 直接混（成品和它混的一樣），`AUTO_EDIT_AUDIO_MIX=hf` 改回交給 HyperFrames。
+- **輸出的開關（094，平常不用動）**：`deliver.mjs` 自己判斷能不能只重畫改到的地方（片長變了也可以：剪掉一段、補錄台插入停頓、片尾加長，後面沒變的畫面從上一支完成影片搬過去），不行會印一行原因再整支重畫；要強制整支：加 `--force`。分段時同時跑幾段照核心數和記憶體算（最多 3；Windows 還看現在可用的記憶體，一個約用 10 GB，不夠就少跑並印一行原因），環境變數 `AUTO_EDIT_RENDER_PARALLEL=1` 改回一段一段跑。整條聲音不經過 HyperFrames 直接混（成品和它混的一樣），`AUTO_EDIT_AUDIO_MIX=hf` 改回交給 HyperFrames。
