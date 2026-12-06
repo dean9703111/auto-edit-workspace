@@ -224,7 +224,7 @@ dialog::backdrop { background: rgb(0 0 0 / .88); }
   const markdown = () => {
     const items = D.segs.filter((s) => filled(s.id)).map((s) => {
       const r = S[s.id];
-      return { id: s.id, label: s.title, what: s.what, file: s.file, out: s.out, span: s.span, gap: false, kind: s.kind, subs: s.subs, tags: r.tags || [], note: r.note || '', redo: !!r.redo };
+      return { id: s.id, label: s.title, what: s.what, file: s.file, out: s.out, span: s.span, gap: false, kind: s.kind, subs: s.subs, prev: s.prev, next: s.next, tags: r.tags || [], note: r.note || '', redo: !!r.redo };
     });
     return { items, text: rqMarkdown({ project: D.project, stamp: rqStamp(), items, source: '手機確認頁', pasted: true }) };
   };

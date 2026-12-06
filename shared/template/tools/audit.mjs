@@ -57,6 +57,11 @@
  *   垂直不平衡     全畫面的內容在 y 120–870 裡，上下留白差 > 40px
  *   內距不足       文字框內距：左右 < max(24, 0.45×字級)、上下 < max(14, 0.28×字級)，容許 2px（圓形、≤ 2 字的徽章、kit 元件不算）
  *   行高不足       文字框裡 line-height < 1.25×字級（字級 ≥ 100px 的數字不算）
+ *   太貼近角標     096：全畫面段的內容沒壓到右上角小節角標，但離它不到 16px（派工說明寫的「離它至少 16」）
+ *   徽章沒上下置中 096：圓形徽章裡的字（1–3 字）、或圓形徽章在一列的容器（膠囊、步驟列）裡，上下留白差 > max(4px, 高的 10%)
+ *   框線被蓋住     096：流內的子元素（圖片、影片、有底的區塊）蓋到父層的框線 ≥ 1px（父層被 flex 擠窄，或子元素寬度沒扣框線）
+ *   開頭一閃       096：custom 段開頭 0.05 秒還沒有、0.7 秒內才進場的內容，1.5 秒前就整個不見（0.05、0.35、0.7、1.1、1.5 秒各量一次；量不到、或縮到不到 20%）
+ *   退場沒跟上     096：段尾半畫面面板（.sc-side）收回去時，疊在面板上、不在面板裡的內容留在原地
  *   同一秒新元素太多 任何 1 秒內新出現 > 2 個元素（亮框、同位置換內容、跟著卡片 0.6 秒內一起出現的不算）
  *   間隔太短       兩個新元素出現的時間差 < 0.12 秒
  *   完成態停太短   兩個 P.at 綁句點之間，畫面最長的靜止 < 1.2 秒（拍前就開始的動作算到它結束為止）
@@ -119,7 +124,7 @@ import { groupWarnings, runCount } from './lib/flow.mjs';
 import { contactSheet, poolOn } from './lib/raster.mjs';
 import { FULL, gateCheck, pickItems, sampleTimes, layoutOf, pipOnAt, speakerWarnOf, judgeSample, mergeFindings, formatFinding, customDuration, fmtT, CANVAS, portraitPlan,
   judgeLayout, judgeMotion, stillTimes, cueFindings, motionUnits, busySpans, cueTextFindings, atNames, staticFindings, floorFindings, fontShrinkFindings, rootSelectorFindings,
-  judgeFeedback, matteGlyphFindings, bindLateFindings } from './lib/audit-rules.mjs';
+  judgeFeedback, matteGlyphFindings, bindLateFindings, judgeEdges, EDGE } from './lib/audit-rules.mjs';
 import { matteKindOf, matteFrontOf } from './lib/matte.mjs';
 import { templateFor, formatReport as checkTable } from './lib/plan.mjs';
 import { beatFindings, noSheetFinding, illusListFindings } from './lib/audit-beats.mjs';
@@ -414,6 +419,7 @@ export async function audit(flags, { log = console.log } = {}) {
     const still = (m.els || []).filter((e) => !e.moving);
     out.sample = { t: j.t, kind: j.kind, measured: still.length, moving: (m.els || []).length - still.length };
     out.id = j.it.id;
+    if (j.kind === 'done') Object.defineProperty(out, 'm', { value: m, enumerable: false });   // 096：段的頭尾檢查拿完成態來比
     if (!m.missingHost && Math.abs(m.host.start - j.it.start) > 0.02) {
       out.raw.push({ id: j.it.id, label: j.it.label, level: 'error', rule: 'stale', el: null, t: j.t, kind: j.kind,
         msg: `index.html 和 plan.json 對不上：#el-${j.it.id} 在 index.html 從 ${m.host.start}s 開始，plan.json 算出來是 ${j.it.start}s`, fix: `重跑 node shared/template/tools/build.mjs --project ${project}` });
@@ -450,7 +456,18 @@ export async function audit(flags, { log = console.log } = {}) {
   };
   const raw = [], shots = [];
   try {
-    const done = await poolOn(G.sessions, groups, async (S, g) => { const out = []; for (const j of g.jobs) out.push(await measureJob(S, j)); return out; });
+    // 096 段的頭尾（只量 custom、段長夠的）：開頭 1.5 秒內量 EDGE.starts 那幾次、退場中多量一次，和完成態比（lib/audit-rules.mjs judgeEdges）；不截圖、不算進取樣數
+    const edgeJob = async (S, it, outs) => {
+      const D = r3(it.end - it.start), last = outs[outs.length - 1], dm = outs.find((o) => o.m)?.m ?? null;
+      if (it.type !== 'custom' || !last || D < EDGE.starts[1] + EDGE.x + EDGE.tail || outs.some((o) => o.raw.some((f) => f.rule === 'stale'))) return;
+      const pl = plans.get(it.id);
+      const at = async (t) => { await S.seek(t); return S.measure({ hostId: `el-${it.id}`, W: pl ? pl.W : CANVAS[0], H: pl ? pl.H : CANVAS[1], ...(pl && pl.unstage ? { unstage: true } : {}) }); };
+      const tX = r3(it.end - EDGE.x), starts = [];
+      for (const s of EDGE.starts) if (s <= D - EDGE.x - EDGE.tail) starts.push({ t: s, m: await at(r3(it.start + s)) });   // 退場開始之後的不量
+      const x = dm ? await at(tX) : null;
+      last.raw.push(...judgeEdges({ starts, d: dm, x }, { item: it, tX, W: pl ? pl.W : CANVAS[0], H: pl ? pl.H : CANVAS[1] }));
+    };
+    const done = await poolOn(G.sessions, groups, async (S, g) => { const out = []; for (const j of g.jobs) out.push(await measureJob(S, j)); await edgeJob(S, g.it, out); return out; });
     for (const r of done.flat().sort((a, b) => a.t0 - b.t0)) {
       segs.get(r.id).samples.push(r.sample);
       raw.push(...r.raw);

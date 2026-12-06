@@ -30,7 +30,7 @@ import { writeAtomic } from './atomic.mjs';
 import { mapWords, keptSegments, wordsToSource } from './transcript-map.mjs';
 // 032 C9：剪乾淨用的函式在 lib/rough/（以前整包匯入 media.mjs，media.mjs 又動態匯入這支：循環）
 import { scanFresh, scan as scanMedia, scanSummary, blackDetectBg, blackCacheOf, refreshVoiceOnly } from './rough/scan.mjs';
-import { mainIsCurrent, joinMain, mainCandidates, screenJudge } from './rough/main-track.mjs';
+import { mainIsCurrent, joinMain, mainCandidates, screenJudge, parseVoiceSpeed } from './rough/main-track.mjs';
 import { readV1, aeSilenceAsync, WAIT_KEEP, WAIT_KEEP_MAX, waitKeep, scriptOrder, suggestOrder, editForLevel, CUT, parseCutsMd, setCutChecks, aeFailure, aeArgs } from './rough/cuts.mjs';
 import { cutpoints, cutCheck } from './rough/cutpoints.mjs';
 import { ngScan, chapterRows, ngSnap, utterances } from './rough/ngscan.mjs';
@@ -403,13 +403,14 @@ export async function prepFlow(P, flags = {}) {
 
   // 主軌
   const order = flags.order ?? null;
+  const voiceSpeed = parseVoiceSpeed(flags['voice-speed']);   // 096：旁白變速（沒寫＝沿用 main.json 記的）
   let joined = false, judge = [];
   const t0 = Date.now();
-  if (mainIsCurrent(P, order)) {
+  if (mainIsCurrent(P, order, voiceSpeed)) {
     detail('work/main.mp4 是最新的，不重接');
   } else {
     const logged = [];
-    joinMain(P, { order, log: (l) => { logged.push(l); detail(l); } });
+    joinMain(P, { order, voiceSpeed, log: (l) => { logged.push(l); detail(l); } });
     joined = true;
     judge = logged.filter((l) => /^assets\/screen\//.test(l));
   }

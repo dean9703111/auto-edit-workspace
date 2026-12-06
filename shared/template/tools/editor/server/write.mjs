@@ -596,7 +596,7 @@ function withTop(plan, key, value) {
 }
 
 const TOP_SAVED = new Set(['scenes', 'edit', 'look', 'theme', 'captionStyle', 'captionMarks', 'frame', 'speakerBox', 'pipCrop', 'bed', 'ending']);
-function surgicalText(planText, next, { edit, segIdx, tops = [], look, theme, captionStyle, captionMarks, frame, speakerBox, pipCrop, bed, ending }) {
+function surgicalText(planText, next, { edit, segIdx, tops = [], look, theme, captionStyle, captionMarks, frame, speakerBox, speakerCenter, pipCrop, bed, ending }) {
   const ind = detectIndent(planText);
   const nl = /\r\n/.test(planText) ? '\r\n' : '\n';
   const fix = (s) => s.replace(/\n/g, nl);
@@ -645,6 +645,7 @@ function surgicalText(planText, next, { edit, segIdx, tops = [], look, theme, ca
   if (theme !== undefined) topKey('theme', theme);
   if (look !== undefined) topKey('look', look);
   if (speakerBox !== undefined) topKey('speakerBox', speakerBox);
+  if (speakerCenter !== undefined) topKey('speakerCenter', speakerCenter);
   if (pipCrop !== undefined) topKey('pipCrop', pipCrop);
   for (const key of tops) {   // 原本就在的鍵原地換：多行的照多行排、一行的照一行
     const e = top.entries.find((x) => x.key === key);
@@ -795,7 +796,7 @@ export function applySave(planText, body, ctx = {}) {
   const captionMarks = same(next.captionMarks, plan.captionMarks) ? undefined : next.captionMarks ?? null;
   // 換框：speakerBox、pipCrop 是裁切後的座標，跟著換算（不用重量）
   const notes = [];
-  let speakerBox, pipCrop;
+  let speakerBox, speakerCenter, pipCrop;
   if (frame !== undefined) {
     next = withTop(next, 'frame', frame);
     // 從這一輪開始調框時的值換算（ctx.frameOrigin）：構圖頁自動存檔會存很多次，一次一次疊著算，夾到畫面邊的講者框回不來
@@ -805,6 +806,11 @@ export function applySave(planText, body, ctx = {}) {
       speakerBox = remapToFrame(from.speakerBox, old, frame, ctx.canvas, 'box');
       if (same(speakerBox, plan.speakerBox)) speakerBox = undefined;
       else { next = withTop(next, 'speakerBox', speakerBox); notes.push(`speakerBox 跟著新的框換算：[${from.speakerBox.join(', ')}] → [${speakerBox.join(', ')}]`); }
+    }
+    if (isNum(from.speakerCenter) && 'speakerCenter' in plan) {   // 096：講者頭部中心的 x 也是裁切後的座標
+      const { W } = ctx.canvas, F0 = old || [0, 0, W, ctx.canvas.H], F1 = frame || [0, 0, W, ctx.canvas.H];
+      const cx = Math.round(Math.min(Math.max(((F0[0] + (from.speakerCenter * F0[2]) / W) - F1[0]) * (W / F1[2]), 0), W));
+      if (cx !== plan.speakerCenter) { speakerCenter = cx; next = withTop(next, 'speakerCenter', cx); notes.push(`speakerCenter 跟著新的框換算：${from.speakerCenter} → ${cx}`); }
     }
     if (Array.isArray(from.pipCrop) && from.pipCrop.length === 4 && from.pipCrop.every(isNum)) {
       pipCrop = remapToFrame(from.pipCrop, old, frame, ctx.canvas, 'rect');
@@ -828,7 +834,7 @@ export function applySave(planText, body, ctx = {}) {
   const tops = Object.keys(next).filter((k) => !TOP_SAVED.has(k) && k in plan && !same(next[k], plan[k]));
   let text = null;
   if (edit || segIdx.length || tops.length || look !== undefined || theme !== undefined || captionStyle !== undefined || captionMarks !== undefined || frame !== undefined || bed !== undefined || ending !== undefined) {
-    try { text = surgicalText(planText, next, { edit, segIdx, tops, look, theme, captionStyle, captionMarks, frame, speakerBox, pipCrop, bed, ending }); } catch { text = null; }
+    try { text = surgicalText(planText, next, { edit, segIdx, tops, look, theme, captionStyle, captionMarks, frame, speakerBox, speakerCenter, pipCrop, bed, ending }); } catch { text = null; }
     if (text == null) {
       text = JSON.stringify(next, null, detectIndent(planText)) + '\n';
       if (/\r\n/.test(planText)) text = text.replace(/\n/g, '\r\n');

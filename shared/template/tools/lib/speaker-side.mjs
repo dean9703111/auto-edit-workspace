@@ -5,7 +5,8 @@
 //   sideLayout(box, C, { side, shift }) → { side, cx, cardSide, panelSide, shift, zh }
 //       cardSide ：下方字卡靠哪邊（講者在左 → 右；其他 → 左）
 //       panelSide：半螢幕的面板在哪邊（講者在左 → 右邊推入；其他 → 左邊推入）
-//       shift    ：講者（底片）移多少 px，正＝往右、負＝往左：移到「沒有面板的那一半」的中間，最多移半個面板寬的一半（再多底片的邊會露出來）
+//       shift    ：講者（底片）移多少 px，正＝往右、負＝往左：講者框中心移到「沒有面板的那一半」的中間。要移超過半寬的一半（480）時，
+//                  講者框移過去還在畫面裡才照算的移（096，最多半個畫面寬）；放不下就停在 480
 //       shift 給了數字（plan.json 的 sideShift）就照它（方向照 panelSide）
 
 export const SIDES = ['left', 'center', 'right'];
@@ -27,8 +28,14 @@ export function sideLayout(box, C = { W: 1920 }, { side = null, shift = null } =
   const panelSide = s === 'left' ? 'right' : 'left';
   const target = panelSide === 'left' ? W * 0.75 : W * 0.25;                       // 沒有面板的那一半的中間
   const snap = (v) => Math.round(v / GRID) * GRID;
-  let d = panelSide === 'left' ? Math.min(max, Math.max(0, target - cx)) : -Math.min(max, Math.max(0, cx - target));
+  // 096：以前最多移 max（半寬的一半 480）。講者框偏向面板那一邊時（EP2 框中心 896 → 要移 544），卡在 480 手臂會被面板切到；
+  //   移超過 480 以後講者框還在畫面裡（框的外緣不出畫面）就照算的移，最多半個畫面寬（面板蓋得住底片露出來的那一邊）
+  const want = panelSide === 'left' ? Math.max(0, target - cx) : Math.max(0, cx - target);
+  const room = !(Array.isArray(box) && box.length === 4) ? max : panelSide === 'left' ? W - box[2] : box[0];
+  const lim = want <= max ? max : Math.min(half, Math.max(max, room));
+  let d = panelSide === 'left' ? Math.min(lim, want) : -Math.min(lim, want);
   d = snap(d);
+  if (Math.abs(d) > lim) d = Math.sign(d) * Math.floor(lim / GRID) * GRID;   // 096：貼齊格線不能把講者框推出畫面
   if (typeof shift === 'number' && Number.isFinite(shift)) d = panelSide === 'left' ? Math.abs(shift) : -Math.abs(shift);
   const cardSide = s === 'left' ? 'right' : 'left';
   const zh = `講者位置：${SIDE_ZH[s]}（中心 x ${Math.round(cx)}）→ 字卡靠${SIDE_ZH[cardSide]}、半螢幕面板在${SIDE_ZH[panelSide]}、講者${d === 0 ? '不用移' : `${d > 0 ? '右' : '左'}移 ${Math.abs(d)}`}`;

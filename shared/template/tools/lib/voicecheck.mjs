@@ -318,6 +318,7 @@ export function speedOf(project, at = null) {
     const main = JSON.parse(fs.readFileSync(path.join(project, 'work', 'main.json'), 'utf8'));
     const voices = (main.clips || []).filter((c) => c.kind === 'voice');
     const pick = voices.find((c) => at == null || (at >= c.start && at < c.end)) || voices[0];
+    if (pick && Number.isFinite(pick.speed) && pick.speed > 0) return pick.speed;   // 096：--voice-speed 接主軌時變的速
     const m = pick && String(pick.file).match(/_x(\d+(?:\.\d+)?)\.[a-z0-9]+$/i);
     return m ? Number(m[1]) : 1;
   } catch { return 1; }

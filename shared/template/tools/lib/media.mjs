@@ -47,6 +47,7 @@ export const VIEW = { contain: [0, 0, 1920, 940], cover: [0, 0, 1920, 1080] };
 export const PIP_ZONE = CANVAS.landscape.pip.zone;   // 子母畫面外框禁入區 x1, y1, x2, y2
 const CAPTION_Y = 920;
 const MAX_FILE = [3840, 2160];
+const SEAM_MARK = 0.2;   // 096 紅框出現後還被上一段的退場蓋住超過幾秒才提醒
 const MARK = { pad: 6, sw: 4, draw: 0.4, out: 0.3, min: 0.5, hold: 1, max: 2, rx: 6 };
 const LENS = { delay: 0.28, pop: 0.6, back: 0.32, fade: 0.1, min: 1.2, zoom: 2, maxW: 1600, maxH: 720, cx: 960, cy: 450, border: 3, pad: 10, dflt: 3 };
 // 運鏡節奏（參考專案作者：「跳來跳去，眼睛受不了」→ 改慢推）：推近／拉回 ≥ 1.5 s，倍率 ≥ 2 時 ≥ 2.2 s；一段 ≤ 2 次（直式 portraitMax 次，start 不算）；相鄰兩框倍率比 ≤ 1.4
@@ -652,7 +653,7 @@ export function assetUsage(projectDir, scenes) {
 }
 
 const BADGE_WHY = '壓到右上角的小節角標';   // 說明卡、箭頭的位置避開小節角標時的理由
-export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null, steps: stepState = null, canvas = null, badge = null, frame = null, screenBg = 'black', waitLead = WAIT.lead, err, warn }) {
+export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null, steps: stepState = null, canvas = null, badge = null, frame = null, screenBg = 'black', waitLead = WAIT.lead, seamIn = null, err, warn }) {
   const m = it.media, seg = it.seg;
   m.bg = screenBg === 'white' ? 'white' : 'black';   // 070 錄影四周的底色（tape 的紙底不受影響）
   const s = it.start, e = it.end;
@@ -709,7 +710,7 @@ export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null,
   const toStage = (b) => stageOf(G, b);
   // 後面各節拆成收 mc 的小函式（032 C10）：段落、素材、畫面位置與共用的換算都放這裡，各節算出來的再掛回 mc。
   // 順序不能換：後面的節讀前面寫在 m 上的值（pieces、cams、marks、lenses…），✖／⚠ 的先後也照這個順序
-  const mc = { it, m, seg, sd, s, e, W, H, F, G, VX, VY, VW, VH, FX, FY, FW, FH, toStage, cues, tm, pipAt, icons, stepState, badge, waitLead, err, warn };
+  const mc = { it, m, seg, sd, s, e, seamIn, W, H, F, G, VX, VY, VW, VH, FX, FY, FW, FH, toStage, cues, tm, pipAt, icons, stepState, badge, waitLead, err, warn };
 
   mediaPieces(mc);
   Object.assign(mc, mediaHelpers(mc));        // tAt、inSeg、boxOf、keysOk
@@ -1276,7 +1277,7 @@ function parseCallouts({ seg, e, icons, keysOk, tAt, inSeg, boxOf, err }) {
 }
 
 // validateMedia 的一節：同一時間的紅框數、紅框在畫面上的位置與全程查擋到（m.marks）
-function markRects({ it, m, F, marks, callouts, camAt, toStage, pipAt, err, warn }) {
+function markRects({ it, m, s, seamIn, F, marks, callouts, camAt, toStage, pipAt, err, warn }) {
   // 同一時間的紅框（marks＋callouts 的框）≤ 2
   const frames = [...marks.map((x) => ({ at: x.at, until: x.until, co: false })), ...callouts.map((x) => ({ at: x.at, until: x.until, co: true }))];
   const crowded = new Set();
@@ -1294,8 +1295,16 @@ function markRects({ it, m, F, marks, callouts, camAt, toStage, pipAt, err, warn
     const rect = rectOf(mk.box);
     const told = new Set();
     const once = (key, text) => { if (!told.has(key)) { told.add(key); warn(text); } };
-    const check = (r, t, name, when = '') => {
-      const scr = toScreen(r, camAt(t));
+    // 096 一部分在外面：寫出哪一邊、超出多少、box 要縮多少。那一邊的框線整條在外面（超出 > 半個線寬）才提醒；只壓到半條線的不算
+    const cutOff = (name, when, over, where, cam) => {
+      const k = over.indexOf(Math.max(...over)), px = over[k], lim = (MARK.sw / 2) * cam.z;
+      if (px <= lim + 0.5) return;
+      const src = Math.ceil(px / cam.z / (k % 2 ? m.geo.ky : m.geo.kx));
+      once(`${name}o`, `${name}${when} 的${['左', '上', '右', '下'][k]}邊超出${where} ${Math.round(px)}px，框線被裁掉、缺一邊 → box 的${k % 2 ? '高' : '寬'}縮 ${src}px${k < 2 ? `（${k ? 'y' : 'x'} 也加 ${src}）` : ''}讓整個框在${where}裡，或調整 moves`);
+    };
+    const check = (r, t, name, when = '', cut = true) => {
+      const c0 = camAt(t);
+      const scr = toScreen(r, c0);
       const sb = [scr[0], scr[1], scr[0] + scr[2], scr[1] + scr[3]];
       if (F.pip && pipAt(t) && inter(sb, F.pip) > 0) once(`${name}p`, `${name}${when} 在畫面上會被右下角的子母畫面擋住 → 這段寫 "pip": false，或用 moves 把那一塊推到畫面中間`);
       else if (sb[3] > F.bottom) once(`${name}b`, `${name}${when} ${F.bottomWhy}（畫面 y > ${F.bottom}）→ 用 moves 把那一塊往上推，或換 fit`);
@@ -1304,11 +1313,20 @@ function markRects({ it, m, F, marks, callouts, camAt, toStage, pipAt, err, warn
       const S = F.win ? F.screen : null;
       if (S) {
         if (sb[2] <= S[0] || sb[0] >= S[2] || sb[3] <= S[1] || sb[1] >= S[3]) once(`${name}o`, `${name}${when} 整個跑到錄影框外（運鏡把它推出去了，紅框看不到）→ 調整 moves，或紅框的 until 提早到運鏡之前`);
-        else if (sb[0] < S[0] || sb[2] > S[2] || sb[1] < S[1] || sb[3] > S[3]) once(`${name}o`, `${name}${when} 有一部分在錄影框外（被裁掉；運鏡推太近，或框貼著素材的邊）→ 調整 moves 或紅框的時間`);
+        else if (cut && (sb[0] < S[0] || sb[2] > S[2] || sb[1] < S[1] || sb[3] > S[3])) cutOff(name, when, [S[0] - sb[0], S[1] - sb[1], sb[2] - S[2], sb[3] - S[3]], '錄影框', c0);
       } else if (sb[2] <= 0 || sb[0] >= F.W || sb[3] <= 0 || sb[1] >= F.H) once(`${name}o`, `${name}${when} 整個跑到畫面外（運鏡把它推出去了，紅框看不到）→ 調整 moves，或紅框的 until 提早到運鏡之前`);
-      else if (sb[0] < 0 || sb[2] > F.W || sb[1] < 0) once(`${name}o`, `${name}${when} 有一部分在畫面外（運鏡推太近）→ 調整 moves 或紅框的時間`);
+      else if (cut && (sb[0] < 0 || sb[2] > F.W || sb[1] < 0)) cutOff(name, when, [-sb[0], -sb[1], sb[2] - F.W, 0], '畫面', c0);
     };
-    check(rect, mk.at, `marks[${mk.i}]`);
+    // 096：出現那一刻運鏡還在走（紅框描 0.4 秒，鏡頭 0.3 秒後就停）→「一部分在外面」等鏡頭停了再判（EP2 m1302、m1801：停下來框就完整，以前照出現那一瞬間報）
+    const moving = m.cams.find((c) => c.t0 < mk.at - 1e-6 && c.t0 + c.dur > mk.at + 1e-6);
+    check(rect, mk.at, `marks[${mk.i}]`, '', !moving);
+    // 096 紅框出現時上一段的退場還蓋著（EP2 m0905：上一段的擦出和這段重疊 0.45 秒，紅框在第 0.015 秒出現、在畫面右邊，前 0.4 秒被蓋住）。
+    //   退場由左往右擦開、大致等速：框的右緣露出來的時刻＝重疊 × 右緣在畫面的比例；框出現後還要被蓋 SEAM_MARK 秒以上才提醒（框在左邊很快就露出來，不算）
+    if (seamIn && mk.at < seamIn.end - 1e-6) {
+      const scr = toScreen(rect, camAt(mk.at)), right = Math.min(F.W, Math.max(0, scr[0] + scr[2]));
+      const open = r3(s + (seamIn.end - s) * (right / F.W));
+      if (open - mk.at >= SEAM_MARK - 1e-6) warn(`marks[${mk.i}]（${fmt(mk.at)}）出現時上一段 ${seamIn.id} 的退場還蓋著它（要到 ${fmt(open)} 才整個露出來），紅框前 ${r3(open - mk.at)} 秒看不到 → at 延到 ${fmt(open)} 之後（這段開頭 +${Math.ceil((open - s) * 100) / 100} 秒；綁詞的話往後加，例："#N@詞+0.4"）`);
+    }
     const path = mk.path.map((p) => {
       const r = rectOf(p.box);
       check(r, r3(p.at + p.dur), `marks[${mk.i}].path[${p.k}]`);
@@ -1318,6 +1336,7 @@ function markRects({ it, m, F, marks, callouts, camAt, toStage, pipAt, err, warn
     const rectAt = (t) => { let r = rect; for (const p of path) { if (t < p.at) break; r = t >= p.at + p.dur ? p.rect : r.map((v, j) => v + (p.rect[j] - v) * ((t - p.at) / p.dur)); } return r; };
     const lastT = mk.until - MARK.out;
     const times = [...m.cams.filter((c) => c.t0 + c.dur > mk.at && c.t0 + c.dur < lastT).map((c) => c.t0 + c.dur)];
+    if (moving && moving.t0 + moving.dur >= lastT) times.push(r3(Math.max(mk.at, lastT - 0.01)));   // 鏡頭到框淡出都沒停：照淡出前那一刻判
     for (let t = mk.at + 0.5; t < lastT; t += 0.5) times.push(t);
     for (const t of times.sort((a, b) => a - b)) check(rectAt(t), t, `marks[${mk.i}]`, ` 在 ${fmt(t)}`);
     return { id: `mmk-${it.id}-${n + 1}`, i: mk.i, at: mk.at, until: mk.until, rect, sw: +(MARK.sw / c.z).toFixed(3), rx: +(MARK.rx / c.z).toFixed(2), path };
@@ -1785,6 +1804,7 @@ function mediaGuards(mc) {
   mediaPageTop(mc);
   markScroll(mc);
   mediaPrivacy(mc);
+  markUnderRedact(mc);
   slowScroll(mc);
   mediaHold(mc);
 }
@@ -1885,6 +1905,36 @@ function mediaPrivacy({ m, s, e, F, tm: tm0, srcAt, camAt, toStage, warn }) {
     }
     if (n * PRIVACY.step <= PRIVACY.tol + 1e-6) continue;
     warn(`${rec ? `錄影 ${r1(sa)}–${r1(sb)} 秒` : '圖片'}露出「${p.what}」[${p.box.join(', ')}]（完成影片 ${fmt(a)}–${fmt(b)}）沒有打碼 → 加 "redact": [{ "at": "+${r1(a - s)}", "until": "+${r1(b - s)}", "box": [${p.box.join(', ')}] }]`);
+  }
+}
+
+// 096 紅框框到糊掉的畫面、打碼太大（EP2 m0416：全螢幕模糊還沒收，紅框就框了底下的資料夾名；作者：「模糊只遮必要的部分」）
+//   (1) 紅框出現期間（每 REDACT_MARK.step 秒看一次）有打碼蓋住它 ≥ cover，而且打碼框比紅框大 ratio 倍以上（紅框框的是大片模糊裡的一小塊）：超過 tol 秒才提醒。
+//       紅框和打碼框差不多大＝故意框「這裡是配對碼（已遮）」（EP2 m1811），不提醒
+//   (2) 一個打碼框 ≥ 畫面的 big：幾乎整個畫面都糊掉
+export const REDACT_MARK = { cover: 0.5, ratio: 3, big: 0.4, step: 0.1, tol: 0.2 };
+function markUnderRedact({ m, s, W, H, marks, tm: tm0, warn }) {
+  if (!m.redact.length) return;
+  const tm = tm0 || TM_ID, moving = m.kind === 'video' && m.hold == null;
+  const r0 = tm.unmapStart(s), fl = flowOf(tm);
+  const fileAt = (t) => (m.retime ? r3(fl(tm.unmapStart(t)) - fl(r0)) : r3(m.in / m.speed + (fl(tm.unmapStart(t)) - fl(r0))));
+  const rdBox = (b) => xyxy([b[0] / m.file.sx, b[1] / m.file.sy, b[2] / m.file.sx, b[3] / m.file.sy]);
+  const on = (rd, t) => { if (!moving) return true; const ft = fileAt(t); return (rd.at == null || ft >= rd.at - 0.05) && (rd.until == null || ft <= rd.until + 0.05); };
+  for (const mk of marks || []) {
+    const mb = xyxy(mk.box), area = mk.box[2] * mk.box[3];
+    let worst = null;
+    for (const rd of m.redact) {
+      const rb = rdBox(rd.box), cov = inter(rb, mb) / area;
+      if (cov < REDACT_MARK.cover || (rb[2] - rb[0]) * (rb[3] - rb[1]) < REDACT_MARK.ratio * area) continue;
+      let a = null, b = null, n = 0;
+      for (let t = mk.at; t < mk.until - 1e-6; t = r3(t + REDACT_MARK.step)) if (on(rd, t)) { n++; a ??= t; b = Math.min(mk.until, t + REDACT_MARK.step); }
+      if (n * REDACT_MARK.step > REDACT_MARK.tol + 1e-6 && (!worst || cov > worst.cov)) worst = { rd, cov, a, b };
+    }
+    if (worst) warn(`marks[${mk.i}]（${fmt(mk.at)}–${fmt(mk.until)}）框的地方有 ${Math.round(worst.cov * 100)}% 被 redact[${worst.rd.i}] 打碼蓋住（${fmt(worst.a)}–${fmt(worst.b)}），框到的是糊掉的畫面 → redact[${worst.rd.i}] 的 until 收在紅框出現之前（"+${r1(mk.at - s)}" 之前），或把打碼框縮到只遮要遮的那一塊`);
+  }
+  for (const rd of m.redact) {
+    const b = rdBox(rd.box), pct = ((b[2] - b[0]) * (b[3] - b[1])) / (W * H);
+    if (pct >= REDACT_MARK.big) warn(`redact[${rd.i}] 蓋住畫面的 ${Math.round(pct * 100)}%（幾乎整個畫面都糊掉，觀眾看不到在操作什麼）→ 只遮必要的部分（帳號、金鑰、配對碼那一塊），而且要遮的內容出現時才遮；真的整個畫面都不能看就換一段素材`);
   }
 }
 

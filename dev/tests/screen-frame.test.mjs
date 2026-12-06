@@ -193,7 +193,7 @@ test('validateMedia＋mediaParts：可見區是框、推近塞滿框、標註和
   assert.match(html, new RegExp(`<div id="mtag-m1-1" class="mtag" style="left:159px;top:${y2 - 24 - 80}px"><div id="msteps-m1-1" class="msteps">`));
   // 紅框推到框外：⚠ 說被框裁掉（下緣也算，字幕在框外）
   const b = run({ id: 'm2', type: 'media', src: 'assets/screen/v.mp4', fit: 'cover', marks: [{ at: '+0.5', until: '+2', box: [0, 1040, 300, 40] }] }, DEF);
-  assert.ok(b.warns.some((m) => /marks\[0\] 有一部分在錄影框外（被裁掉/.test(m)), b.warns.join('\n'));
+  assert.ok(b.warns.some((m) => /marks\[0\] 的[左下]邊超出錄影框 \d+px，框線被裁掉、缺一邊 → box 的[寬高]縮 \d+px/.test(m)), b.warns.join('\n'));
   // 右側步驟清單、tape 不套框
   const sd = run({ id: 'm3', type: 'media', src: 'assets/screen/v.mp4', side: { title: '步驟', items: [{ at: '+1', text: '一' }] } }, DEF);
   assert.equal(sd.m.frame.win, undefined);

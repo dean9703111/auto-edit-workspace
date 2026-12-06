@@ -85,6 +85,7 @@ node shared/template/tools/status.mjs --project projects/<專案>
 | 「可以」「清單沒問題，繼續」「改好了」 | 步驟 2 |
 | 「第 3 列不要剪」這類指名修改 | `node shared/template/tools/media.mjs cuts --project projects/<專案> --keep 3 --said "使用者原話"`（要剪的列用 `--cut 7`，兩個可以一起給）：改「剪」欄、記停點、印停點 ① 那兩行 |
 | 改主軌順序（「聲音檔放最前面」） | `prep --order "檔名1,檔名2" --again` → 重貼停點 ① |
+| 旁白要整份加速或放慢（「聲音快 1.1 倍」） | `prep --voice-speed 1.1 --again` → 重貼停點 ①。只變 `assets/voice/` 的聲音檔（音高不變），真人錄影不變；不要自己另外做變速的檔。之後不寫沿用，改回原速寫 `--voice-speed 1`。已經做好動畫：① 通過後跑 `rough --again --remap-plan` |
 | 有補錄要插進旁白中間 | 檔名後加 `@起-迄` 只取一段，同一支可切成前後兩段：`--order "a.mp4,旁白.mp3@0-577.7,補錄.aac@2.1-32.4,旁白.mp3@603.4-,b.mp4"` |
 | 「不用停」 | `prep --skip-stop`（待確認的列不剪） |
 
@@ -97,7 +98,7 @@ node shared/template/tools/status.mjs --project projects/<專案>
 | `⚠ 初剪後還有 N 處贅字（照預設沒剪）：…` | 照貼給使用者，他要剪才剪；照常往下做 | — |
 | 使用者說尾音被切 | `node shared/template/tools/media.mjs rough --project projects/<專案> --edit "audio:-26dB" --again` | 還切到改 `-30dB` |
 | 使用者說自言自語、小聲的雜音沒剪掉 | 同一條改 `--edit "audio:-16dB" --again` | 回報 |
-| plan.json 已經用 `#N` 時字幕改動 ✖ | 同一條加 `--remap-plan` | 回報 |
+| plan.json 已經用 `#N` 時字幕改動 ✖ | 同一條加 `--remap-plan`（時間軸沒換照時間換句號；多剪一刀、換聲音、變速讓時間軸換了就照字換，工具自己判斷）。它印的 ⚠（換算了哪些秒數、拿掉哪幾筆 `edit.cuts`）照貼進回報 | 回報 |
 | `✖ work/rough.mp4 有 N 段黑畫面（共 Ns）原片同位置不黑 → 初剪壞了…` | 照它印的做，不要自己改 ffmpeg 或 auto-editor 參數 | 停下來回報：指令、錯誤原文、已經試過什麼 |
 | `✖ 剪輯沒有啟動成功`（editor.mjs） | 讀 log 最後幾行；停點那一行的網址改寫 `work/cuts.md`，請使用者直接改「剪」欄 | 照樣停點 ①，回報附 log 原文 |
 | 工具中途 ✖ 又看不懂 | 停下來回報指令、✖ 原文、`work/.jobs/<prep 或 rough>-detail.log` 最後 20 行；不要拆開單獨跑 `media.mjs main`、`ng-scan`、`ng-snap`、`srt-align`、`cutpoints` | — |

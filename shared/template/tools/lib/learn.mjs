@@ -62,7 +62,7 @@ function rulesOf(md) {
   if (at < 0) return [];
   const texts = [ls[at].trim().replace(/^建議改規則[：:]\s*/, '')];
   for (let i = at + 1; i < ls.length && /^\s*-\s+/.test(ls[i]); i++) texts.push(ls[i].replace(/^\s*-\s+/, ''));
-  return texts.map((x) => x.trim()).filter((x) => x && x !== '無' && !/^（(原話有|沒有寫)/.test(x));
+  return texts.map((x) => x.trim()).filter((x) => x && !/^無(?:$|[（(。，,：:\s])/.test(x) && !/^（(原話有|沒有寫)/.test(x));   // 096：「無（…說明）」也是沒有（EP2 r6 被當成一條待問的規則）
 }
 function changedOf(md) {
   const out = [];

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseSrt } from './srt.mjs';
-import { rqKindOf, rqTime, rqSpan, rqTitle, rqWhat, rqShown, rqFile, rqIsImage, rqStamp } from './requests-md.mjs';
+import { rqKindOf, rqTime, rqSpan, rqTitle, rqWhat, rqShown, rqFile, rqIsImage, rqStamp, rqAround } from './requests-md.mjs';
 import { projectRel, readRounds, brandVars } from './learn.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { listFillSpecs } from './custom-fill.mjs';
@@ -67,17 +67,23 @@ export function siteSegments(P, check, plan, { only = null, round = null, names 
   const cuts = check?.edit?.cuts || [];
   const cues = (() => { try { return parseSrt(fs.readFileSync(P.srt, 'utf8')); } catch { return []; } })();
   const rel = projectRel(P.root, P.project);
+  const namesOfSeg = (sc) => {
+    const type = sc.type ?? 'scene', def = type === 'scene' ? findSceneDef(names.scenes, sc.scene) : type === 'fx' ? findFxDef(names.fx, sc.fx) : null;
+    return { zh: def?.zh, customZh: sc.template ? names.custom.get(sc.template) : undefined, image: type === 'media' ? rqIsImage(sc.src) : undefined };
+  };
+  const outOfItem = (it) => (it.out && Number.isFinite(it.out.start) ? [it.out.start, it.out.end] : [outOf(it.start, cuts), outOf(it.end, cuts)]);
+  // 096 前後段：照全片算（--only、--round 只放幾段時，前後段還是全片的那兩段）
+  const all = (check?.items || []).filter((x) => byId.has(x.id)).map((x) => ({ id: x.id, start: x.start, what: rqWhat(byId.get(x.id), namesOfSeg(byId.get(x.id))), out: outOfItem(x) }));
   const segs = items.map((it) => {
     const sc = byId.get(it.id), type = sc.type ?? 'scene', kind = rqKindOf(type);
-    const def = type === 'scene' ? findSceneDef(names.scenes, sc.scene) : type === 'fx' ? findFxDef(names.fx, sc.fx) : null;
-    const image = type === 'media' ? rqIsImage(sc.src) : undefined;
-    const n = { zh: def?.zh, customZh: sc.template ? names.custom.get(sc.template) : undefined, image };
-    const out = it.out && Number.isFinite(it.out.start) ? [it.out.start, it.out.end] : [outOf(it.start, cuts), outOf(it.end, cuts)];
+    const n = namesOfSeg(sc), image = n.image;
+    const out = outOfItem(it);
     const shown = type === 'media' ? `${image ? '圖片' : '錄影'}：${String(sc.src || '').split('/').pop()}` : rqShown(sc, n);
     return {
       id: it.id, type, kind, badge: type === 'media' ? (image ? '圖片' : '錄影') : type === 'custom' ? '動畫' : '字卡',
       title: rqTitle(sc) || shown, shown, what: rqWhat(sc, n), file: rqFile(sc, rel), out, time: rqTime(out), span: rqSpan(sc),
       subs: cues.filter((c) => c.end > it.start + 0.05 && c.start < it.end - 0.05).map((c) => ({ n: c.n, text: c.text })),
+      ...rqAround(all, it.id),
     };
   }).sort((a, b) => a.out[0] - b.out[0]);
   return { segs, scope };

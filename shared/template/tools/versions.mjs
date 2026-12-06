@@ -23,6 +23,8 @@
  *       有 ✖ 就停（結束碼 1，版本和停點都不記），改完再跑一次；連續 6 次沒過印「→ 停手」。finish 之後看截圖不對，改完也是再跑一次（使用者回覆之前都算同一輪）。
  *       改到的段存版本時，audit 拼好的完成態圖複製成那一版的 預覽.jpg（不 render）。
  *       begin --requests 開的這一輪：修改單上有改到的段在剪輯台標「已改完」，沒改到的標「失敗」（理由取 r<N>.md「改了哪幾段」那一列，沒有就寫「這段沒有改動」）。
+ *       沒改到但算「已改完」的兩種（096）：只在這段起點前、段尾後 1.5 秒內加了或拿掉 edit.cuts（只剪聲音、動畫沒動）；
+ *       使用者指的東西其實在別段時，AI 在「改了哪幾段」寫「- <修改單那段>：改在 <實際改的段>，<改了什麼>」，那一段這輪有改就算改完。
  *       「改到」除了 plan.json 那一段，也比：情境段手改過的動畫檔（compositions/<段>-<情境>.html）、模板段的動畫檔、
  *       plan.json 第一層 moods（情緒點）與 edit（剪掉、音量、接點、自己加的音效）落在這段時間內的項目（「改了哪幾段」寫「手改 compositions/…」「情緒點 #19@系統 改了」）。
  *       --preview：改之後的版本也出預覽.mp4，上一版也有預覽時出比較影片（使用者要比較影片才加）。--no-change：確定這輪不用改（不然段都和改之前一樣會 ✖）。
@@ -675,7 +677,10 @@ export function listAll(P, only = null) {
 
 // ---------- 回饋輪（begin、finish）：一輪回饋的備份、紀錄、驗證都由工具做，AI 只改 plan.json 和看截圖 ----------
 const ROUND_PH = '（versions.mjs finish 會填）';
-const RULE_RE = /以後|每次|全部|一律|都要|都改/;
+const NEAR_CUT = 1.5;   // 096：剪段離段起點／段尾這麼近（秒）就算這一段的（只剪聲音、動畫沒動的修改單）
+// 096：「全部」拿掉（EP2 r3「全部完成後再…」把 160 段都標成可能是規則、r6「模糊不用全部」也中）；補上每集、之後都、未來都、預設。
+// 前面是「不用／不要／不必／不需要」的不算（「不用每次」是在說不要這樣做）
+const RULE_RE = /(?<!不用|不要|不必|不需要)(?:以後|每次|每一?集|之後都|未來都|一律|都要|都改|預設)/;
 const STOP4 = STOP.final, STOP5 = STOP.editor;
 export const ROUND = { maxExtra: 8, maxGlobal: 5, maxErrors: 20, lineCap: 300, sheetCells: 24, sheetGap: 4 };
 
@@ -754,7 +759,8 @@ function editSection(md, title, fn) {
 
 const ruleWord = (say) => RULE_RE.exec(say)?.[0] ?? null;
 // texts：每段自己的原話（055 F1：修改單那一段的描述），沒有就用整輪的 say
-const classRows = (say, ids, first, texts = {}) => ids.map((id, i) => { const s = texts[id] || say; return `| ${first + i} | ${clip(cellOf(s) || '（同一輪）', 40)} | ${ruleWord(s) ? '可能是規則，請確認' : '個案'} | ${id} | ${ROUND_PH} |`; });
+// 096：整輪同一句原話的段，第二列起寫「（同上）」（EP2 r3 同一句抄了 160 列）；規則／個案照那一句判
+const classRows = (say, ids, first, texts = {}) => ids.map((id, i) => { const s = texts[id] || say, dup = i > 0 && !texts[id] && !texts[ids[i - 1]] && !!cellOf(s); return `| ${first + i} | ${dup ? '（同上）' : clip(cellOf(s) || '（同一輪）', 40)} | ${ruleWord(s) ? '可能是規則，請確認' : '個案'} | ${id} | ${ROUND_PH} |`; });
 function feedbackSkeleton(n, say, ids, quotes = [], texts = {}) {
   const rule = ruleWord([say, ...Object.values(texts)].join('\n'));
   return [`# 回饋 r${n}（${now()}）`, '', '## 原話', '', `「${say}」`, ...quotes, '', '## 分類', '',
@@ -764,7 +770,7 @@ function feedbackSkeleton(n, say, ids, quotes = [], texts = {}) {
 }
 function feedbackAdd(md, say, ids, quotes = [], texts = {}) {
   let out = md;
-  if (say || quotes.length) out = editSection(out, '原話', (b) => [...b, ...(say ? [`「${say}」`] : []), ...quotes.filter((q) => !b.includes(q))]);
+  if (say || quotes.length) out = editSection(out, '原話', (b) => [...b, ...(say && !b.includes(`「${say}」`) ? [`「${say}」`] : []), ...quotes.filter((q) => !b.includes(q))]);   // 096：同一句不抄兩次（EP2 r1）
   if (ids.length) out = editSection(out, '分類', (b) => {
     const last = b.reduce((k, l, i) => (l.trim().startsWith('|') ? i : k), -1);
     const nRows = b.filter((l) => /^\|\s*\d+\s*\|/.test(l.trim())).length;
@@ -1078,8 +1084,9 @@ export function finishRound(P, flags = {}, log = console.log, steps = {}) {
 // begin --requests 開的這一輪：修改單上每一段在剪輯台標「已改完」或「失敗」（AI 不用另外跑 editor.mjs --requests-state）
 //   有改到（或拿掉）＝已改完；plan.json 沒有的段（要新增的 t<秒>）看 r<N>.md「改了哪幾段」有沒有那一列（不是「沒做」開頭）；
 //   沒改到＝失敗，理由取 AI 在 r<N>.md 寫的那一列，沒有就寫「這段沒有改動」
+//   096：沒改到但算改完的：只在這段旁邊剪了聲音；AI 寫「- <段>：改在 <別段>，<改了什麼>」而且那一段這輪有改（使用者指的東西其實在隔壁段）
 const rowMap = (sec) => new Map([...String(sec).matchAll(/^- (\S+?)：(.+)$/gm)].map((m) => [m[1], m[2].trim()]));
-function reportRequests(P, round, name, { auto, removed, aiRows, rows }) {
+function reportRequests(P, round, name, { auto, removed, aiRows, rows, near = {} }) {
   const q = requestsInfo(P.project);
   // 這輪開始後使用者又複製了新的修改單：這輪還沒寫進新修改單的段被帶著走（carried），照舊用開輪那一版回報；
   // 又寫進新修改單的段（使用者又改了）不回報，留給下一輪。同一輪接著照新修改單改（begin --requests 兩次）：每一批各自用自己那一版回報
@@ -1095,7 +1102,13 @@ function reportRequests(P, round, name, { auto, removed, aiRows, rows }) {
   for (const { id, rev } of mine) {
     let ok, msg;
     if (removed.includes(id)) { ok = true; msg = '這段從 plan.json 拿掉了'; }
-    else if (id in auto) { ok = auto[id] != null; msg = ok ? rows.get(id) ?? auto[id] : aiRows.get(id) ?? '這段沒有改動'; }
+    else if (id in auto) {
+      // 096：這段自己沒動也算改完的兩種：只在旁邊剪了聲音（near）；AI 寫「- <段>：改在 <別段>，…」而且那一段這輪真的改了
+      const ai = aiRows.get(id) ?? '', via = /^改在\s*([A-Za-z0-9_-]+)/.exec(ai)?.[1] ?? null;
+      const viaOk = !!via && via !== id && (auto[via] != null || !!near[via] || removed.includes(via));
+      ok = auto[id] != null || !!near[id] || viaOk;
+      msg = auto[id] != null ? rows.get(id) ?? auto[id] : near[id] ? rows.get(id) ?? near[id] : ai || '這段沒有改動';
+    }
     else { const row = rows.get(id); ok = !!row && !/^沒(做|有改)/.test(row); msg = row ?? '這段沒有改動'; }
     doRequestsStatus({ P }, { state: ok ? 'done' : 'failed', revision: rev, ids: [id], message: clip(msg, 300), round: name });
     (ok ? done : failed).push({ id, msg });
@@ -1259,6 +1272,18 @@ function finishOnce(P, flags = {}, log = console.log, steps = {}) {
 
   // 5. r<N>.md：分類的改法、改了哪幾段、驗證
   const auto = {}, verText = {};
+  // 096：動畫沒動、只在這段旁邊剪了聲音（剪段剛好落在段起點前、段尾後 NEAR_CUT 秒內，aroundOf 不算在這段裡）。
+  //   EP2 r14 s2007「前面多了一次這些」：剪了卻記成「沒有改」，剪輯台修改單也標成失敗
+  const cutsOf = (p) => (Array.isArray(p?.edit?.cuts) ? p.edit.cuts.filter((c) => Array.isArray(c) && c.length >= 2 && c.every((x) => typeof x === 'number')) : []);
+  const cutDiff = bak ? [...cutsOf(plan).filter((c) => !cutsOf(bak).some((o) => o[0] === c[0] && o[1] === c[1])).map((c) => ({ c, how: '加' })),
+    ...cutsOf(bak).filter((c) => !cutsOf(plan).some((o) => o[0] === c[0] && o[1] === c[1])).map((c) => ({ c, how: '拿掉' }))] : [];
+  const cutT = cutDiff.length && info.some((s) => s.same) ? segTimes(P) : null;
+  const near = {};
+  for (const s of info) {
+    const r = s.same ? cutT?.items.get(s.id) : null;
+    const hit = r ? cutDiff.filter(({ c }) => c[0] < r[1] + NEAR_CUT && c[1] > r[0] - NEAR_CUT) : [];
+    if (hit.length) near[s.id] = `動畫沒動；緊鄰這段的 edit.cuts（剪掉）${hit.map(({ c, how }) => `${how} ${JSON.stringify(c)}`).join('、')}`;
+  }
   for (const s of info) {
     const v = saved.get(s.id);
     if (s.same) { auto[s.id] = null; continue; }
@@ -1290,8 +1315,8 @@ function finishOnce(P, flags = {}, log = console.log, steps = {}) {
     const isRemoved = removed.includes(c[3]);
     if (c.length < 5 || !(c[3] in auto || isRemoved)) return l;
     // 只換工具寫的：範本那一行、上次自動填的；AI 自己寫的改法不蓋
-    if (![ROUND_PH, '沒有改', cellOf(prevAuto[c[3]] ?? ROUND_PH)].includes(c[4])) return l;
-    c[4] = isRemoved ? '這段從 plan.json 拿掉了' : cellOf(auto[c[3]] ?? '沒有改');
+    if (![ROUND_PH, '沒有改', cellOf(prevAuto[c[3]] ?? ROUND_PH)].includes(c[4]) && !c[4].startsWith('動畫沒動；緊鄰這段的 edit.cuts')) return l;
+    c[4] = isRemoved ? '這段從 plan.json 拿掉了' : cellOf(auto[c[3]] ?? near[c[3]] ?? '沒有改');
     return `| ${c.join(' | ')} |`;
   }));
   md = editSection(md, '改了哪幾段', (body) => {
@@ -1304,7 +1329,8 @@ function finishOnce(P, flags = {}, log = console.log, steps = {}) {
     };
     for (const s of info) {
       // 沒改到：AI 先寫了「- <段>：沒做，<理由>」就留著（剪輯台修改單的失敗理由），沒寫才由工具填
-      if (auto[s.id] == null) { if (!/^沒做/.test(aiRows.get(s.id) ?? '')) put(s.id, `- ${s.id} 沒有改（和改之前一樣）`, null); }
+      // 096：「- <段>：改在 <別段>，…」也留著（使用者指的東西其實在隔壁那一段：那一段有改，這張修改單就算改完）
+      if (auto[s.id] == null) { if (near[s.id]) { if (!aiRows.has(s.id)) put(s.id, `- ${s.id}：${near[s.id]}`, null); } else if (!/^(沒做|改在)/.test(aiRows.get(s.id) ?? '')) put(s.id, `- ${s.id} 沒有改（和改之前一樣）`, null); }
       else put(s.id, `- ${s.id}：${auto[s.id]}（${verText[s.id]}）`, verText[s.id]);
     }
     for (const id of removed) put(id, `- ${id}：這段從 plan.json 拿掉了`, null);
@@ -1328,7 +1354,7 @@ function finishOnce(P, flags = {}, log = console.log, steps = {}) {
   if (!url) notes.push(`⚠ 剪輯台沒開起來，拿不到完成影片預覽網址 → 跑 node shared/template/tools/editor.mjs --project ${pj(P)}，把它印的「完成影片預覽：」網址填進停點那一行`);
   const stopLine = stopLines.final(url || '<完成影片預覽網址>');
   if (flags.prerender) S.prerender(P, flags);
-  const rq = round.requests ? reportRequests(P, round, name, { auto, removed, aiRows, rows: rowMap(sectionText(md, '改了哪幾段')) }) : null;
+  const rq = round.requests ? reportRequests(P, round, name, { auto, removed, aiRows, near, rows: rowMap(sectionText(md, '改了哪幾段')) }) : null;
   if (rq?.warn) notes.push(rq.warn);
   if (rq?.note) notes.push(rq.note);
 

@@ -183,7 +183,7 @@ test('手機確認頁 UI：390 寬；點標籤、寫描述、勾重新設計會�
     const copied = await page.waitForFunction(() => window.__copied).then((h) => h.jsonValue());
     const D = JSON.parse(/<script type="application\/json" id="siteData">(.*?)<\/script>/s.exec(fs.readFileSync(r.file, 'utf8'))[1]);
     const seg = (id) => D.segs.find((s) => s.id === id);
-    const item = (s, x) => ({ id: s.id, label: s.title, what: s.what, file: s.file, out: s.out, span: s.span, gap: false, kind: s.kind, subs: s.subs, ...x });
+    const item = (s, x) => ({ id: s.id, label: s.title, what: s.what, file: s.file, out: s.out, span: s.span, gap: false, kind: s.kind, subs: s.subs, prev: s.prev, next: s.next, ...x });
     const stamp = /^（(.+) 從手機確認頁複製）$/m.exec(copied)[1];
     assert.equal(copied, RQ.rqMarkdown({ project: 'projects/ep', stamp, source: '手機確認頁', pasted: true, items: [
       item(seg('s01'), { tags: ['文字少一點'], note: '只留三個字', redo: false }), item(seg('x02'), { tags: [], note: '', redo: true }),

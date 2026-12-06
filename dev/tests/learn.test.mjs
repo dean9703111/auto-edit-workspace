@@ -138,6 +138,15 @@ test('learn.md：原話同類歸在一起、建議改規則合併計次並標「
   assert.match(r.line, /^照這集的調整紀錄學我的習慣（projects\/ep\/work\/feedback\/learn\.md）：照 auto-edit-review 的 references\/learn-habits\.md 做.*第一步跑 node shared\/template\/tools\/versions\.mjs learn --project "projects\/ep"$/);
 });
 
+test('096 learn.md：建議改規則寫「無（…說明）」「無 （…）」「無。」都是沒有；「無」開頭的一句話是規則', (t) => {
+  const { root, p } = threeRounds(t);
+  const f = path.join(p, 'work', 'feedback', 'r3.md'), body = fs.readFileSync(f, 'utf8');
+  assert.match(body, /^建議改規則[：:]/m);
+  const rules = (line) => { fs.writeFileSync(f, body.replace(/^建議改規則[：:].*$/m, `建議改規則：${line}`)); return L.writeLearn({ root, project: p, now: new Date('2026-11-19T12:00:00') }).counts.rules; };
+  for (const none of ['無', '無（「全部」是這一段的改法）', '無 （只有這一段）', '無 (only this one)', '無。']) assert.equal(rules(none), 3, none);
+  assert.equal(rules('無障礙字幕每集都要開'), 4);
+});
+
 test('learn：沒有回饋、沒有手改時每節寫「（沒有）」；字幕沒有基準時說明、改用最早的 rough.srt.bak', (t) => {
   const { root, p } = workspace(t);
   const md = L.buildLearn({ root, project: p }).md;

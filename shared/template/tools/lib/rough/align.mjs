@@ -292,9 +292,11 @@ export function clausesFromSrt(cues) {
 //   #N@詞 → 新字幕裡有這個詞、離舊句最近的那一句（詞找不到就退成時間 ⚠）；#Ne → 結尾 ±0.15 秒有新句結尾就 #Me；
 //   其他 → 同一個秒數：±0.3 秒內有新句開頭就綁那一句，否則落在的那一句＋差。
 //   段落有 anchor、from 是句首（#N）時：from 改綁含 anchor 的新句開頭（±3 秒內），整段的其他時間跟著平移；別段寫同一個 "#N" 的（例前一段的 to）也一起換，0 秒相接不會斷。
-export function refMapper(oldCues, newCues, { overrides = new Map(), segShift = new Map() } = {}) {
+// 096 base＝{ cues（還沒搬的舊字幕）, map（舊秒數 → 新秒數） }：oldCues 是已經搬到新時間軸的舊字幕時給（remapPlanByText），偏移先加在舊時間上再換算
+export function refMapper(oldCues, newCues, { overrides = new Map(), segShift = new Map(), base = null } = {}) {
   const notes = [];
   const byN = new Map(oldCues.map((c) => [c.n, c]));
+  const rawN = base ? new Map(base.cues.map((c) => [c.n, c])) : null;
   const at = (T) => newCues.find((c) => T >= c.start - 1e-6 && T < c.end - 1e-6) ?? newCues.find((c) => c.start >= T) ?? newCues[newCues.length - 1];
   const asTime = (T) => {
     const s0 = newCues.map((c) => ({ c, d: Math.abs(c.start - T) })).sort((x, y) => x.d - y.d)[0];
@@ -311,17 +313,19 @@ export function refMapper(oldCues, newCues, { overrides = new Map(), segShift = 
       const near = (c) => (c.end > o.start - 1e-6 && c.start < o.end + 1e-6 ? 0 : Math.min(Math.abs(c.start - o.start), Math.abs(c.end - o.end)));
       const hit = newCues.filter((c) => k && normText(c.text).includes(k)).sort((x, y) => near(x) - near(y))[0];
       if (hit && near(hit) < 15) return { ...r, n: hit.n };
-      const T = refTime(fmtRef(r), oldCues) ?? o.start;
+      const tRaw = base ? refTime(fmtRef(r), base.cues) : null;
+      const T = base ? (tRaw != null ? base.map(tRaw) : o.start) : refTime(fmtRef(r), oldCues) ?? o.start;
       notes.push(`${id}：${fmtRef(r)} 的「${r.kw}」在新字幕找不到 → 改成時間 ${fmtRef(asTime(T))}（到剪輯台或 plan.json 換成新字幕裡的詞）`);
       return asTime(T);
     }
-    const T = (r.end ? o.end : o.start) + (r.off || 0) + (segShift.get(id) || 0);
+    const raw = rawN?.get(r.n);
+    const T = (raw && r.off ? base.map((r.end ? raw.end : raw.start) + r.off) : (r.end ? o.end : o.start) + (r.off || 0)) + (segShift.get(id) || 0);
     if (r.end) { const e = newCues.find((c) => Math.abs(c.end - T) < 0.15); if (e) return { n: e.n, end: true, off: 0 }; }
     return asTime(T);
   };
   return { map, notes, newCues };
 }
-export function remapPlanByTime(plan, oldCues, newCues) {
+export function remapPlanByTime(plan, oldCues, newCues, { base = null } = {}) {
   const overrides = new Map(), segShift = new Map();
   for (const seg of Array.isArray(plan?.scenes) ? plan.scenes : []) {
     const r = seg && typeof seg.anchor === 'string' && typeof seg.from === 'string' ? parseRef(seg.from) : null;
@@ -333,7 +337,7 @@ export function remapPlanByTime(plan, oldCues, newCues) {
     overrides.set(`#${r.n}`, { n: hit.n, end: false, off: 0 });
     segShift.set(seg.id, hit.start - o.start);
   }
-  const mp = refMapper(oldCues, newCues, { overrides, segShift });
+  const mp = refMapper(oldCues, newCues, { overrides, segShift, base });
   let out = mapPlanTimes(plan, (r, id) => mp.map(r, id));
   // 章節轉場的 at 只能寫 "#N"（該章第一句）：照時間換成 "#282-2.99" 這種時（字幕避開了章節前的停頓），收回成那一句
   if (Array.isArray(out?.scenes) && out.scenes.some((sg, i) => sg && typeof sg.at === 'string' && sg.at !== plan.scenes[i]?.at)) {
@@ -354,6 +358,126 @@ export function remapPlanByTime(plan, oldCues, newCues) {
     }
   }
   return { plan: out, notes: mp.notes, mapper: mp };
+}
+// ---------- 096：換聲音、變速、剪法變了之後，照字把舊時間換到新時間 ----------
+// rough.mp4 重剪後時間軸換了（多剪一刀後面全部往前、主軌換成另一份錄音、整份 1.1 倍），「照時間換句號」會整片錯位
+// （EP2 換聲音：#102@結果 → #113+1.196，整份只能丟掉、用臨時腳本照字重對）。講稿的字大多沒變，所以照字對：
+//   1. 新舊字幕各攤成一串字（normText），每個字的時間＝在那一則裡照字數比例
+//   2. 兩邊都只出現一次的 G 個連續字當錨點（照順序取最長的一串），錨點之間的小段用 alignSeq 逐字對
+//   3. 對得上的字＝控制點（舊秒數 → 新秒數），之間線性內插；頭尾照整體的快慢比例外推
+// cover＝舊字幕有幾成的字對得上；shift＝控制點新舊秒數差的中位數；rate＝新／舊的整體快慢（1.1 倍速 ≈ 0.909）；
+// same＝時間軸沒換（只是重新斷句）：看新舊都是「一則的第一個字」的那些字（兩邊的秒數都是準的），差超過 far 秒的不到 moved 成；
+//   這種字不到 exact 個才看全部的字（差超過 farAll 秒的比例）。不看中位數：只在片尾多剪一刀，一半以上的字沒動，後面的句號照時間換還是全錯
+export const WARP = { gram: 8, cells: 4e6, minCover: 0.5, cutTol: 0.15, cutPct: 0.2, far: 0.5, farAll: 0.75, moved: 0.02, exact: 5 };
+function cueChars(cues) {
+  const out = [];
+  for (const c of cues) {
+    const cs = [...normText(c.text)], d = (c.end - c.start) / (cs.length || 1);
+    cs.forEach((ch, k) => out.push({ c: ch, a: c.start + k * d, b: c.start + (k + 1) * d, first: k === 0 }));
+  }
+  return out;
+}
+export function timeWarp(oldCues, newCues) {
+  const A = cueChars(oldCues), B = cueChars(newCues), G = WARP.gram;
+  const grams = (S) => { const m = new Map(); for (let i = 0; i + G <= S.length; i++) { let k = ''; for (let j = 0; j < G; j++) k += S[i + j].c; m.set(k, m.has(k) ? -1 : i); } return m; };
+  const ga = grams(A), gb = grams(B), pairs = [];
+  for (const [k, i] of ga) { if (i < 0) continue; const j = gb.get(k); if (j != null && j >= 0) pairs.push([i, j]); }
+  pairs.sort((x, y) => x[0] - y[0]);
+  // 照 j 取最長遞增的一串（耐心排序）
+  const tails = [], prev = new Array(pairs.length).fill(-1);
+  pairs.forEach(([, j], p) => {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]][1] < j) lo = mid + 1; else hi = mid; }
+    if (lo > 0) prev[p] = tails[lo - 1];
+    tails[lo] = p;
+  });
+  const chain = [];
+  for (let p = tails.length ? tails[tails.length - 1] : -1; p >= 0; p = prev[p]) chain.push(pairs[p]);
+  chain.reverse();
+  // 對得上的字（舊 i → 新 j）：錨點那 G 個字，加上錨點之間逐字對到、字一樣的
+  const match = [];
+  const between = (i0, i1, j0, j1) => {
+    const n = i1 - i0, m = j1 - j0;
+    if (n <= 0 || m <= 0 || (n + 1) * (m + 1) > WARP.cells) return;
+    const { map, same } = alignSeq(A.slice(i0, i1).map((x) => x.c), B.slice(j0, j1).map((x) => x.c));
+    for (let k = 0; k < n; k++) if (map[k] >= 0 && same[k]) match.push([i0 + k, j0 + map[k]]);
+  };
+  let ai = 0, bj = 0;
+  for (const [i, j] of chain) {
+    if (i < ai || j < bj) continue;   // 和上一個錨點重疊（連續的 G 字錨點）：那幾個字已經收了
+    between(ai, i, bj, j);
+    for (let k = 0; k < G; k++) match.push([i + k, j + k]);
+    ai = i + G; bj = j + G;
+  }
+  between(ai, A.length, bj, B.length);
+  // 控制點：每個字的起點、終點；不能往回。舊的往後、新的沒動＝那一段新的沒有（剪掉了）；舊的沒動、新的往後＝新的多了一段
+  const pts = [];
+  const push = (x, y) => { const p = pts[pts.length - 1]; if (!p || (x > p[0] + 1e-6 && y >= p[1] - 1e-6) || (Math.abs(x - p[0]) <= 1e-6 && y > p[1] + 1e-6)) pts.push([x, Math.max(y, p ? p[1] : y)]); };
+  for (const [i, j] of match) { push(A[i].a, B[j].a); push(A[i].b, B[j].b); }
+  const exact = match.filter(([i, j]) => A[i].first && B[j].first).map(([i, j]) => Math.abs(B[j].a - A[i].a));
+  const allD = match.map(([i, j]) => Math.abs(B[j].a - A[i].a));
+  const moved = exact.length >= WARP.exact ? exact.filter((d) => d > WARP.far).length / exact.length : allD.length ? allD.filter((d) => d > WARP.farAll).length / allD.length : 0;
+  const cover = A.length ? match.length / A.length : 0;
+  const diffs = pts.map(([x, y]) => Math.abs(y - x)).sort((x, y) => x - y);
+  const shift = diffs.length ? diffs[diffs.length >> 1] : 0;
+  const first = pts[0], last = pts[pts.length - 1];
+  const rate = pts.length >= 2 && last[0] - first[0] > 1 ? (last[1] - first[1]) / (last[0] - first[0]) : 1;
+  const map = (T) => {
+    if (!pts.length) return T;
+    if (T <= first[0]) return Math.max(0, first[1] - (first[0] - T) * rate);
+    if (T >= last[0]) return last[1] + (T - last[0]) * rate;
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid][0] <= T) lo = mid; else hi = mid; }
+    const [x0, y0] = pts[lo], [x1, y1] = pts[hi];
+    return x1 - x0 < 1e-9 ? y1 : y0 + (T - x0) / (x1 - x0) * (y1 - y0);
+  };
+  return { map, cover: r3(cover), shift: r3(shift), rate: r3(rate), points: pts.length, moved: r3(moved), same: moved < WARP.moved };
+}
+// plan.json 的句號照字換到新字幕：舊字幕整份搬到新時間軸（timeWarp），再照原本那一套找句號（#N@詞 跟詞走、#N 落在哪一句、#Ne 句尾）；
+//   "#N+秒" 的偏移先加在舊時間上再換算（變速時偏移跟著縮放）。段落寫成秒數的 from／to／at、第一層 edit 的 cuts／gains／joins／sfx（rough.mp4 的秒數）也換算，
+//   列進 notes 請人檢查（換了聲音的話，原本剪掉的重複那幾個字可能已經不存在）。
+export function remapPlanByText(plan, oldCues, newCues, { warp = timeWarp(oldCues, newCues) } = {}) {
+  // 句尾取「剛好結束前」：下一句緊接著、中間新的多了一段時，句尾留在那一段前面
+  const moved = oldCues.map((c) => { const a = r3(warp.map(c.start)); return { ...c, start: a, end: r3(Math.max(warp.map(c.end - 1e-4), a)) }; });
+  const res = remapPlanByTime(plan, moved, newCues, { base: { cues: oldCues, map: warp.map } });
+  const notes = [...res.notes];
+  let out = res.plan;
+  const w = (t) => r3(warp.map(t));
+  // 段落寫成秒數的起訖（剪輯台拖過、沒對到字幕的）
+  const secs = [];
+  if (Array.isArray(out?.scenes)) {
+    const scenes = out.scenes.map((sg) => {
+      if (!sg || typeof sg !== 'object') return sg;
+      let n = null;
+      for (const k of ['from', 'to', 'at']) if (typeof sg[k] === 'number' && Number.isFinite(sg[k])) { n ??= { ...sg }; n[k] = w(sg[k]); secs.push(`${sg.id ?? '?'}.${k}`); }
+      return n ?? sg;
+    });
+    if (secs.length) out = { ...out, scenes };
+  }
+  if (secs.length) notes.push(`寫成秒數的起訖照字換算到新時間軸：${secs.slice(0, 8).join('、')}${secs.length > 8 ? ` 等 ${secs.length} 個` : ''}（build 的 ⚠ 有點到再調）`);
+  // edit（rough.mp4 的秒數）
+  const ed = out?.edit;
+  if (ed && typeof ed === 'object' && !Array.isArray(ed)) {
+    const next = { ...ed }, did = [];
+    if (Array.isArray(ed.cuts) && ed.cuts.length) {
+      // 同一份錄音（只是多剪一刀、整份變速）：剪掉的那一段換算後長度＝原本 × 快慢；差很多＝那一段換了錄音，原本剪掉的重複多半已經不在，
+      //   照字內插出來的範圍會剪到正常的字 → 拿掉、列出來（留著重複聽得出來，剪錯字救不回來）
+      const all = ed.cuts.filter((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite));
+      const cuts = [], gone = [];
+      for (const [a, b] of all) {
+        const na = w(a), nb = w(b), want = (b - a) * warp.rate;
+        if (nb - na >= 0.05 && Math.abs((nb - na) - want) <= Math.max(WARP.cutTol, WARP.cutPct * want)) cuts.push([na, nb]); else gone.push(`${clock2(a)}–${clock2(b)}`);
+      }
+      next.cuts = cuts; did.push(`cuts ${cuts.length} 筆${gone.length ? `（另外 ${gone.length} 筆拿掉了：那一段新的錄音不一樣長，原本剪掉的重複多半已經不在；舊時間 ${gone.slice(0, 6).join('、')}${gone.length > 6 ? '…' : ''} → 還聽得到重複就再剪一次）` : ''}`);
+    }
+    if (Array.isArray(ed.gains) && ed.gains.length) { next.gains = ed.gains.map((g) => (g && Number.isFinite(g.from) && Number.isFinite(g.to) ? { ...g, from: w(g.from), to: w(g.to) } : g)); did.push(`gains ${ed.gains.length} 筆`); }
+    for (const k of ['joins', 'sfx']) if (Array.isArray(ed[k]) && ed[k].length) { next[k] = ed[k].map((x) => (x && Number.isFinite(x.at) ? { ...x, at: w(x.at) } : x)); did.push(`${k} ${ed[k].length} 筆`); }
+    if (did.length) { out = { ...out, edit: next }; notes.push(`edit 的秒數照字換算到新時間軸：${did.join('、')} → 剪掉的範圍逐筆聽一次（node shared/template/tools/build.mjs 的 ⚠ 會點出剪點旁邊還有停頓的）`); }
+    const left = Object.keys(ed).filter((k) => !['cuts', 'gains', 'joins', 'sfx', 'fadeIn', 'fadeOut', 'volume', 'level'].includes(k) && ed[k] != null && typeof ed[k] === 'object');
+    if (left.length) notes.push(`edit.${left.join('、edit.')} 沒有換算（工具不知道裡面哪些是 rough.mp4 的秒數）→ 自己檢查`);
+  }
+  if (warp.cover < WARP.minCover) notes.unshift(`新舊字幕只有 ${Math.round(warp.cover * 100)}% 的字對得上（講稿改很多？）：句號是照對得上的字內插的，可能不準 → 逐段看 build 的 ⚠，不對就從備份的 plan.json 重排`);
+  return { plan: out, notes, mapper: res.mapper, warp };
 }
 // 重點字幕的句號照時間換：新的一則有一半以上落在舊的重點字幕裡，或舊的重點字幕有一半以上落在新的這一則裡，就是重點
 // （一則拆成兩則：兩則都是；兩則併成一則：併完也是；只是起迄微調：照舊）。舊句號不在舊字幕裡的拿掉
@@ -503,10 +627,10 @@ export function srtAlign(P, { dryRun = false, remapPlan = false, max = ALIGN.max
   const planText = fs.existsSync(planFile) ? fs.readFileSync(planFile, 'utf8') : null;
   const needRemap = planText != null && hasRefs(planText);
   if (dryRun) {
-    log(`--dry-run：只印不寫。${needRemap ? `work/hyperframes/plan.json 已經用到句號（#N）→ 寫回時要加 --remap-plan（照時間把 #N 換到新句號，先備份 plan.json）` : '去掉 --dry-run 就寫回 work/rough.srt（原檔先備份成 rough.srt.align-<時間戳>）'}`);
+    log(`--dry-run：只印不寫。${needRemap ? `work/hyperframes/plan.json 已經用到句號（#N）→ 寫回時要加 --remap-plan（把 #N 換到新句號：時間軸沒換照時間，換了照字，先備份 plan.json）` : '去掉 --dry-run 就寫回 work/rough.srt（原檔先備份成 rough.srt.align-<時間戳>）'}`);
     return { ...res, written: false, warnings: warns, summary };
   }
-  if (needRemap && !remapPlan) throw new Error(`work/hyperframes/plan.json 已經用到句號（#N），重新斷句後句號會全部位移 → 加 --remap-plan 再跑一次（照時間把 plan.json 的 #N 換到新句號，plan.json 先備份）`);
+  if (needRemap && !remapPlan) throw new Error(`work/hyperframes/plan.json 已經用到句號（#N），重新斷句後句號會全部位移 → 加 --remap-plan 再跑一次（把 plan.json 的 #N 換到新句號：時間軸沒換照時間，換了照字，plan.json 先備份）`);
   let backup = null;
   if (srtText != null) { backup = backupPath(srtFile, now, 'align'); fs.copyFileSync(srtFile, backup); }
   const eol = srtText && srtText.includes('\r\n') ? '\r\n' : '\n';
@@ -517,14 +641,20 @@ export function srtAlign(P, { dryRun = false, remapPlan = false, max = ALIGN.max
   let remap = null;
   if (needRemap) {
     const plan = JSON.parse(planText);
-    remap = remapPlanByTime(plan, remapFrom ?? oldCues, cues);
+    // 096：rough 重剪之後時間軸可能換了（多剪一刀、換聲音、變速；重剪之前的字幕＝remapFrom，沒給就是還在檔案裡的那一份）：照字換；時間軸沒換（只是重新斷句）照舊照時間換
+    const from = remapFrom ?? oldCues;
+    const warp = from?.length ? timeWarp(from, cues) : null;
+    const byText = !!warp && !warp.same && warp.points >= 2;
+    remap = byText ? remapPlanByText(plan, from, cues, { warp }) : remapPlanByTime(plan, from, cues);
     const pb = backupPath(planFile, now, 'align');
     fs.copyFileSync(planFile, pb);
     const indent = (planText.match(/\n([ \t]+)"/) || [, '  '])[1];
     let out = JSON.stringify(remap.plan, null, indent) + '\n';
     if (/\r\n/.test(planText)) out = out.replace(/\n/g, '\r\n');
     writeAtomic(planFile, out);
-    log(`plan.json 的句號照時間換到新字幕；原檔備份在 ${posix(path.relative(P.project, pb))}`);
+    log(byText
+      ? `plan.json 的句號照字換到新字幕（rough.mp4 的時間軸換了：${Math.round(warp.moved * 100)}% 的句子開頭移了超過 ${WARP.far} 秒、差的中位數 ${warp.shift} 秒、快慢 ×${warp.rate}，${Math.round(warp.cover * 100)}% 的字對得上）；原檔備份在 ${posix(path.relative(P.project, pb))}`
+      : `plan.json 的句號照時間換到新字幕；原檔備份在 ${posix(path.relative(P.project, pb))}`);
     // 032 B6：拍點正本在 work/designs/ 的段（內容設計動畫、手改的模板段、手寫 src）：動畫檔的 P.at('#N…') 和鏡位腳本「講到」欄一起換。
     // owner 照重對之前的 plan 判斷（模板段的動畫檔是照舊的 slots 產生的）；照 plan.json 產生的段下次 build 自己會跟上
     const hf = path.join(work, 'hyperframes');
