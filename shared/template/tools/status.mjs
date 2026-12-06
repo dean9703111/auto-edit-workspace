@@ -713,7 +713,7 @@ export function collectRuleNotes(root) {
       if (at < 0) continue;
       const texts = [ls[at].trim().replace(/^建議改規則[：:]\s*/, '')];
       for (let i = at + 1; i < ls.length && /^\s*-\s+/.test(ls[i]); i++) texts.push(ls[i].replace(/^\s*-\s+/, ''));
-      for (const t of texts.map((x) => x.trim()).filter((x) => x && x !== '無' && !/^（(原話有|沒有寫)/.test(x))) out.push({ text: t, project: name, round: f.slice(0, -3), from: `projects/${name} ${f.slice(0, -3)}` });
+      for (const t of texts.map((x) => x.trim()).filter((x) => x && !/^無(?:$|[（(。，,：:\s])/.test(x) && !/^（(原話有|沒有寫)/.test(x))) out.push({ text: t, project: name, round: f.slice(0, -3), from: `projects/${name} ${f.slice(0, -3)}` });
     }
   }
   return out;

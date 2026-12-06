@@ -15,7 +15,7 @@ import { SimPreview, PlayerPreview } from './preview.js';
 import { soundOf, liveStrip, liveOk } from './live-sound.mjs';
 import { QUOTE, QUOTE_SIZE, QUOTE_LS, QUOTE_GAP, quoteParse, quoteBox, quoteHeight, quoteGap, quoteLineSpacing, quoteDefaultWidth, clampQuotePos, jySize, jyWidth } from './ending-layout.mjs';
 import { openMenu, closeMenu } from './menu.js';
-import { RQ_TAGS, RQ_REDO, RQ_REDO_NOTE, rqKindOf, rqTime, rqSpan, rqWhat, rqShown, rqFile, rqCommand as rqCommandOf, rqMarkdown as rqMarkdownOf, rqStamp } from '/lib/requests-md.mjs';
+import { RQ_TAGS, RQ_REDO, RQ_REDO_NOTE, rqKindOf, rqTime, rqSpan, rqWhat, rqShown, rqFile, rqCommand as rqCommandOf, rqMarkdown as rqMarkdownOf, rqStamp, rqAround, rqInsertPath } from '/lib/requests-md.mjs';
 import { CAP_LOOKS, CAP_FONTS, CAP_WEIGHTS, CAP_SIZE, CAP_DEFAULT, sanitizeCaptionStyle, resolveCaptionStyle, captionGeom, captionRootVars, captionFontFace, describeCaptionStyle, CAP_VARS, CAP_LIFT, clampLift, describeLift, parseCaptionMarks, fmtCaptionMarks, markWords } from '/lib/caption-style.mjs';
 
 const $ = (s) => document.querySelector(s);
@@ -4359,19 +4359,33 @@ function gapInfo(id) {
   return { start, end, subs: app.cues.filter((c) => c.end > start + 0.05 && c.start < end - 0.05) };
 }
 // 一段的資訊：名稱、動畫是什麼、完成影片時間、plan.json 的起訖、對應字幕
+function rqNames(sc) {
+  const type = segType(sc);
+  const def = type === 'scene' ? findSceneDef(app.server?.schema?.scenes, sc.scene) : type === 'fx' ? findFxDef(app.server?.schema?.fx, sc.fx) : null;
+  return { zh: def?.zh, customZh: customDef(sc)?.zh, image: type === 'media' ? app.mediaSeg(sc.id)?.kind === 'image' : undefined };
+}
+// 096 前後段：照時間排，這段（或這個空檔，start＝空檔起點）前面、後面那一段是什麼（修改單每段都帶，剪輯台也顯示、可以點過去）
+function rqNear(id, start = null) {
+  const tm = timing(app.edit);
+  const L = app.itemsView.filter((x) => x.id !== id && sceneById(x.id)).map((x) => ({ id: x.id, start: x.start, end: x.end }));
+  const me = app.itemsView.find((x) => x.id === id);
+  L.push({ id, start: start ?? me?.start ?? 0, end: null });
+  L.sort((a, b) => a.start - b.start);
+  const i = L.findIndex((x) => x.id === id);
+  const full = (x) => { const sc = sceneById(x.id); return { id: x.id, start: x.start, what: sc ? rqWhat(sc, rqNames(sc)) : '', out: x.end == null ? null : [outOf(x.start, tm), outOf(x.end, tm)] }; };
+  return rqAround([L[i - 1], L[i], L[i + 1]].filter(Boolean).map(full), id);
+}
 function rqInfo(id) {
   const it = app.itemsView.find((x) => x.id === id), sc = sceneById(id);
   if (!sc && /^t\d+$/.test(id)) {
     const g = gapInfo(id);
-    return { id, it: { start: g.start, end: g.end }, sc: null, type: 'gap', gap: true, label: '這裡只有講者，想加畫面', what: '沒有卡片的講解（想加畫面）', shown: '這裡只有講者', file: null, out: [outOf(g.start, timing(app.edit)), outOf(g.end, timing(app.edit))], span: `${fmtTC(g.start)} → ${fmtTC(g.end)}`, subs: g.subs };
+    return { id, ...rqNear(id, g.start), it: { start: g.start, end: g.end }, sc: null, type: 'gap', gap: true, label: '這裡只有講者，想加畫面', what: '沒有卡片的講解（想加畫面）', shown: '這裡只有講者', file: null, out: [outOf(g.start, timing(app.edit)), outOf(g.end, timing(app.edit))], span: `${fmtTC(g.start)} → ${fmtTC(g.end)}`, subs: g.subs };
   }
   if (!sc) return null;
-  const type = segType(sc);
-  const def = type === 'scene' ? findSceneDef(app.server?.schema?.scenes, sc.scene) : type === 'fx' ? findFxDef(app.server?.schema?.fx, sc.fx) : null;
-  const names = { zh: def?.zh, customZh: customDef(sc)?.zh, image: type === 'media' ? app.mediaSeg(id)?.kind === 'image' : undefined };
+  const type = segType(sc), names = rqNames(sc);
   const subs = it ? app.cues.filter((c) => c.end > it.start + 0.05 && c.start < it.end - 0.05) : [];
   // 修改單寫從工作區根目錄起算的路徑（rqFile）：AI 在根目錄執行，不用猜相對誰
-  return { id, it, sc, type, label: it?.title || it?.label || '', what: rqWhat(sc, names), shown: rqShown(sc, names), file: rqFile(sc, app.server?.project?.dir || ''),
+  return { id, ...rqNear(id), it, sc, type, label: it?.title || it?.label || '', what: rqWhat(sc, names), shown: rqShown(sc, names), file: rqFile(sc, app.server?.project?.dir || ''),
     out: it ? [outOf(it.start, timing(app.edit)), outOf(it.end, timing(app.edit))] : null, span: rqSpan(sc), subs };
 }
 // 存檔、剪貼簿複製、AI 生成是三件事，只有 API 的回報代表 AI 已開始。
@@ -4447,6 +4461,11 @@ function rqStateHtml(id) {
   const status = rqStatus(r);
   return `<div class="rq-state ${status.cls}" role="status"><span class="ip-note">${esc(status.detail)}</span>${del}</div>`;
 }
+// 096 前後段（點了跳過去）：使用者要改的東西常常其實在隔壁那一段
+function rqNearHtml(inf) {
+  const one = (k, x) => (x ? `<span>${k} <button class="rq-near-go" data-rq="go" data-id="${esc(x.id)}" data-tip="跳到這一段">${esc(x.id)}</button> ${esc(x.what)}</span>` : '');
+  return inf.prev || inf.next ? `<div class="rq-near">${one('前一段', inf.prev)}${one('後一段', inf.next)}</div>` : '';
+}
 function rqTopHtml(id) {
   const inf = id ? rqInfo(id) : null;
   if (!inf) return '<p class="ip-note">在時間軸或「段落」分頁點一段，在這裡點想怎麼改、或自己寫（直接存）；可以累積很多段，最後一起複製給 AI。</p>';
@@ -4454,11 +4473,11 @@ function rqTopHtml(id) {
   const redo = rqKind(inf.sc) === 'anim' ? `<label class="rq-redo"><input type="checkbox" data-rq="redo"${req?.redo ? ' checked' : ''}> ${RQ_REDO}</label>
     <p class="ip-note">${RQ_REDO_NOTE}</p>` : '';
   // 對應字幕預設收起：選項比字幕重要，小視窗也要一眼看到
-  return `<div class="rq-seg"><div class="t">${esc(inf.it?.title || inf.label)}</div><div class="m">${esc(inf.shown)}<br>完成影片 ${rqTime(inf.out)}　${esc(inf.id)}</div></div>
+  return `<div class="rq-seg"><div class="t">${esc(inf.it?.title || inf.label)}</div><div class="m">${esc(inf.shown)}<br>完成影片 ${rqTime(inf.out)}　${esc(inf.id)}</div>${rqNearHtml(inf)}</div>
     ${inf.subs.length ? `<details class="rq-subwrap"><summary>這段的字幕（${inf.subs.length} 句）</summary><ul class="rq-subs">${inf.subs.map((c) => `<li><span class="n">#${c.n}</span>${esc(c.text)}</li>`).join('')}</ul></details>` : '<p class="ip-note">這段時間沒有字幕</p>'}
     <div class="rq-tags" role="group" aria-label="想怎麼改">${RQ_TAGS[rqKind(inf.sc)].map((t) => `<button class="toggle small${on.includes(t) ? ' on' : ''}" data-rq="tag" data-t="${esc(t)}" aria-pressed="${on.includes(t)}">${esc(t)}</button>`).join('')}</div>
     ${redo}
-    <textarea id="rqNote" rows="4" placeholder="自己描述（選填）：例如「三個步驟改成手機畫面一步步亮起」">${esc(app.requests.find((x) => x.id === id)?.note || '')}</textarea>
+    <textarea id="rqNote" rows="4" placeholder="自己描述（選填）：例如「三個步驟改成手機畫面一步步亮起」。圖片、影片可以直接拖進來，會變成路徑">${esc(app.requests.find((x) => x.id === id)?.note || '')}</textarea>
     <div id="rqState">${rqStateHtml(id)}</div>`;
 }
 // 三個分頁（待改／生成中／已改完）：貼齊面板上緣、三格等寬，一次只列一種，不用往下捲找（作者：要往下滑不好操作、要貼合上方不要懸浮）
@@ -4564,7 +4583,7 @@ const rqCommand = (pending = rqPending()) => rqCommandOf(app.server?.project?.di
 function rqMarkdown() {
   const items = rqPending().map((r) => {
     const i = rqInfo(r.id);
-    return i ? { ...r, label: i.label, what: i.what, file: i.file, out: i.out, span: i.span, gap: !!i.gap, kind: rqKind(i.sc), subs: i.subs } : { ...r, missing: true };
+    return i ? { ...r, label: i.label, what: i.what, file: i.file, out: i.out, span: i.span, gap: !!i.gap, kind: rqKind(i.sc), subs: i.subs, prev: i.prev, next: i.next } : { ...r, missing: true };
   });
   return rqMarkdownOf({ project: app.server?.project?.dir || '', stamp: rqStamp(), items });
 }
@@ -4939,6 +4958,46 @@ $('#rqBody').addEventListener('input', (e) => {
   renderRequests();
 });
 $('#btnRequests').addEventListener('click', () => setRequestsOpen($('#requests').hidden, false));
+// 096 圖片、影片拖進修改單：描述裡插入它的路徑。瀏覽器不給路徑，所以把檔名、大小、修改時間交給伺服器去找（專案資料夾 → 桌面、下載、文件、圖片、影片）；只找路徑，不複製、不存檔
+const rqHasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+let rqDragDepth = 0, rqAttaching = false;
+async function rqAttach(files) {
+  const id = $('#rqTop').dataset.id;
+  if (!id) { toast('先在時間軸點一段，再把檔案拖進修改單', 'warn', 4500); return; }
+  if (rqAttaching) { toast('上一個檔還在找，等它好了再拖', 'warn', 3000); return; }
+  rqAttaching = true;
+  const ta = $('#rqNote');
+  let pos = ta && document.activeElement === ta ? ta.selectionStart : null, added = 0;
+  try {
+    for (const f of files) {
+      const found = await api('POST', '/api/requests/attach/find', { name: f.name, size: f.size, modified: f.lastModified });
+      if (!found.ok) { toast(`${f.name}：${found.data?.message || found.status}`, 'err', 8000); continue; }
+      if (!found.data.found) { toast(`找不到 ${f.name} 放在這台電腦的哪裡（瀏覽器不給路徑；找過專案資料夾和桌面、下載、文件、圖片、影片）→ 把它的完整路徑貼進描述：檔案總管按住 Shift 按右鍵 →「複製路徑」，Mac 按住 Option 按右鍵 →「拷貝路徑名稱」`, 'warn', 14000); continue; }
+      const file = found.data.path;
+      const ins = rqInsertPath(app.requests.find((x) => x.id === id)?.note || '', file, pos);
+      rqEdit(id, (r) => { r.note = ins.note; });
+      pos = ins.caret; added++;
+      toast(found.data.assets ? `${f.name}：路徑寫進描述了` : `${f.name}：路徑寫進描述了（給 AI 參考；要放進影片的素材，先放進專案的 assets/images/ 或 assets/screen/ 再拖）`, 'ok', found.data.assets ? 4000 : 8000);
+    }
+  } finally { rqAttaching = false; }
+  if (!added) return;
+  if (rqTab !== 'pend') rqSetTab('pend');
+  $('#rqTop').dataset.id = '';   // 輸入框整個重畫（正在打字時 renderRequests 不動它）
+  renderRequests();
+  const t2 = $('#rqNote');
+  if (t2 && pos != null) { t2.focus(); t2.setSelectionRange(pos, pos); }
+}
+{
+  const pane = $('#requests');
+  const off = () => { rqDragDepth = 0; pane.classList.remove('is-dragover'); };
+  pane.addEventListener('dragenter', (e) => { if (!rqHasFiles(e)) return; e.preventDefault(); rqDragDepth++; pane.classList.add('is-dragover'); });
+  pane.addEventListener('dragover', (e) => { if (!rqHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; });
+  pane.addEventListener('dragleave', (e) => { if (!rqHasFiles(e)) return; if (--rqDragDepth <= 0) off(); });
+  pane.addEventListener('drop', (e) => { if (!rqHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); off(); rqAttach([...(e.dataTransfer?.files || [])]); });
+  // 拖到修改單外面：不讓瀏覽器把整頁換成那個檔（沒存的修改會不見）
+  document.addEventListener('dragover', (e) => { if (rqHasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => { if (!rqHasFiles(e)) return; e.preventDefault(); toast('檔案請拖到右邊的「修改單」（先點一段），會變成路徑寫進描述', 'warn', 4500); });
+}
 
 document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;

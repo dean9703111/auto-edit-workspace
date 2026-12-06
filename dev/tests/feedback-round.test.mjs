@@ -916,3 +916,65 @@ test('versions.mjs done：照修改單改的一輪，回來一段就 build、寫
   V.beginRound(c.P, {}, ['s12'], '改 s12', logTo(c));
   assert.throws(() => V.doneSegs(c.P, {}, ['s12'], () => {}, stepsOf().steps), /不是照剪輯台修改單開的/);
 });
+
+// ---------- 096：EP2 回饋紀錄的雜訊（r1 原話重複、r3 同一句抄 160 列又全標成規則、r14 剪了聲音記成沒有改、r13 改在隔壁段標成失敗） ----------
+test('096 begin：「全部」「不用每次」不算規則字眼；同一句原話第二列起寫（同上）；接著同一輪同一句不重抄', () => {
+  const p = mk(); const c = ctxOf(p);
+  const a = V.beginRound(c.P, {}, ['s05', 's08', 's12'], '節奏變 1.1 倍，全部完成後再加音效', logTo(c));
+  assert.equal(a.rule, null, '「全部完成後」不是規則');
+  let cls = sectionOf(read(p, 'work/feedback/r1.md'), '分類');
+  assert.match(cls, /^\| 1 \| 節奏變 1\.1 倍，全部完成後再加音效 \| 個案 \| s05 \|/m);
+  assert.match(cls, /^\| 2 \| （同上） \| 個案 \| s08 \|/m);
+  assert.match(cls, /^\| 3 \| （同上） \| 個案 \| s12 \|/m);
+  assert.match(cls, /建議改規則：無/);
+  // 同一輪、同一句再 begin 一次（加段）：原話只有一行
+  V.beginRound(c.P, {}, ['s15'], '節奏變 1.1 倍，全部完成後再加音效', logTo(c));
+  assert.equal(sectionOf(read(p, 'work/feedback/r1.md'), '原話').match(/節奏變 1\.1 倍/g).length, 1);
+  // 規則字眼
+  const rule = (say) => { const q = mk(); return V.beginRound(ctxOf(q).P, {}, ['s05'], say, () => {}).rule; };
+  assert.equal(rule('模糊不用全部，部分就好'), null);
+  assert.equal(rule('不用每次都確認'), null, '前面是「不用」');
+  assert.equal(rule('Logo 要一致，現在每次使用的不完全相同'), '每次');
+  assert.equal(rule('每集都放左邊'), '每集');
+  assert.equal(rule('之後都用這個版型'), '之後都');
+});
+
+test('096 finish：只在段旁邊剪了聲音算這一段改了（剪輯台標已改完）；「改在 <別段>」那一段有改也算改完；建議改規則「無（…）」不當成待問的規則', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 && '沒有 ffmpeg' }, async () => {
+  const { collectRuleNotes } = await imp('status.mjs');
+  const p = mk([
+    { id: 's05', scene: 'quote', from: '#1', to: '#2e', slots: { text: '小毛病' } },
+    { id: 's08', scene: 'concept', from: '#3', to: '#4e', slots: { text: '第二張' } },
+    { id: 's09', scene: 'concept', from: '#5', to: '#5e', slots: { text: '第三張' } },
+  ]);
+  fs.copyFileSync(ROUGH20(), path.join(p, 'work', 'rough.mp4'));
+  editPlan(p, (j) => { j.edit = { cuts: [] }; });
+  touch(p, 'work/feedback/editor-requests.md', ['# 剪輯台修改單', '', '## 1. s08　概念', '- 描述：要改的不是動畫，而是裁減聲音，前面多了一次這些', '', '## 2. s05　金句', '- 描述：模糊範圍太大了', ''].join('\n'), 120);
+  const c = ctxOf(p);
+  V.beginRound(c.P, { requests: true }, [], '', logTo(c));
+  V.beginRound(c.P, {}, ['s09'], '', logTo(c));   // 實際要改的是隔壁的 s09
+  // s08：剪段在 #3 起點（8 秒）前面的空檔；s05：沒動，改在 s09
+  editPlan(p, (j) => { j.edit.cuts.push([7.55, 7.95]); seg(j, 's09').slots.text = '只遮名字'; });
+  const f = path.join(p, 'work', 'feedback', 'r1.md');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/(## 改了哪幾段\n\n)（versions\.mjs finish 會填）/, '$1- s05：改在 s09，模糊縮成只遮名字').replace(/^建議改規則：.*$/m, '建議改規則：無（「全部」是這一段的改法，不是每集的規則）'));
+  const log = [];
+  const r = V.finishRound(c.P, {}, (l) => log.push(l), stepsOf().steps);
+  assert.equal(r.ok, true, log.join('\n'));
+  const md = read(p, 'work/feedback/r1.md'), done = sectionOf(md, '改了哪幾段');
+  assert.match(done, /^- s08：動畫沒動；緊鄰這段的 edit\.cuts（剪掉）加 \[7\.55,7\.95\]$/m);
+  assert.match(done, /^- s05：改在 s09，模糊縮成只遮名字$/m, 'AI 寫的那一列留著');
+  assert.doesNotMatch(done, /s08 沒有改|s05 沒有改/);
+  assert.match(sectionOf(md, '分類'), /\| s08 \| 動畫沒動；緊鄰這段的 edit\.cuts（剪掉）加 \[7\.55,7\.95\] \|/);
+  const q = E.requestsInfo(p);
+  assert.deepEqual([q.states.s08.state, q.states.s05.state], ['done', 'done'], '都不是失敗');
+  assert.match(q.states.s05.message, /改在 s09/);
+  // 偏好掃描：整個工作區的「建議改規則」裡沒有這一條
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-root-')); tmps.push(root);
+  fs.mkdirSync(path.join(root, 'projects', 'a', 'work', 'feedback'), { recursive: true });
+  fs.copyFileSync(f, path.join(root, 'projects', 'a', 'work', 'feedback', 'r1.md'));
+  assert.deepEqual(collectRuleNotes(root), []);
+  // 「無」後面空一格、半形括號、句號也是沒有；「無」開頭的一句話（無障礙…）是規則，要留著
+  const dir = path.join(root, 'projects', 'a', 'work', 'feedback'), body = fs.readFileSync(f, 'utf8');
+  const put = (name, line) => fs.writeFileSync(path.join(dir, name), body.replace(/^建議改規則：.*$/m, `建議改規則：${line}`));
+  put('r2.md', '無 （只有這一段）'); put('r3.md', '無 (only this one)'); put('r4.md', '無。'); put('r5.md', '無障礙字幕每集都要開');
+  assert.deepEqual(collectRuleNotes(root).map((x) => [x.round, x.text]), [['r5', '無障礙字幕每集都要開']]);
+});

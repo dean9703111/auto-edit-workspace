@@ -42,19 +42,32 @@ export function mainCandidates(proj) {
   return { cams, voices, screens };
 }
 
+// 096 旁白變速（--voice-speed）：assets/voice/ 的聲音檔接進主軌時整段變速（音高不變），不用自己另外做一份 _x1.1 的檔（EP2 手動做了 49 個）。
+//   只變聲音檔：真人錄影、邊錄邊講的螢幕錄影有畫面要對，不變。記在 work/main.json 的 voiceSpeed 與每個聲音片段的 speed；之後不加參數重接沿用
+export const VOICE_SPEED = { min: 0.5, max: 2 };
+export function parseVoiceSpeed(v) {
+  if (v == null || v === '') return null;
+  const n = Number(String(v).trim().replace(/^[x×]/i, '').replace(/[x×倍]$/i, ''));
+  if (!Number.isFinite(n) || n < VOICE_SPEED.min || n > VOICE_SPEED.max) throw new Error(`--voice-speed 要寫 ${VOICE_SPEED.min}–${VOICE_SPEED.max} 的倍數（例 --voice-speed 1.1），現在是「${v}」`);
+  return Math.round(n * 1000) / 1000;
+}
+export function readVoiceSpeed(proj) {
+  try { const v = JSON.parse(fs.readFileSync(path.join(proj, 'work', 'main.json'), 'utf8')).voiceSpeed; return Number.isFinite(v) && v > 0 ? v : 1; } catch { return 1; }
+}
 // 這支 main.mp4 是照什麼順序接的（work/main.json 的 order，有寫 --order 才有；prep 用來判斷要不要重接）
 export function readMainOrder(proj) {
   try { return JSON.parse(fs.readFileSync(path.join(proj, 'work', 'main.json'), 'utf8')).order ?? null; } catch { return null; }
 }
 
 // 現成的 main.mp4 還能用嗎：順序沒變、素材沒比它新、沒有新的真人錄影／聲音檔、main.json 和影片長度對得起來
-export function mainIsCurrent(P, order = null) {
+export function mainIsCurrent(P, order = null, voiceSpeed = null) {
   const proj = P.project, file = path.join(proj, 'work', 'main.mp4');
   let clips, st;
   try { clips = JSON.parse(fs.readFileSync(path.join(proj, 'work', 'main.json'), 'utf8')).clips; st = fs.statSync(file); } catch { return false; }
   if (!Array.isArray(clips) || !clips.length) return false;
   const was = readMainOrder(proj);
   if (order != null && String(order) !== was) return false;
+  if (voiceSpeed != null && voiceSpeed !== readVoiceSpeed(proj)) return false;   // 096：倍數換了要重接（沒寫＝沿用上次的）
   for (const c of clips) {
     try { if (fs.statSync(path.join(proj, ...c.file.split('/'))).mtimeMs > st.mtimeMs) return false; } catch { return false; }
   }
@@ -142,8 +155,9 @@ export function matchGains(levels, { tol = LOUD.tol, ceil = LOUD.ceil, silent = 
   return { target: Math.round(target * 10) / 10, gains };
 }
 
-export function joinMain(P, { order = null, log = console.log } = {}) {
+export function joinMain(P, { order = null, voiceSpeed = null, log = console.log } = {}) {
   const proj = P.project;
+  const vs = voiceSpeed ?? readVoiceSpeed(proj);   // 096：沒寫沿用上次的
   const { cams, voices, screens } = mainCandidates(proj);
   for (const x of screens) log(screenJudge(x));
   const all = [...cams, ...voices, ...screens];
@@ -205,7 +219,8 @@ export function joinMain(P, { order = null, log = console.log } = {}) {
       if (a >= info.duration || b - a < 0.1) throw new Error(`--order 的 ${x.file}@${a}-${x.range[1] ?? ''}：素材只有 ${r3(info.duration)}s，這一段是空的`);
       src = [r3(a), r3(b)];
     }
-    const D = r3(Math.round((src ? src[1] - src[0] : info.duration) * F) / F);
+    const sp = x.kind === 'voice' && vs !== 1 ? vs : 1;
+    const D = r3(Math.round((src ? src[1] - src[0] : info.duration) / sp * F) / F);
     if (src) inputs.push('-ss', String(src[0]), '-t', String(r3(src[1] - src[0])));
     inputs.push('-i', abs);
     // iPhone 預設錄 HDR（HLG）：先轉成 SDR BT.709，之後每一步都當一般影片（不然成品會變 HEVC HDR、render 慢好幾倍）
@@ -215,12 +230,12 @@ export function joinMain(P, { order = null, log = console.log } = {}) {
     // 聲音檔、邊錄邊講的螢幕錄影配純黑畫面（build 靠 blackdetect 認出「只有聲音」的區間，一定要是合成的純黑；螢幕錄影的畫面由 screen-sync 蓋回）
     else chains.push(`color=c=black:s=${W}x${H}:r=${F}:d=${D},format=yuv420p,setpts=PTS-STARTPTS[v${i}]`);
     // first_pts＝0、fps 的 start_time＝0：音軌或畫面晚開始（素材的起點偏移）就補靜音、補第一格，不然音畫會差那麼多
-    if (info.hasAudio) { audioAt.push({ i, abs, track: pick.track, src, chain: chains.length }); chains.push(`[${i}:a:${pick.track}]aresample=48000:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,@GAIN@apad,atrim=duration=${D},asetpts=PTS-STARTPTS[a${i}]`); }
+    if (info.hasAudio) { audioAt.push({ i, abs, track: pick.track, src, chain: chains.length }); chains.push(`[${i}:a:${pick.track}]aresample=48000:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,@GAIN@${sp !== 1 ? `atempo=${sp},` : ''}apad,atrim=duration=${D},asetpts=PTS-STARTPTS[a${i}]`); }
     else chains.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${D},asetpts=PTS-STARTPTS[a${i}]`);
     labels.push(`[v${i}][a${i}]`);
-    clips.push({ file: x.file, kind: x.kind, start: r3(t), end: r3(t + D), ...(src ? { src } : {}), ...(pick.track ? { audioTrack: pick.track } : {}) });
+    clips.push({ file: x.file, kind: x.kind, start: r3(t), end: r3(t + D), ...(src ? { src } : {}), ...(sp !== 1 ? { speed: sp } : {}), ...(pick.track ? { audioTrack: pick.track } : {}) });
     t += D;
-    log(`接主軌 ${i + 1}/${list.length}：${x.file}${src ? `@${src[0]}–${src[1]}s` : ''}${x.kind === 'voice' ? '（聲音，配純黑畫面）' : x.kind === 'screen' ? '（邊錄邊講的螢幕錄影：取聲音、配純黑畫面）' : ''}（${D}s）`);
+    log(`接主軌 ${i + 1}/${list.length}：${x.file}${src ? `@${src[0]}–${src[1]}s` : ''}${x.kind === 'voice' ? `（聲音，配純黑畫面${sp !== 1 ? `，${sp} 倍速` : ''}）` : x.kind === 'screen' ? '（邊錄邊講的螢幕錄影：取聲音、配純黑畫面）' : ''}（${D}s）`);
   });
   // 084 音量拉齊：有聲音的檔 ≥ 2 個才量
   if (audioAt.length >= 2) {
@@ -252,7 +267,8 @@ export function joinMain(P, { order = null, log = console.log } = {}) {
   const broken = decodeIssues(r.stderr);
   if (broken.count && !warnings.some((w) => w.includes('不完整'))) warnings.push(`素材解碼有錯（${broken.count} 行，例：${broken.sample}）→ 畫面或聲音可能有破損，聽看 work/main.mp4；有問題就重新複製素材`);
   for (const w of warnings) log(`⚠ ${w}`);
-  const json = { clips, ...(order != null ? { order: String(order) } : {}), ...(warnings.length ? { warnings } : {}) };
+  if (vs !== 1 && !clips.some((c) => c.speed)) warnings.push(`--voice-speed ${vs} 沒有用到：主軌裡沒有 assets/voice/ 的聲音檔（真人錄影、邊錄邊講的螢幕錄影不變速）`);
+  const json = { clips, ...(order != null ? { order: String(order) } : {}), ...(vs !== 1 ? { voiceSpeed: vs } : {}), ...(warnings.length ? { warnings } : {}) };
   fs.writeFileSync(path.join(proj, 'work', 'main.json'), JSON.stringify(json, null, 2) + '\n');
   return { file: mainFile, width: W, height: H, fps: F, duration: probeMedia(mainFile).duration, clips, warnings };
 }

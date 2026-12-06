@@ -22,7 +22,7 @@
 //     055（specs/055-feedback-guards-impl/C.md）：slotRepeats（標籤和大字重複）、imageBursts（連續圖片快切）、cutSeams（剪點旁的停頓與短字幕）；
 //     moodsAndSfxBudget 多了情緒點讓給動畫音效、同一顆不連響、兩顆疊在一起、上限拿掉的列出來；橫式 media 段預設不放小視窗
 //   sceneSfxCues({ scene, resolved, D, tone, override, extraOn, sfxConf }) → { main, extra, errors }（rel＝相對段起點的畫面事件秒數）
-//   pipGeometry(pipCrop, speakerBox, canvas) → { crop:{x,y,w,h}, style:{left,top,width,height}[, box] }（canvas 直式時是講者面板，多回傳 box＝pip.box）
+//   pipGeometry(pipCrop, speakerBox, canvas, centerX) → { crop:{x,y,w,h}, style:{left,top,width,height}[, box] }（canvas 直式時是講者面板，多回傳 box＝pip.box）
 //   formatReport(result, { videoDur, tail }) → 文字報告（每段一列：id｜情境｜起–迄｜長度｜音效時間｜警告；之後是長度、節奏、沒有畫面的區間、只有聲音、音效次數、轉場與主題）
 //   jsonItems(result)／jsonTop(result, { clip }) → --check --json 的 items 與第一層新欄位（specs/contracts/check-json.md schema 2）
 //   outroClip(outro, len, finalDur)／outroLine(outro, clip) → 結尾配樂的起播點與報告行（finalDur＝含片尾卡的總長）
@@ -54,7 +54,7 @@ import { readFillSpec } from './custom-fill.mjs';
 import { isShortCaption, CAPTION as CAPTION_MIN } from './captions.mjs';
 
 // plan.json 第一層（順序＝文件與剪輯台存檔的順序；specs/contracts/plan-fields.md §1）
-const TOP_KEYS = ['version', 'format', 'frame', 'speakerBox', 'speakerSide', 'sideShift', 'pipCrop', 'avoid', 'rhythm', 'outro', 'bed', 'ending', 'chapterBadge', 'chapterMap', 'sections', 'check', 'look', 'theme', 'captionStyle', 'captionMarks', 'screenFrame', 'screenBg', 'style', 'edit', 'moods', 'scenes'];
+const TOP_KEYS = ['version', 'format', 'frame', 'speakerBox', 'speakerCenter', 'speakerSide', 'chapterCards', 'sideShift', 'pipCrop', 'avoid', 'rhythm', 'outro', 'bed', 'ending', 'chapterBadge', 'chapterMap', 'sections', 'check', 'look', 'theme', 'captionStyle', 'captionMarks', 'screenFrame', 'screenBg', 'style', 'edit', 'moods', 'scenes'];
 const RHYTHMS = ['continuous', 'spaced'];
 const THEMES = ['light', 'dark'];
 const OUTRO_KEYS = ['from', 'music', 'volume', 'fadeOut'];
@@ -146,6 +146,57 @@ export function scriptSections(md) {
   }
   return out.filter((x) => x.first);
 }
+// 096 講稿的章（## 標題）：{ heads: [{ title, first }], lead }。first＝這一章第一句要講的話（### 小節標題跳過）；lead＝第一個 ## 之前有沒有要講的話
+export function scriptChapterHeads(md) {
+  const heads = [];
+  let fence = false, cur = null, lead = false;
+  for (const raw of String(md ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const l = raw.trim();
+    if (/^(```|~~~)/.test(l)) { fence = !fence; continue; }
+    if (fence || !l) continue;
+    const m = l.match(/^##\s+(.+)$/);
+    if (m) { cur = { title: m[1].trim(), first: null }; heads.push(cur); continue; }
+    if (l.startsWith('#')) continue;
+    if (l.startsWith('>') || l.startsWith('<!--') || l.includes('`') || /^[-*_]{3,}$/.test(l) || /^[（(].*[）)]$/.test(l)) continue;
+    if (!heads.length) lead = true;
+    else if (cur && cur.first == null) cur.first = l;
+  }
+  return { heads, lead };
+}
+// 096 講稿有幾章、plan.json 就該有幾張章節卡（EP2：分鏡把 ## 全漏了，build 沒說，是使用者看預覽才發現「## 是不是都漏掉章節切換的設計了」）。
+//   講稿一開頭就是第一個 ##（開場）時那一章不用卡；少了才 ⚠（多的不管）。哪一章少了：照那一章第一句對到的字幕，看前一章第一句之後到這一句之間有沒有章節卡
+function chapterCountWarning({ timed, cues, plan, projectDir, warnings }) {
+  if (!projectDir || !Array.isArray(plan.scenes) || !plan.scenes.length || plan.chapterCards === false) return;
+  let md = '';
+  try { md = readScript(path.join(projectDir, '講稿.md')); } catch { return; }
+  const { heads, lead } = scriptChapterHeads(md);
+  if (heads.length < 2) return;
+  const cards = [];
+  for (const x of timed.filter((t) => t.key === 'chapter' || t.key === 'chapter-tag').sort((a, b) => a.start - b.start)) {
+    const prev = cards[cards.length - 1];
+    if (x.key === 'chapter-tag' && prev && String(prev.seg.slots?.num ?? '') === String(x.seg.slots?.num ?? '')) continue;   // 02 段和前一章同號：同一章
+    cards.push(x);
+  }
+  const skip = lead ? 0 : 1, want = heads.length - skip;
+  if (cards.length >= want) return;
+  let from = 0;
+  const at = heads.map((h) => {
+    const key = normText(h.first ?? '').slice(0, 6);
+    const k = key ? cues.findIndex((c, j) => j >= from && normText(c.text).includes(key)) : -1;
+    if (k >= 0) from = k + 1;
+    return k;
+  });
+  const miss = [];
+  let lo = -Infinity;
+  heads.forEach((h, i) => {
+    if (at[i] < 0) return;
+    const t = cues[at[i]].start;
+    if (i >= skip && !cards.some((c) => c.start > lo + 1 && c.start <= t + 1)) miss.push(`「${h.title}」（第一句 #${cues[at[i]].n}）`);
+    lo = t;
+  });
+  warnings.push(`講稿有 ${heads.length} 章（##）${skip ? '，扣掉一開頭的那一章' : ''}要 ${want} 張章節卡，plan.json 只有 ${cards.length} 張（01 章節轉場）${miss.length ? ` → 少了：${miss.slice(0, 8).join('、')}${miss.length > 8 ? ` 等 ${miss.length} 章` : ''}` : ''} → 在那一句前面加一段 { "scene": "chapter", "at": "#N", "slots": { "num", "title", "sub" } }（寫法見 USAGE.md 的 01 章節轉場）；這一集刻意不放章節卡就在第一層寫 "chapterCards": false`);
+}
+
 // 決定 4：直式不提供的情境 → 建議替代（scene.json "portrait": "none"）
 const PORTRAIT_ALT = { 'side-panel': '04a 全畫面條列（直式是上下分割）或 13 標題條列', 'two-sides': '13 標題條列，或情境動畫 x-versus' };
 
@@ -158,7 +209,7 @@ const fmt = (t) => (t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixe
 
 // 直式（FR-040）：講者面板 canvas.pip.box（1080×1020，寬高比 pip.aspect）；"auto"＝頭頂落在面板頂端下方 40 px、
 // 裁切寬 clamp(講者框寬 × 1.3, 540, 1080)；手寫 [x, y, w, h] 是畫布座標。回傳多一個 box（面板位置）
-function pipGeometryPortrait(pipCrop, speakerBox, C) {
+function pipGeometryPortrait(pipCrop, speakerBox, C, centerX = null) {
   const [bx, by, bw0, bh0] = C.pip.box, AR = C.pip.aspect;
   let crop;
   if (Array.isArray(pipCrop)) {
@@ -169,7 +220,7 @@ function pipGeometryPortrait(pipCrop, speakerBox, C) {
     crop = { x: 0, y: Math.max(0, (C.H - h) / 2), w, h };
   } else {
     const w = Math.min(C.W, Math.max(LAYOUT.portrait.pipCropMinW, (speakerBox[2] - speakerBox[0]) * 1.3)), h = w / AR;
-    const cx = (speakerBox[0] + speakerBox[2]) / 2;
+    const cx = centerX ?? (speakerBox[0] + speakerBox[2]) / 2;
     crop = { x: Math.min(Math.max(cx - w / 2, 0), C.W - w), y: Math.min(Math.max(speakerBox[1] - 40 * (w / bw0), 0), C.H - h), w, h };
   }
   const s = bw0 / crop.w;
@@ -182,8 +233,9 @@ function faceInPanel(geo, speakerBox, C) {
   return [y(top), y(chin)];
 }
 
-export function pipGeometry(pipCrop, speakerBox, canvas = null) {
-  if (canvas?.format === 'portrait') return pipGeometryPortrait(pipCrop, speakerBox, canvas);
+// 096 centerX：plan.json 的 speakerCenter（講者頭部中心的 x）。"auto" 照它水平置中；沒有就照講者框中心（講者框含手勢，手常比向一邊時人會偏）
+export function pipGeometry(pipCrop, speakerBox, canvas = null, centerX = null) {
+  if (canvas?.format === 'portrait') return pipGeometryPortrait(pipCrop, speakerBox, canvas, centerX);
   const { W, H } = LS, PW = LS.pip.box[2], AR = LS.pip.aspect;   // 子母畫面本體 432×324（4:3）
   let crop;
   if (Array.isArray(pipCrop)) {
@@ -194,7 +246,7 @@ export function pipGeometry(pipCrop, speakerBox, canvas = null) {
     crop = { x: (W - w) / 2, y: 0.02 * H, w, h };
   } else {
     const bw = speakerBox[2] - speakerBox[0], bh = speakerBox[3] - speakerBox[1];
-    const cx = (speakerBox[0] + speakerBox[2]) / 2, cy = (speakerBox[1] + speakerBox[3]) / 2;
+    const cx = centerX ?? (speakerBox[0] + speakerBox[2]) / 2, cy = (speakerBox[1] + speakerBox[3]) / 2;
     let h = Math.min(H, Math.max(bh * 1.15, bw * 1.15 / AR));
     let w = h * AR;
     if (w > W) { w = W; h = w / AR; }
@@ -521,6 +573,12 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
     errors.push(`speakerBox 要寫 [x1, y1, x2, y2]（四個數字、左上到右下，${C.W}×${C.H} 座標），現在是 ${JSON.stringify(speakerBox)}`);
     speakerBox = null;
   }
+  // 096 speakerCenter：講者頭部中心的 x（qc.mjs speaker --write 量的）；不在講者框裡就不用（⚠，不擋）
+  let speakerCenter = plan.speakerCenter ?? null;
+  if (speakerCenter != null && !(isNum(speakerCenter) && speakerBox && speakerCenter > speakerBox[0] && speakerCenter < speakerBox[2])) {
+    warnings.push(`speakerCenter（講者頭部中心的 x）要是講者框 x 範圍內的數字${speakerBox ? `（${speakerBox[0]}–${speakerBox[2]}）` : ''}，現在是 ${JSON.stringify(plan.speakerCenter)} → 這次不用它（子母畫面照講者框中心置中）；跑 node shared/template/tools/qc.mjs speaker --project ${projectRel ?? 'projects/<專案>'} --write --force 重量，或刪掉這個欄位`);
+    speakerCenter = null;
+  }
   if (speakerBox == null && !errors.length) warnings.push('沒寫 speakerBox：看場地照框出講者頭、身體與手勢（外擴 40px），build 才能檢查右移與碰撞');
   // 027 講者位置（lib/speaker-side.mjs）：講者在左／中／右決定字卡靠哪邊、半螢幕的面板從哪邊推入、講者移多少。
   //   sideShift 不寫＝照講者框算（在右就不用移那麼多；在中間和以前一樣 480）；plan.json 可以寫死 speakerSide、sideShift
@@ -556,7 +614,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const timed = items.filter((it) => it.start != null && it.end != null && it.opaque !== undefined).sort((a, b) => a.start - b.start || a.idx - b.idx);
   // 後面各節拆成收 ctx 的小函式（032 C10）：要用的值都放在這裡，各節算出來的再掛回 ctx。
   // 順序不能換：後面的節讀前面寫在各段上的值（end、pipPieces、sfx…），✖／⚠ 的先後也照這個順序
-  const ctx = { plan, lib, icons, consts, sfxConf, sfxDir, outDir, projectDir, projectRel, cutpoints, errors, warnings, items, timed, cues, roughCues, videoDur, tm, ne, edit, mapAbs, voiceOut, retakes, speakerBox, sideShift, pipCrop, sl, C, portrait, FOOT, BAD, rhythm, badgeOn, textSyncOn, waitLead, screenFrame, screenBg, sfxLen };
+  const ctx = { plan, lib, icons, consts, sfxConf, sfxDir, outDir, projectDir, projectRel, cutpoints, errors, warnings, items, timed, cues, roughCues, videoDur, tm, ne, edit, mapAbs, voiceOut, retakes, speakerBox, speakerCenter, sideShift, pipCrop, sl, C, portrait, FOOT, BAD, rhythm, badgeOn, textSyncOn, waitLead, screenFrame, screenBg, sfxLen };
   // 全幕版（034）、起迄、接縫、轉場、子母畫面
   fullCards(ctx);
   chapterMapCards(ctx);
@@ -602,6 +660,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const outro = ctx.outro = resolveOutro(ctx);
   const bed = resolveBed(ctx);
   const badges = chapterBadges(ctx);
+  chapterCountWarning(ctx);   // 096
   // 子母畫面的動作、最後幾則提醒
   pipMotion(timed, { tm, voiceOut, punches: editFx?.punches || [], portrait, videoDur });
   approxWordsWarning(ctx);
@@ -1232,7 +1291,9 @@ function segmentContent({ timed, cues, icons, consts, chapters, badgeOn, tm, C, 
       const sec = [...(sections || [])].reverse().find((x) => x.at <= it.start + 1e-6) || null;
       if (sec !== stepSec) { stepSec = sec; steps.n = 0; steps.byText.clear(); steps.last = null; }
       const pipAt = (t) => it.pipPieces.some((p) => t >= p.s - 1e-6 && t < p.e);
-      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
+      // 096：上一段（動畫、字卡）的退場和這段重疊到幾秒（錄影接錄影不算：前一支不會蓋住紅框）
+      const before = timed.find((x) => x.seamTo === it.id && x.type !== 'media' && x.end - it.start >= 0.1 - 1e-6);
+      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, seamIn: before ? { id: before.id, end: before.end } : null, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
     } else if (it.type === 'custom') {
       // 情境動畫綁句：x-*.html 裡的 P.at('#N…') 預先算成完成影片秒數（specs/contracts/cues.md §3）
       it.cueRefs = {};
@@ -2083,13 +2144,13 @@ function approxWordsWarning({ cues, projectRel, warnings }) {
 }
 
 // resolvePlan 的一節：子母畫面（直式＝講者面板）的裁切，直式量臉在不在面板裡（回傳 pip）
-function speakerPip({ pipCrop, speakerBox, portrait, C, timed, errors, warnings }) {
-  const pip = pipGeometry(pipCrop === 'auto' || errors.some((e) => e.startsWith('pipCrop')) ? 'auto' : pipCrop, speakerBox, portrait ? C : null);
+function speakerPip({ pipCrop, speakerBox, speakerCenter = null, portrait, C, timed, errors, warnings }) {
+  const pip = pipGeometry(pipCrop === 'auto' || errors.some((e) => e.startsWith('pipCrop')) ? 'auto' : pipCrop, speakerBox, portrait ? C : null, speakerCenter);
   // FR-041：直式上下分割時，臉要落在講者面板的 y 940–1280（字幕框在下面）
   if (portrait && speakerBox && timed.some((x) => x.pipPieces?.length)) {
     const [f0, f1] = faceInPanel(pip, speakerBox, C), [lo, hi] = C.pip.face;
     if (f0 < lo || f1 > hi) {
-      const fit = pipGeometry('auto', speakerBox, C), [g0, g1] = faceInPanel(fit, speakerBox, C);
+      const fit = pipGeometry('auto', speakerBox, C, speakerCenter), [g0, g1] = faceInPanel(fit, speakerBox, C);
       const sug = g0 >= lo && g1 <= hi && Array.isArray(pipCrop) ? `改回 "pipCrop": "auto"（${[fit.crop.x, fit.crop.y, fit.crop.w, fit.crop.h].map(Math.round).join(', ')}）`
         : `plan.json 寫 "pipCrop": [${[fit.crop.x, Math.max(0, fit.crop.y - (g0 - lo) * fit.crop.w / C.pip.box[2]), fit.crop.w, fit.crop.h].map(Math.round).join(', ')}]，再看 qc.mjs storyboard 的上下分割段`;
       warnings.push(`講者面板的臉超出 y ${lo}–${hi}（估計 y ${f0}–${f1}，字幕框在 ${C.caption.box[1]} 起）→ ${g1 - g0 > hi - lo ? '講者在畫面裡太大，面板放不下整張臉：拍遠一點，或 ' : ''}${sug}`);

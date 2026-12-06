@@ -39,6 +39,7 @@ import { formatFinding } from './audit-rules.mjs';
 import { hfLocal } from './hf.mjs';
 import { KINDS as FIX_KINDS } from './autofix.mjs';
 import { spokenAt } from './plan.mjs';
+import { sideLayout } from './speaker-side.mjs';
 import { moodTarget, MOOD_KINDS, insertMoods } from './moods.mjs';
 import { beatBlock, beatSourceOf, refreshStoryboard, applyBeatEdits, recordWritten } from './beat-source.mjs';
 
@@ -926,7 +927,7 @@ const sfxList = (P) => {
 // 這段的畫布：工具知道有沒有講者，直接寫給設計師，不用他猜
 function canvasNote(seg, item, plan = {}) {
   if (seg.layout === 'side') {
-    const sb = plan.speakerBox, sh = Number.isFinite(plan.sideShift) ? plan.sideShift : 480;
+    const sb = plan.speakerBox, sh = Number.isFinite(plan.sideShift) ? plan.sideShift : Math.abs(sideLayout(Array.isArray(sb) && sb.length === 4 ? sb : null, { W: 1920 }, { side: plan.speakerSide ?? null }).shift);   // 096：不寫 sideShift＝照講者框算（和 build 同一個算法）
     const spk = Array.isArray(sb) && sb.length === 4 ? `講者右移 ${sh}，在 x ${Math.round(sb[0] + sh)}–${Math.round(sb[2] + sh)}（右半邊），不要畫到那裡。` : '講者右移到右半邊，不要畫到那裡。';
     return `## 畫布：半畫面（講者在右、左半邊是你的面板）\n\n根元素不加 data-matte。第一個子元素放面板 \`<div class="sc-side sc-surface-side"></div>\`（960×1080，自帶底色和右緣主色線），段起點 \`P.sideIn('.sc-side', 0)\` 推入、段尾 \`P.sideOut('.sc-side', P.dur() - P.PUSH)\` 推出（講者同一條曲線右移、移回）；內容放在面板裡 x 96–864、y 120–870，從第 0.7 秒（推入完）之後才開始動，段尾 \`P.dur() - P.PUSH - P.OUT\` 前淡完。${spk}y ≥ 920 是字幕。`;
   }

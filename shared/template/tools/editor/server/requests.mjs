@@ -2,6 +2,7 @@
 // 獨立成一支輕的檔：versions.mjs（begin --requests、finish 自己回報狀態）也要用，不用載入整支 editor.mjs（它會連帶載入 status.mjs，形成循環）。
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex');
@@ -106,4 +107,66 @@ export function doRequestsList(ctx, body) {
     fs.renameSync(`${file}.tmp`, file);
   }
   return [200, { ok: true, exists: true, rev, list, skipped }];
+}
+
+// 096 檔案拖進修改單 → 描述裡插入它的路徑（AI 照抄就讀得到）。只找它在哪裡，不複製、不存檔。
+//   作者：「如果把檔案(圖片/影片)檔案拖曳到[修改單]時，可以自動轉換成路徑嗎?」「拖進修改單的檔案不用真的放，只是要取得路徑」
+//   瀏覽器不給拖進來的檔的路徑，只給檔名、大小、修改時間，所以伺服器照這三樣去找（attachFind）：
+//     專案的 assets/ → 整個專案 → 使用者的桌面、下載、文件、圖片、影片（和 OneDrive 資料夾）；每個往下 depth 層，全部最多找 ms 毫秒
+//     專案裡同名（不分大小寫）、同大小的就是它；專案外面同名同大小有好幾個時，修改時間也一樣的優先
+//   專案（工作區）裡的回從工作區根目錄寫起的路徑，外面的回完整路徑。找不到回 found: false，頁面請使用者自己貼路徑
+export const ATTACH = { depth: 4, ms: 3000, mtime: 2000,
+  home: ['Desktop', 'Downloads', 'Documents', 'Pictures', 'Videos', 'Movies'], skip: ['node_modules', 'AppData', 'Library'],
+  ext: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg', '.mp4', '.mov', '.m4v', '.webm', '.mkv', '.mp3', '.wav', '.m4a', '.aac'] };
+const attachFail = (status, message) => Object.assign(new Error(message), { status });
+// 檔名：只留最後一段、拿掉控制字元和 Windows 不能用的字；副檔名要在清單裡
+export function attachName(raw) {
+  const base = String(raw || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f<>:"|?*]/g, '').replace(/^\.+/, '').trim().slice(-120);
+  const ext = path.extname(base).toLowerCase();
+  if (!base || !path.basename(base, path.extname(base))) throw attachFail(400, '檔名是空的');
+  if (!ATTACH.ext.includes(ext)) throw attachFail(400, `修改單只收圖片、影片、聲音檔（${ATTACH.ext.join(' ')}），這個是 ${ext || '沒有副檔名'}`);
+  return base;
+}
+const inside = (dir, file) => { const rel = path.relative(dir, file); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+const relOf = (ctx, file) => { const root = ctx.P.root || process.cwd(); return (inside(root, file) ? path.relative(root, file) : file).split(path.sep).join('/'); };
+// 一層一層往下：先這一層的檔，再進子資料夾（照名稱排，結果固定）；超過時間就停
+function* walk(dir, depth, until) {
+  let list = [];
+  try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const d of list) if (d.isFile()) yield path.join(dir, d.name);
+  for (const d of list) {
+    if (Date.now() > until) return;
+    if (d.isDirectory() && depth > 0 && !d.name.startsWith('.') && !ATTACH.skip.includes(d.name)) yield* walk(path.join(dir, d.name), depth - 1, until);
+  }
+}
+function homeRoots(home) {
+  if (!home) return [];
+  const out = ATTACH.home.map((n) => path.join(home, n));
+  try { for (const d of fs.readdirSync(home, { withFileTypes: true })) if (d.isDirectory() && /^OneDrive/i.test(d.name)) out.push(path.join(home, d.name)); } catch { /* 讀不到就只找上面那幾個 */ }
+  return out;
+}
+function attachLocate(ctx, name, size, modified, home) {
+  const want = name.toLowerCase(), until = Date.now() + ATTACH.ms;
+  const same = (f) => { if (path.basename(f).toLowerCase() !== want) return null; try { const st = fs.statSync(f); return st.size === size ? st : null; } catch { return null; } };
+  for (const root of [path.join(ctx.P.project, 'assets'), ctx.P.project]) for (const f of walk(root, ATTACH.depth, until)) if (same(f)) return f;
+  let first = null;
+  for (const root of homeRoots(home)) {
+    for (const f of walk(root, ATTACH.depth, until)) {
+      const st = same(f);
+      if (!st) continue;
+      if (!(modified > 0) || Math.abs(st.mtimeMs - modified) <= ATTACH.mtime) return f;
+      first ??= f;
+    }
+  }
+  return first;
+}
+// body：{ name, size, modified? }（瀏覽器 File 的 name、size、lastModified）。回 [status, { found, path?, name, assets? }]；assets＝在專案的 assets/ 裡（可以直接當素材）
+export function attachFind(ctx, body, { home = os.homedir() } = {}) {
+  try {
+    const name = attachName(body?.name), size = Number(body?.size), modified = Number(body?.modified);
+    if (!Number.isFinite(size) || size <= 0) return [400, { message: '檔案是空的' }];
+    const f = attachLocate(ctx, name, size, Number.isFinite(modified) ? modified : 0, home);
+    return [200, f ? { found: true, path: relOf(ctx, f), name, assets: inside(path.join(ctx.P.project, 'assets'), f) } : { found: false, name }];
+  } catch (e) { return [e.status || 400, { message: e.message }]; }
 }

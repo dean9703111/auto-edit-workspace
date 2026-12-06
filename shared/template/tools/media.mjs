@@ -3,16 +3,16 @@
  * 素材工具：看螢幕錄影與圖片、讀座標、接主軌（零依賴，只用 Node 22 與 ffmpeg／ffprobe）
  *
  * 剪乾淨兩條指令（到停點 ① 一條、① 通過後一條；都在背景跑，前景最多等 9 分鐘，還沒好就印「再跑一次」）：
- *   node shared/template/tools/media.mjs prep --project projects/<專案> [--order a,b,…] [--format portrait|landscape] [--again] [--skip-stop] [--no-editor] [--wait <秒>] [--transcript <JSON>]
+ *   node shared/template/tools/media.mjs prep --project projects/<專案> [--order a,b,…] [--voice-speed 1.1] [--format portrait|landscape] [--again] [--skip-stop] [--no-editor] [--wait <秒>] [--transcript <JSON>]
  *       一條指令到停點 ①：開工決策表 → main → 轉逐字稿＋掃素材（同時跑）→ ng-scan → 工具自己寫 work/cuts.md → ng-snap 預跑（⚠ 寫進「需要你決定」）→ 開剪輯台 → 停點紀錄 → 印停點那兩行。
  *       轉逐字稿：停頓先剪掉再轉（whisper 碰到長停頓會把後面那句的時間攤進停頓），詞的時間換回 main.mp4，寫 work/transcript-main.json 與 work/transcript.json。
  *       每步印一行，細節在 work/.jobs/prep-detail.log。再跑一次：沒做完就接著做；cuts.md 還是最新的就不重寫（使用者勾的不會不見），只重開網址。
- *       --order：改主軌順序（重接、重轉、重寫 cuts.md，舊的備份 cuts.md.bak-<時間戳>）；--format：使用者說了「直式」「橫式」才加（開工決策表的版式）；--again：已經有 rough.mp4 時重來（rough.mp4 改名留著）；--skip-stop：使用者說「不用停」（待確認的列不剪、紀錄「略過」）；
+ *       --order：改主軌順序（重接、重轉、重寫 cuts.md，舊的備份 cuts.md.bak-<時間戳>）；--voice-speed：assets/voice/ 的聲音檔接進主軌時變速（0.5–2 倍、音高不變；真人錄影和邊錄邊講的螢幕錄影不變），記在 work/main.json，之後不寫沿用、要改回原速寫 1；--format：使用者說了「直式」「橫式」才加（開工決策表的版式）；--again：已經有 rough.mp4 時重來（rough.mp4 改名留著）；--skip-stop：使用者說「不用停」（待確認的列不剪、紀錄「略過」）；
  *       --transcript：用現成的詞級逐字稿 [{ text, start, end }]（main.mp4 的秒數），不跑 whisper。結束碼 0 做完、1 失敗、75 還在跑。
  *   node shared/template/tools/media.mjs rough --project projects/<專案> [--edit "audio:-20dB"] [--margin 0.15sec] [--said "<使用者原話>"] [--again] [--remap-plan] [--retranscribe] [--no-editor] [--wait <秒>] [--transcript <JSON>]
  *       ① 通過後一條指令到字幕與剪接點：讀 cuts.md → ng-snap → auto-editor（輸出 rough.mp4 與 --export v1 同時跑）→ verify-rough → 逐字稿 → srt-align → cutpoints → 有邊錄邊講的錄影就 screen-sync。遇第一個 ✖ 就停、印修法；剪掉比例過高會 ⚠。
  *       有講稿：work/transcript-main.json 照 cuts.v1.json 換算成 rough.mp4 時間軸（lib/transcript-map.mjs），不重轉（準確度和重轉一樣）；--retranscribe 才對 rough.mp4 再轉一次；逐字稿是直接轉整支 main.mp4（media.mjs transcribe）時也重轉。沒有講稿：對 rough.mp4 轉。
- *       --said：停點紀錄「通過」那一列的使用者原話；--again：初剪做完之後要重剪（字幕會重排）；參數和清單都沒變就不重新輸出影片。--transcript：用現成的詞級逐字稿（rough.mp4 的秒數；和 --retranscribe 不能一起用）。
+ *       --said：停點紀錄「通過」那一列的使用者原話；--again：初剪做完之後要重剪（字幕會重排）；--remap-plan：plan.json 已經用到 #N 時把句號換到新字幕（時間軸沒換照時間；多剪一刀、換聲音、變速讓時間軸換了就照字，剪輯台的秒數也一起換算）；參數和清單都沒變就不重新輸出影片。--transcript：用現成的詞級逐字稿（rough.mp4 的秒數；和 --retranscribe 不能一起用）。
  *       prep 到停點 ①、rough 做完時，最後印一段「── 回報 ──」（照貼給使用者）；prep 成功時記素材清單 work/.jobs/assets-manifest.json（status.mjs 比對素材有沒有被換掉）。
  *       同一條連續沒過 4 次會印「→ 停手」。
  *   node shared/template/tools/media.mjs cuts --project projects/<專案> [--keep 3,5] [--cut 7] [--said "<使用者原話>"] [--no-editor]
@@ -31,7 +31,7 @@
  *       寫 work/media/index.md（總表：每支錄影、每頁圖片一列）與 index.json；圖片多的時候每張的解析度在 work/media/images/index.md；同時跑多支，只印統計一行。
  *   node shared/template/tools/media.mjs frame --project projects/<專案> --src assets/screen/<檔名> --at 12.5[,30,47.2] [--grid] [--box "x,y,w,h"]
  *       截原尺寸畫面到 work/media/frames/（--at 可以一次給多個時間，同時截，每張印一行）；--grid 疊每 100px 一條、標數字的座標格線（plan.json 的 box／moves／lens 用這個座標）
- *   node shared/template/tools/media.mjs main --project projects/<專案> [--order 檔名1,檔名2,…]
+ *   node shared/template/tools/media.mjs main --project projects/<專案> [--order 檔名1,檔名2,…] [--voice-speed 1.1]
  *       把 assets/camera/、assets/voice/，以及 assets/screen/ 裡邊錄邊講的螢幕錄影（有聲音的比例 20–95%：講話會停頓，背景音樂不會）照檔名排序
  *       （或 --order 的順序；--order 可以寫檔名或 assets/… 路徑，也能放進沒偵測到講解、但有音軌的螢幕錄影）接成 work/main.mp4：
  *       檔名後面加 @起-迄（秒，迄可省略＝到檔尾）只取那一段，同一支可以出現好幾次——補錄插進旁白中間：
@@ -168,7 +168,7 @@ import { parseSrt } from './lib/srt.mjs';
 import { next } from './lib/say.mjs';
 import { rel, fmtT } from './lib/rough/util.mjs';
 import { frames } from './lib/rough/scan.mjs';
-import { joinMain } from './lib/rough/main-track.mjs';
+import { joinMain, parseVoiceSpeed } from './lib/rough/main-track.mjs';
 import { snapSrt, SNAP } from './lib/rough/snap.mjs';
 import { editForLevel, CUT } from './lib/rough/cuts.mjs';
 import { cutCheck, cutpoints } from './lib/rough/cutpoints.mjs';
@@ -184,7 +184,7 @@ import { illusShow, illusLint } from './lib/rough/illus.mjs';
 export { ENV, envelope, pickThreshold, speechFromEnvelope } from './lib/speech.mjs';
 export { remapCustomRefs } from './lib/beat-remap.mjs';   // 032 B6：搬到 lib/beat-remap.mjs，這裡照舊匯出
 export { pickTimes, IMG_SHEET, labelImageSheet, chromeOrNull, blackDetectBg, blackCacheOf, refreshVoiceOnly, scan, scanSummary, scanFresh, parseAtList, parseBoxes, frames, drawGrid } from './lib/rough/scan.mjs';
-export { mainFps, NARR, narrationOf, mainCandidates, readMainOrder, mainIsCurrent, screenJudge, SILENT_PEAK, pickAudioTrack, sourceEnd, joinMain } from './lib/rough/main-track.mjs';
+export { mainFps, NARR, narrationOf, mainCandidates, readMainOrder, mainIsCurrent, screenJudge, VOICE_SPEED, parseVoiceSpeed, readVoiceSpeed, SILENT_PEAK, pickAudioTrack, sourceEnd, joinMain } from './lib/rough/main-track.mjs';
 export { SNAP, snapCues, rewriteSrtTimes, snapSrt } from './lib/rough/snap.mjs';
 export { CUT, editForLevel, parseClock, parseRange, WAIT_RE, WAIT_KEEP, WAIT_KEEP_MAX, waitKeep, parseCutsMd, setCutChecks, readV1, silencesOf, parseMargin, snapNg, chapterKeep, aeCommand, aeArgs, aeFailure, aeSilenceAsync, subtractRanges, scriptOrder, orderArg, orderCommand, suggestOrder } from './lib/rough/cuts.mjs';
 export { CUTCHECK, cutCheckRows, cutCheck, cutpointsFromV1, cutpoints } from './lib/rough/cutpoints.mjs';
@@ -193,10 +193,10 @@ export { REF, sceneCuts, refRhythm, refSheets } from './lib/rough/ref.mjs';
 export { NGSCAN, scriptChapters, utterances, scriptAnchors, FILLERS, fillerRows, ngScanRows, chapterRows, ngScan, ngSnap } from './lib/rough/ngscan.mjs';
 export { screenSegments, waitRows, SYNC_ID, screenSync } from './lib/rough/screen-sync.mjs';
 export { ROUGH, roughToSource, mergeBlack, lumaAt, verifyRough } from './lib/rough/verify.mjs';
-export { ALIGN, scriptLines, displayText, alignSeq, alignLines, CONNECTIVE, breakPoints, breakBad, splitRow, keepPauses, alignCues, clausesFromSrt, refMapper, remapPlanByTime, ALIGN_SHOW, evenOutCrushed, srtAlign, captionMax } from './lib/rough/align.mjs';
+export { ALIGN, scriptLines, displayText, alignSeq, alignLines, CONNECTIVE, breakPoints, breakBad, splitRow, keepPauses, alignCues, clausesFromSrt, refMapper, remapPlanByTime, remapPlanByText, timeWarp, WARP, ALIGN_SHOW, evenOutCrushed, srtAlign, captionMax } from './lib/rough/align.mjs';
 export { readIllusList, illusShow, illusLint } from './lib/rough/illus.mjs';
 
-const VALUE_FLAGS = ['id', 'project', 'template', 'src', 'at', 'box', 'order', 'below', 'edit', 'margin', 'v1', 'max', 'file', 'wait', 'said', 'say', 'transcript', 'format', 'only', 'name', 'every', 'pick', 'title', 'kicker', 'keep', 'cut', 'as', 'opts', 'states'];
+const VALUE_FLAGS = ['id', 'project', 'template', 'src', 'at', 'box', 'order', 'voice-speed', 'below', 'edit', 'margin', 'v1', 'max', 'file', 'wait', 'said', 'say', 'transcript', 'format', 'only', 'name', 'every', 'pick', 'title', 'kicker', 'keep', 'cut', 'as', 'opts', 'states'];
 const BOOL_FLAGS = ['single', 'setup', 'all', 'grid', 'help', 'dry-run', 'remap-plan', 'no-sheet', 'write-plan', 'again', 'skip-stop', 'no-editor', 'retranscribe', 'verbose', 'apply', 'brief'];
 // 這兩個指令的第一個參數不用旗標：media.mjs new <名稱>、media.mjs illus-show <元件>
 const POSITIONAL = ['new', 'illus-show', 'retake'];
@@ -302,7 +302,7 @@ async function cli() {
     else { for (const x of list) console.log(`→ ${rel(x.file)}`); console.log(`共 ${list.length} 張（${tail}）`); }
     return 0;
   }
-  const r = joinMain(P, { order: flags.order });
+  const r = joinMain(P, { order: flags.order, voiceSpeed: parseVoiceSpeed(flags['voice-speed']) });
   if (!r) return 0;
   console.log(`\n→ ${rel(r.file)}（${r.width}×${r.height}、${r.fps}fps、${r.duration}s）＋ ${rel(path.join(P.project, 'work', 'main.json'))}`);
   for (const c of r.clips) console.log(`  ${fmtT(c.start)}–${fmtT(c.end)}  ${c.kind === 'voice' ? '聲音' : c.kind === 'screen' ? '螢幕錄影（邊錄邊講）' : '真人'}  ${c.file}`);

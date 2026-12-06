@@ -56,7 +56,7 @@ import { flowState } from './editor/server/flow.mjs';
 import { hintsInfo, doHintSeen } from './editor/server/hints.mjs';
 import { storyboardOptions } from './editor/server/storyboard-options.mjs';
 import { listFillSpecs } from './lib/custom-fill.mjs';
-import { requestsInfo, doRequestsStatus, doRequests, requestsList, doRequestsList } from './editor/server/requests.mjs';
+import { requestsInfo, doRequestsStatus, doRequests, requestsList, doRequestsList, attachFind } from './editor/server/requests.mjs';
 import { roundInfo, startUse } from './editor/server/rounds.mjs';
 import { writeLearn } from './lib/learn.mjs';
 import { designState, designAsset, designPreviews, setDesignColor, uploadDesign, prepareDesignRequest, importDesignCandidate, restoreOriginalBackground, candidateAsset, applyDesign, discardDesign, removeReference, designRequestStatus, setDesignRequestStatus } from './editor/server/design.mjs';
@@ -1372,6 +1372,7 @@ async function handle(ctx, req, res) {
     if (p === '/api/requests') { const [s, o] = doRequests(ctx, body); return sendJson(res, s, o); }
     if (p === '/api/requests/status') { const [s, o] = doRequestsStatus(ctx, body); return sendJson(res, s, o); }
     if (p === '/api/requests/list') { const [s, o] = doRequestsList(ctx, body); return sendJson(res, s, o); }
+    if (p === '/api/requests/attach/find') { const [s, o] = attachFind(ctx, body); return sendJson(res, s, o); }
     // 068 已改完：換成這一輪改之前／之後那一版（versions.mjs use，背景跑；GET /api/round 看進度）
     if (p === '/api/round/use') { try { const [s, o] = await startUse(P, body); return sendJson(res, s, o); } catch (e) { return sendJson(res, 500, { message: e.message }); } }
     // 062：輸出過之後「整理這集的調整給 AI」：寫 work/feedback/learn.md，回傳要複製的那一行

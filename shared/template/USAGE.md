@@ -60,7 +60,7 @@
 
 ### 2.4 字幕長度
 
-字幕由 `media.mjs rough` 照講稿排好（每則上限照 `shared/style.md`「字幕」），還超過的 `--merge-drafts`、`--storyboard` 會印 ⚠。要拆就到剪輯台分割（剪輯台會一起重對 `#N`），不手改 rough.srt 拆句；講稿改過要整份重新斷句：`node shared/template/tools/media.mjs srt-align --project projects/<專案> --remap-plan`（照時間把 plan.json 與情境動畫的 `P.at` 換到新句號，先備份；plan.json 還沒寫就不加 `--remap-plan`，先 `--dry-run` 看表）。
+字幕由 `media.mjs rough` 照講稿排好（每則上限照 `shared/style.md`「字幕」），還超過的 `--merge-drafts`、`--storyboard` 會印 ⚠。要拆就到剪輯台分割（剪輯台會一起重對 `#N`），不手改 rough.srt 拆句；講稿改過要整份重新斷句：`node shared/template/tools/media.mjs srt-align --project projects/<專案> --remap-plan`（把 plan.json 與情境動畫的 `P.at` 換到新句號，先備份；plan.json 還沒寫就不加 `--remap-plan`，先 `--dry-run` 看表）。做好動畫之後才換聲音、變速或重剪（`media.mjs rough --again --remap-plan`）：rough.mp4 的時間軸換了，工具會照字把句號換到新字幕（印「plan.json 的句號照字換到新字幕（…）」），`"#N+秒"` 的偏移、寫成秒數的起訖、`edit` 的秒數一起換算；它印的 ⚠（哪些秒數換算了、哪幾筆 `edit.cuts` 拿掉了）寫進回報。
 
 ### 2.5 snapshot 怎麼看
 
@@ -126,7 +126,8 @@ node shared/template/tools/qc.mjs final --project projects/<專案>
 | `look` | | `false` 或 `{ "color": 0–1, "slim": 0–1.2, "beauty": 0–1, "belly": 0–1 }` | 講者調光、瘦臉、美顏、瘦小腹（第 7 節；`beauty`、`belly` 選填）。不寫＝用 `shared/template/kit/look.json`（預設都是 0＝關）；`false`＝都關。使用者要求才寫（要開建議 `--set "look.color=0.8;look.slim=0.6"`，美顏 `look.beauty=0.5`、瘦小腹 `look.belly=0.5`；都關 `--set look=off`），構圖台、剪輯台「講者」也會寫 |
 | `frame` | | `[x, y, w, h]` | 構圖裁切（停點 ② 構圖台寫）：1920×1080 座標、16:9；底片照它裁切放大回 1920×1080。不寫＝原樣 |
 | `speakerBox` | 強烈建議 | `[x1, y1, x2, y2]` | 講者框（2.2）。有 `frame` 時是裁切後的座標。沒寫會提醒，也無法檢查碰撞 |
-| `sideShift` | | `0`–`960`，預設 `480` | 03 側邊欄時講者往右推多少 px（R4） |
+| `speakerCenter` | | 數字 | 講者頭部中心的 x（`qc.mjs speaker --write` 量到和講者框中心差 24 px 以上才寫）。子母畫面 `"auto"` 照它水平置中：講者框含手勢，手常比向一邊時框的中心不是人的中心。有 `frame` 時是裁切後的座標 |
+| `sideShift` | | `0`–`960`，不寫＝照講者框算 | 03 側邊欄、半畫面時講者往旁邊推多少 px（R4）。不寫時把講者框中心推到沒有面板那一半的中間（講者在正中間是 480；要推超過 480 時，講者框推過去還在畫面裡才照算的推） |
 | `pipCrop` | | `"auto"` 或 `[x, y, w, h]` | 子母畫面裁切哪一塊（R4） |
 | `avoid` | | 情境 key 陣列 | 使用者說「不要用 XX」時寫進來，用了會出錯 |
 | `rhythm` | | `"continuous"`（預設）或 `"spaced"` | 卡片節奏。`continuous`＝連續覆蓋（style.md）：報「沒有畫面的區間」與「講者會閃一下」；只有使用者說要留露臉空檔時才寫 `"spaced"` |
@@ -134,6 +135,7 @@ node shared/template/tools/qc.mjs final --project projects/<專案>
 | `bed` | | 物件 | 底樂（選用）：`{ "music": "<曲名>" }` 整支片墊一首配樂，講話時自動壓低，片頭淡入、片尾（或片尾配樂起播前）淡出；章節卡那幾秒收掉（卡片開始前淡出、結束後淡入各 1.5 秒；工作區設定，`music.mjs chapter-fade <秒數>|on|off`）；`volume` 選填（dB）。這一集不要寫 `{ "music": null }`。曲名看 `music.mjs list`；使用者要底樂時才寫（`auto-edit-style` 的 `references/music.md`） |
 | `ending` | | `false` 或物件 | 片尾模板（工作區用 `brand.mjs ending` 設定才有）：`false`＝這一集不要片尾卡、訂閱動畫；`{ "quote": "<句子>" }` 換這一集的片尾金句（`null`＝不放；有換行或 `//`＝照這樣分段，標點照留，一段太長照框寬自動換行；沒有就照逗號分段、拿掉句尾句號）、`{ "subscribe": "#N" }` 指定訂閱動畫跟哪一句（`null`＝不放）、`{ "motion": "fade" }` 換這一集片尾金句的文字動畫（打字機（`type`，預設）、淡入（`fade`）、逐行浮出（`rise`）、由左擦開（`wipe`）、直接出現（`none`）；剪輯台點片尾卡也能選）、`{ "x": 900, "y": 300, "size": 60 }` 片尾金句框的左上角（畫布 px）和字級（24–120，預設 1300、575、48；剪輯台拖金句框就是寫這三個）、`{ "w": 700 }` 框寬（px；沒寫＝580 跟著字級等比例）、`{ "lineSpacing": 0.2 }` 行間距（剪映的單位，0–1，預設 0.07：行高＝字級 ×（1.448＋行間距））、`{ "gap": 0.5 }` 段與段之間空幾行（0–2，預設 1；剪輯台的「段落間距」）。沒寫就照工作區設定（金句取講稿最後的 `>` 引言、沒有就用最後一張金句字卡；訂閱動畫找最後四分之一講到「訂閱」的那句）。用 `build.mjs --set ending=false`、`--set "ending.quote=…"`、`--set ending.motion=fade`、`--set ending.x=900` 改；每一集都換：`brand.mjs ending --motion fade` |
 | `chapterBadge` | | `true`（預設）或 `false` | 章節角標自動常駐右上角：章節開始（01 章節轉場結束；沒有 01 時是 02 章節角標段開始）一直到下一章或片尾配樂，子母畫面、全幕時自動淡出。不要常駐才寫 `false`。使用者說不要角標時才寫（`--set chapterBadge=false`） |
+| `chapterCards` | | `false` | 這一集刻意不放章節卡：build 不再提醒「講稿有 N 章（`##`），章節卡只有 M 張」。不寫＝講稿每一個 `##`（一開頭的那一章除外）都要有一張 01 章節轉場，少了就 ⚠ 並列出少的是哪幾章、第一句是 #幾 |
 | `chapterMap` | | `true` 或 `false`（預設，不寫） | 本集地圖：每個 01 章節轉場換成地圖版（整集的章排在一條路線上，前面的章打勾、鏡頭從上一章推到這一章，下面是章號牌＋章名；章名、章號從各個 01 段收，不放副標、圖示）。01 要有 3–8 個、橫式才換，其他 ⚠ 照舊。使用者說「要本集地圖」「章節要看得到進度」時才寫（`--set chapterMap=true`） |
 | `sections` | | 陣列 | 小節角標：`[{ "at": "#N", "name": "STEP 1｜設定資料夾" }]`（講稿 `###` 小節的第一句、小節名 ≤ 12 字）。有寫時右上角角標改成「章號＋目前小節」（寬度跟著小節名），子母畫面、全幕、錄影段也露出（橫式錄影段：旁邊有空位就放空位，沒有就貼錄影畫面右上角；錄影的 `steps` 和小節名重複時不畫、⚠ 請刪掉；說明卡、箭頭自動避開，紅框被蓋到 ⚠）。講稿有 `###` 而沒寫時 `--check` 會 ⚠ 並印出可以直接貼的整行 |
 | `theme` | | `"light"`（預設，不寫）或 `"dark"` | 主題：暗色時 build 換 `bg-*-dark.jpg`、所有合成 `<html data-theme="dark">`；只換顏色 token，版面與動態不變。剪輯台可以切；AI 只在使用者明說「暗色」時寫（`auto-edit-style` 步驟 6） |
@@ -353,6 +355,7 @@ node shared/template/tools/media.mjs frame --project projects/<專案> --src ass
   - 慢放又在捲動（`錄影慢放 ×N 又在捲動…看起來一格一格卡`）→ 捲動照原速，要看的地方停住用紅框帶
   - 錄影停住太久（`錄影從 … 起停在同一格 N 秒…`、`…慢放到 ×N…看起來停住`）→ 接到下一段錄影的開頭，或加紅框、說明卡
 - 截圖：`node shared/template/tools/qc.mjs storyboard --project projects/<專案>` 會在紅框、每一步 `path`、說明卡、聚光燈、每一步 STEP、箭頭、放大鏡到位的那一刻各截一張（`work/storyboard-preview/m01-1.png` …；紅框每個截兩張：剛出現、快消失），確認框住的是講解講的東西、框消失前框住的東西還在、卡片和箭頭沒壓到字、鏡片沒壓到子母畫面。
+- 紅框總表（build 之後，全片的紅框一次看完）：`node shared/template/tools/qc.mjs marks --project projects/<專案> [--only <段,段>]` 把每個紅框「出現後 0.4 秒」那一格拼成總表（`work/marks-check/sheet-NN.jpg`，一頁 12 格，每格下面是時間、段、第幾個框、那一刻的字幕），最後列出 build 對紅框、打碼的 ⚠。長片一批 8 張約 3 分鐘：紅框多（EP2 176 個）先用 `--only` 看 build 點到的段和這一輪改過的段。
 - 測試片段挑一段 media：確認錄影有在動（沒寫 `hold` 的段不該停格）、子母畫面在只有聲音的區間沒出現；跑 `node shared/template/tools/qc.mjs observe --project projects/<專案> --file <測試片段> --offset <起點>` 看接縫條帶有沒有閃。
 
 ### 5.7 邊錄邊講的螢幕錄影（主軌）

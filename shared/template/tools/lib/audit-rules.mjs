@@ -37,6 +37,8 @@ export const SPEAKER_WARN = 0.02;   // custom 與用 css 移過位的段：蓋�
 export const SPEAKER_WARN_TEMPLATE = 0.4;    // 沒移位的情境模板：蓋到講者框 ≥ 40%（手勢多半會被擋）才提醒；和 build --check 的碰撞提醒同一個門檻（R4.1）
 export const FACE_WARN = 0.05;      // 不管哪種段：蓋到臉的位置（faceZone）≥ 5% 就提醒。模板固定的版位只壓到講者框下半身（身體）不報
 export const SUBPIXEL = 0.2;        // 邊緣離整數 px ≥ 0.2 才算半像素（0.05 這種量測尾數不會糊）
+export const BADGE_NEAR = 16;        // 096：內容離右上角小節角標不到這麼近（px）就 ⚠（沒重疊也擠）。和派工說明寫給設計師的「別的元素離它至少 16」同一個數字；EP2 實測 32 會報 69/150 段（y 140 起跳的版面都中），太吵
+export const VCENTER = { tol: 4, pct: 0.1, row: 2.2, dot: 0.4, maxChars: 3 };   // 096：圓形徽章的字、徽章在膠囊裡沒有上下置中（差 > max(tol, pct × 高)）；row＝容器高 ≤ 徽章高 × 2.2 才算「一列」；dot＝比容器矮這麼多的小圓點不算
 export const TOL = 2;               // 一般容許誤差（px），和 hyperframes check 的預設 tolerance 相同
 // 003 版面（R8 #6、OV＝作者 overlay 規範）與節奏（style.md〈節奏〉、TR/v3）；標「初值」的是本線訂的、可依實測調
 export const TITLE_GAP_MIN = 24, TITLE_GAP_GOAL = 40;   // 標題到內容：< 24 ⚠，目標 40（OV/AW:L77、R8 #6）
@@ -387,7 +389,21 @@ export function judgeSample(meas, ctx) {
       const x = intersect(r, b);
       if (!x || x[2] - x[0] <= 1 || x[3] - x[1] <= 1) continue;
       push('error', 'badge', e, `壓到右上角的小節角標：${descText(e.desc)} x ${Math.round(r[0])}–${Math.round(r[2])}、y ${Math.round(r[1])}–${Math.round(r[3])}，角標在 x ${Math.round(b[0])}–${Math.round(b[2])}、y ${Math.round(b[1])}–${Math.round(b[3])}`,
-        `往下移到 y ≥ ${Math.ceil(b[3]) + 16}，或往左移到右緣 ≤ ${Math.floor(b[0]) - 16}`, { rect: r, badge: b });
+        `往下移到 y ≥ ${Math.ceil(b[3]) + BADGE_NEAR}，或往左移到右緣 ≤ ${Math.floor(b[0]) - BADGE_NEAR}`, { rect: r, badge: b });
+    }
+    // ⚠ 096 太貼近角標：沒重疊，但離角標不到 BADGE_NEAR px（EP2 x1208、s0907：「動畫太高貼近右上角章節卡，可以往下一點」；沒壓到所以以前不報）。同一刻只報最近的那一個
+    let nearest = null;
+    for (const { e, r } of content) {
+      if (!still(e) || e.full || e.bg) continue;
+      const x = intersect(r, b);
+      if (x && x[2] - x[0] > 1 && x[3] - x[1] > 1) { nearest = null; break; }   // 已經報 ✖ 了
+      const gx = Math.max(0, b[0] - r[2], r[0] - b[2]), gy = Math.max(0, r[1] - b[3], b[1] - r[3]), gap = Math.max(gx, gy);
+      if (gap < BADGE_NEAR && (!nearest || gap < nearest.gap)) nearest = { e, r, gap, gx, gy };
+    }
+    if (nearest) {
+      const { e, r, gap, gx, gy } = nearest;
+      push('warn', 'badge-near', e, `太貼近右上角的小節角標：${descText(e.desc)} x ${Math.round(r[0])}–${Math.round(r[2])}、y ${Math.round(r[1])}–${Math.round(r[3])}，離角標（x ${Math.round(b[0])}–${Math.round(b[2])}、y ${Math.round(b[1])}–${Math.round(b[3])}）只有 ${Math.round(gap)}px`,
+        `${gy >= gx ? `整組往下移 ≥ ${Math.ceil(BADGE_NEAR - gap)}px（上緣 y ≥ ${Math.ceil(b[3]) + BADGE_NEAR}）` : `往左移 ≥ ${Math.ceil(BADGE_NEAR - gap)}px（右緣 ≤ ${Math.floor(b[0]) - BADGE_NEAR}）`}，離角標至少 ${BADGE_NEAR}px`, { rect: r, badge: b, gap: Math.round(gap) });
     }
   }
   // ⚠ 壓到講者（透明疊在講者上的版型）
@@ -694,6 +710,141 @@ export function judgeLayout(meas, ctx) {
       }
       else if (ils.length && hero < DESIGN.HERO) push('warn', 'design-hero', null, `主角太小：最大的插圖長邊只有 ${ri(hero)}px（< ${DESIGN.HERO}px）`,
         '這一段在講的那個物件放大到長邊 300–480px（寬高照比例一起改），其他元件的位置跟著讓開（design.md「大小」）', { hero: ri(hero) });
+    }
+  }
+
+  // ⚠ 096 圓形徽章沒有上下置中（EP2 s1605 提了兩次：「圓形字應該在膠囊內上下對齊，現在靠上」）
+  //   (1) 圓裡的字（1–3 個字：編號、勾）：字的墨水框到圓的上下內緣差太多（靠 line-height、基線對的常常偏上）
+  //   (2) 圓放在一列的容器（膠囊、步驟列）裡：圓到容器上下內緣差太多
+  for (const e of els) {
+    if (!shown(e) || !e.round || e.kit || e.allowTight) continue;
+    const h = e.rect[3] - e.rect[1];
+    if (h < 16) continue;
+    const bw = bwOf(e), top = e.rect[1] + bw[1], bot = e.rect[3] - bw[3];
+    const texts = e.text && e.inkRect ? [e] : els.filter((d) => d !== e && shown(d) && d.text && d.inkRect && (d.anc || []).includes(e.i));
+    if (texts.length === 1 && (texts[0].desc.text || '').replace(/\s/g, '').length <= VCENTER.maxChars) {
+      const k = texts[0].inkRect, up = k[1] - top, down = bot - k[3];
+      if (up > -TOL && down > -TOL && Math.abs(up - down) > Math.max(VCENTER.tol, VCENTER.pct * h)) {
+        const mv = Math.round((down - up) / 2);
+        push('warn', 'vcenter', e.desc, `圓形徽章的字沒有上下置中：${descText(e.desc)} 字上方 ${ri(up)}px、下方 ${ri(down)}px`,
+          `字往${mv > 0 ? '下' : '上'}移 ${Math.abs(mv)}px：徽章用 display: flex; align-items: center; justify-content: center，line-height 寫成 1（不要靠 line-height＝高度、基線去對）`, { up: r1(up), down: r1(down), move: mv });
+        continue;
+      }
+    }
+    const P = ancsOf(byI, e)[0];
+    if (!P || !shown(P) || !P.frame || P.round || P.full || P.bg || !['static', 'relative'].includes(e.pos || 'static')) continue;
+    const pbw = bwOf(P), ptop = P.rect[1] + pbw[1], pbot = P.rect[3] - pbw[3], ph = pbot - ptop;
+    if (ph > VCENTER.row * h || h < VCENTER.dot * ph) continue;
+    const up = e.rect[1] - ptop, down = pbot - e.rect[3];
+    if (up < -TOL || down < -TOL || Math.abs(up - down) <= Math.max(VCENTER.tol, VCENTER.pct * ph)) continue;
+    const mv = Math.round((down - up) / 2);
+    push('warn', 'vcenter', e.desc, `圓形徽章在 ${descText(boxDesc(P.desc))} 裡沒有上下置中：上方 ${ri(up)}px、下方 ${ri(down)}px`,
+      `徽章往${mv > 0 ? '下' : '上'}移 ${Math.abs(mv)}px：那一列用 display: flex; align-items: center（不要用 baseline、flex-start）`, { up: r1(up), down: r1(down), move: mv });
+  }
+
+  // ⚠ 096 框線被裡面的東西蓋住（EP2 x0818：「上方的示範影片，右側黑線漏了」）：流內的子元素（圖片、影片、有底的區塊）比父層的內容區寬／高，
+  //   蓋到父層的框線。父層不裁切所以「內容被裁掉」不報；常見原因是父層在 flex 裡被擠窄，或子元素寬度沒扣掉框線
+  const SIDE_ZH = ['左', '上', '右', '下'];
+  for (const P of els) {
+    if (!shown(P) || !P.frame || P.allowOverflow) continue;
+    const pbw = bwOf(P);
+    if (!pbw.some((w) => w >= 1)) continue;
+    const inner = [P.rect[0] + pbw[0], P.rect[1] + pbw[1], P.rect[2] - pbw[2], P.rect[3] - pbw[3]];
+    let worst = null;
+    for (const c of els) {   // c：P 直接底下、照文件流排的那一層；蓋住框線的是它自己（有底、圖片）或它裡面的圖（x0818：沒有底的 #screen 包著絕對定位的 img）
+      if (c === P || !shown(c) || c.allowOverflow || c.allowOverlap || (c.anc || [])[0] !== P.i || !['static', 'relative'].includes(c.pos || 'static')) continue;
+      const over = [inner[0] - c.rect[0], inner[1] - c.rect[1], c.rect[2] - inner[2], c.rect[3] - inner[3]];
+      for (let k = 0; k < 4; k++) {
+        if (!(pbw[k] >= 1 && over[k] >= 1) || (worst && over[k] <= worst.px)) continue;
+        const past = (d) => [inner[0] - d.rect[0], inner[1] - d.rect[1], d.rect[2] - inner[2], d.rect[3] - inner[3]][k] >= 1;
+        const d = c.painted || c.media ? c : els.find((x) => x !== c && shown(x) && (x.painted || x.media) && !x.allowOverflow && !x.allowOverlap && (x.anc || []).includes(c.i) && past(x));
+        if (d) worst = { d: c, k, px: over[k] };
+      }
+    }
+    if (!worst) continue;
+    const { d, k, px } = worst, horiz = k === 0 || k === 2;
+    push('warn', 'border-cover', P.desc, `框線被蓋住：${descText(boxDesc(P.desc))} 的${SIDE_ZH[k]}框線（${ri(pbw[k])}px）被裡面的 ${descText(d.desc)} 蓋到 ${ri(Math.min(px, pbw[k]))}px`,
+      `${descText(d.desc)} 的${horiz ? '寬' : '高'}度減 ${Math.ceil(px)}px，或 ${descText(boxDesc(P.desc))} 寫 box-sizing: border-box 並把${horiz ? '寬' : '高'}度加上兩邊框線、flex 裡加 flex-shrink: 0（被擠窄時裡面固定寬的東西就會蓋到框線）`, { side: k, px: r1(px) });
+  }
+  return out;
+}
+
+// ====================== 096：段的頭尾（開頭一閃、退場沒跟上） ======================
+// 中點、靜止、完成態都量不到這兩種（EP2 x1303「一開始動畫會有快速的填滿又消失」、s2011「動畫內的元素沒有跟著往左移動」）。
+//   starts＝段起點後 EDGE.starts 那幾個時間的量測 [{ t, m }]、d＝完成態、x＝段尾前 EDGE.x 秒（退場中）；缺哪個就不判那一條
+//   開頭一閃：第一次量（0.05 秒）還沒有、onMax 秒內才進場（透明度 ≥ on、有字／底／圖、面積 ≥ area）的內容，到最後一次量（1.5 秒）之前就整個不見
+//     （量不到，或縮到不到 shrink）＝進場不到 1.5 秒就消失。同一把鍵有好幾個（分不出誰是誰）就整組一起看：整組都不見才算
+//     第 0.05 秒就在的不報：那是段的起始畫面，先放舊的再換成新的是常見的拍
+//     EP2 實測：x1303 v1（載入條 0.25 秒進場、1.2 秒淡掉）報得出來，改好的 v2、v5 不報；條件放寬成「2 秒內看得到又不見」現在的 EP2 163 段會報 22 段，多半是故意的
+//   退場沒跟上：kit 的半畫面面板（.sc-side）在 x 比 d 橫移 ≥ move px，原本疊在面板上（≥ inside）、不在面板裡面的內容幾乎沒動（< stay × 面板位移）而且還看得到
+//   抓不到的：圖片先放一張、之後才換另一張（EP2 x1213「開頭左上角圖有一閃而過的內容」）——元素一直在，只是內容換了
+export const EDGE = { starts: [0.05, 0.35, 0.7, 1.1, 1.5], onMax: 0.7, x: 0.25, tail: 0.6, on: 0.5, off: 0.05, area: 1600, shrink: 0.2, move: 80, stay: 0.3, inside: 0.8, list: 3 };
+export function judgeEdges({ starts = [], d = null, x = null }, ctx) {
+  const out = [];
+  if (!ctx.item || ctx.item.type !== 'custom') return out;
+  const base = { id: ctx.item.id, label: ctx.item.label, kind: 'done' };
+  const areaOf = (r) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+  const W = ctx.W ?? CANVAS[0], H = ctx.H ?? CANVAS[1];
+  const content = (e) => (e.text || e.painted || e.media) && !e.bg && !e.full;
+  // 兩次量測對同一個元素：量測只記看得到的（透明度 < 0.2、被蓋住的不記），編號 i 會跟著變，不能用；用 id，沒有 id 用「標籤｜class｜最近的 id」（不看字：數字、打字會變）
+  const keyOf = (e) => (e.desc?.id ? `#${e.desc.id}` : `${e.tag}|${e.desc?.cls || ''}|${e.desc?.near || ''}`);
+  // 同一次量測裡重複的鍵不比（分不出誰是誰）：退場沒跟上用
+  const keyed = (m) => { const n = new Map(), by = new Map(); for (const e of m.els || []) { const k = keyOf(e); n.set(k, (n.get(k) || 0) + 1); by.set(k, e); } for (const [k, c] of n) if (c > 1) by.set(k, null); return by; };
+  const tops = (list, byI) => list.filter((e) => !ancsOf(byI, e).some((p) => list.includes(p)));
+  const names = (list) => `${list.slice(0, EDGE.list).map((e) => descText(e.desc)).join('、')}${list.length > EDGE.list ? ` 等 ${list.length} 個` : ''}`;
+  // ⚠ 開頭一閃
+  const S = (starts || []).filter((q) => q && q.m && !q.m.missingHost).sort((p, q) => p.t - q.t);
+  if (S.length >= 3) {
+    const onScreen = (r) => r[2] > 0 && r[0] < W && r[3] > 0 && r[1] < H;
+    const groups = S.map((q) => { const by = new Map(); for (const e of q.m.els || []) { const k = keyOf(e); if (!by.has(k)) by.set(k, []); by.get(k).push(e); } return by; });
+    const shown = (e) => content(e) && (e.alpha ?? 1) >= EDGE.on && areaOf(e.rect) >= EDGE.area && onScreen(e.rect);
+    // 第 j 次還在不在：同一把鍵還有任何一個看得到（就算變淡）、而且沒有縮到不到 shrink
+    const stillAt = (j, k, area0) => (groups[j].get(k) || []).some((e) => (e.alpha ?? 1) > EDGE.off && areaOf(e.rect) >= EDGE.shrink * area0);
+    const done = new Set(), hits = [];
+    for (let i = 1; i < S.length - 1 && S[i].t <= EDGE.onMax + 1e-6; i++) {
+      const found = [];
+      for (const [k, list] of groups[i]) {
+        const vis = list.filter(shown);
+        if (!vis.length || done.has(k)) continue;
+        const area0 = Math.max(...vis.map((e) => areaOf(e.rect)));
+        let j = -1;
+        for (let q = i + 1; q < S.length; q++) if (!stillAt(q, k, area0)) { j = q; break; }
+        if (j < 0) continue;
+        if ((groups[0].get(k) || []).some((e) => (e.alpha ?? 1) > EDGE.off)) continue;   // 段一開始就在的：起始畫面，不算
+        done.add(k);
+        found.push({ e: vis[0], off: S[j].t });
+      }
+      const byI = new Map((S[i].m.els || []).map((e) => [e.i, e])), top = tops(found.map((h) => h.e), byI);
+      for (const h of found) if (top.includes(h.e)) hits.push({ ...h, on: S[i].t });
+    }
+    if (hits.length) {
+      const h0 = hits[0], list = hits.map((h) => h.e);
+      out.push({ ...base, t: ctx.item.start + h0.on, level: 'warn', rule: 'flash', el: h0.e.desc,
+        msg: `開頭一閃：${names(list)} 在段開頭 ${h0.on} 秒進場，${h0.off} 秒就不見了（出現不到 ${Math.round((h0.off - h0.on + 0.35) * 10) / 10} 秒）`,
+        fix: '故意的快拍（例：載入中閃一下就換成結果）留著，回報寫一句；不是故意的就不要讓內容進場不到 1.5 秒又消失：留久一點讓人看得到，或一開始就不放',
+        data: { ids: list.map((e) => e.desc.id || e.desc.cls), on: h0.on, off: h0.off } });
+    }
+  }
+  // ⚠ 退場沒跟上
+  if (d && x && !d.missingHost && !x.missingHost) {
+    const dI = new Map((d.els || []).map((e) => [e.i, e])), dK = keyed(d), xK = keyed(x);
+    const panel = (d.els || []).find((e) => String(e.desc?.cls || '').split(/[. ]+/).includes('sc-side'));   // desc.cls 是用「.」連起來的 class
+    const px = panel && dK.get(keyOf(panel)) && xK.get(keyOf(panel));
+    if (px) {
+      const M = px.rect[0] - panel.rect[0];
+      if (Math.abs(M) >= EDGE.move) {
+        const stay = (d.els || []).filter((e) => {
+          if (e === panel || !content(e) || (e.alpha ?? 1) < EDGE.on || areaOf(e.rect) < EDGE.area || ancsOf(dI, e).includes(panel)) return false;
+          const it = intersect(e.rect, panel.rect);
+          if (!it || areaOf(it) < EDGE.inside * areaOf(e.rect)) return false;
+          const q = dK.get(keyOf(e)) && xK.get(keyOf(e));
+          return !!q && (q.alpha ?? 1) >= EDGE.on && Math.abs(q.rect[0] - e.rect[0]) < EDGE.stay * Math.abs(M);
+        });
+        const list = tops(stay, dI);
+        if (list.length) out.push({ ...base, t: ctx.tX, level: 'warn', rule: 'exit-stay', el: list[0].desc,
+          msg: `退場沒跟上：段尾半畫面面板往${M < 0 ? '左' : '右'}收了 ${Math.round(Math.abs(M))}px，${names(list)} 還留在原地（會疊到推回來的講者）`,
+          fix: '把內容放進面板（.sc-side）裡面一起移；放不進去就用和面板退場同一個起點、長度、ease、位移的補間帶著它出去', data: { move: Math.round(M), ids: list.map((e) => e.desc.id || e.desc.cls) } });
+      }
     }
   }
   return out;

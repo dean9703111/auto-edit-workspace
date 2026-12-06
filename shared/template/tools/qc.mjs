@@ -33,6 +33,10 @@
  *       直式：候選是 9:16（1.0＝原畫面），垂直位置讓頭頂落在 y 380–520、下巴 ≤ 860（下巴用 work/face-landmarks.json，沒有就用動作範圍估），
  *       不合的倍率標 ⚠、不當建議。
  *       倍率表的「建議」欄：不切到手勢、來源像素放大 ≤ 3.5 倍的倍率裡最大的（只是建議，倍率由使用者在停點 ② 選）。
+ *   node shared/template/tools/qc.mjs marks --project projects/<專案> [--only m0416,m0905] [--jobs N] [--json]
+ *       紅框總表（096）：每個螢幕錄影段的每個紅框（marks），截「出現後 0.4 秒」那一格，拼成 work/marks-check/sheet-NN.jpg（一頁 12 格，
+ *       格下印「時間｜段 id｜第幾個框｜那一刻的字幕」）。框有沒有框到講的那個東西只能看圖：配完螢幕錄影、輸出前各看一次。
+ *       build 對紅框、打碼的 ⚠（缺一邊、框在打碼上、被上一段的退場蓋住、錄影捲走）印在最後。--only 只截那幾段（存成 only-<段>-NN.jpg，不清舊的）。
  *   node shared/template/tools/qc.mjs storyboard --project projects/<專案> [--only s05,s12] [--sheet] [--jobs N] [--verbose] [--json]
  *       --only：只重截這幾段（其他段的截圖不動；其他段的 ✖ 不擋；上次有拼圖就順便重做有動到的頁）。--sheet：另外拼成 work/storyboard-preview/sheet-NN.jpg（每頁 12 張，每格標時間、段 id、為什麼），印頁面清單；
  *       整支重截沒加 --sheet 時舊頁清掉（不留過期的圖）。
@@ -783,6 +787,21 @@ export function motionStats(frames, w = LAND.W, h = LAND.H, { thresh = 40, minPx
   return { mean, dev, bbox: x1 < 0 || y1 < 0 ? null : [x1, y1, x2, y2], core };
 }
 
+// 096 講者頭部中心的 x：動作範圍最上面 HEAD_BAND（頭和肩膀）裡，動作像素的加權中位數。
+// 講者框含手勢，手常比向一邊，框的中心不是人的中心（EP2：框中心 896、臉在 970，子母畫面裡人偏右）；
+// 頭部那一帶手很少舉到，中位數又不受零星像素影響。動作像素太少（< HEAD_MIN_PX）回傳 null
+export const HEAD_BAND = 0.2, HEAD_MIN_PX = 400;
+export function headCenterX(dev, w, h, box, thresh = 40) {
+  if (!box) return null;
+  const [x1, y1, x2, y2] = box, yb = Math.min(h - 1, Math.round(y1 + (y2 - y1) * HEAD_BAND));
+  const cols = new Uint32Array(w);
+  let tot = 0;
+  for (let y = Math.max(0, y1); y <= yb; y++) for (let x = Math.max(0, x1); x <= Math.min(w - 1, x2); x++) if (dev[y * w + x] > thresh) { cols[x]++; tot++; }
+  if (tot < HEAD_MIN_PX) return null;
+  let acc = 0;
+  for (let x = Math.max(0, x1); x <= Math.min(w - 1, x2); x++) { acc += cols[x]; if (acc >= tot / 2) return x; }
+  return null;
+}
 export const padBox = (b, pad = 40, w = LAND.W, h = LAND.H) => [Math.max(0, b[0] - pad), Math.max(0, b[1] - pad), Math.min(w, b[2] + pad), Math.min(h, b[3] + pad)];
 
 function rectOutline(c, [x1, y1, x2, y2], rgb, t = 4) {
@@ -811,6 +830,8 @@ export function speakerMaps(P, flags) {
   }
   const suggest = core ? padBox(core, 40, W, H) : null;
   if (suggest) rectOutline(c, suggest, [0, 229, 255], 3);
+  const center = core ? headCenterX(dev, W, H, core) : null;   // 096
+  if (center != null && suggest) fillRect(c, center - 1, suggest[1], 3, Math.round((suggest[3] - suggest[1]) * HEAD_BAND), [0, 229, 255]);
   drawGrid(c);
   const mapFile = path.join(P.project, 'work', '場地照-動作範圍.jpg');
   writeJpg(c, mapFile, 2);
@@ -828,7 +849,7 @@ export function speakerMaps(P, flags) {
   });
   const sheetFile = path.join(P.project, 'work', '場地照-8格.jpg');
   writeJpg(s, sheetFile, 3);
-  return { src, srcSize: [info.width, info.height], times: ts, mapFile, sheetFile, bbox: core, suggest, frame, look, scaled: info.width !== W || info.height !== H, fmt, W, H };
+  return { src, srcSize: [info.width, info.height], times: ts, mapFile, sheetFile, bbox: core, suggest, center, frame, look, scaled: info.width !== W || info.height !== H, fmt, W, H };
 }
 
 // 最近鄰縮小（總表用，夠看就好）
@@ -1028,6 +1049,7 @@ function printSpeaker(P, r) {
   console.log(`→ ${rel(r.sheetFile)}：8 格總表，看每個時間點講者的姿勢`);
   if (r.suggest) console.log(`\n偵測到的動作範圍 [${r.bbox.join(', ')}]，外擴 40px 的青色建議框 speakerBox ≈ [${r.suggest.join(', ')}]（只是參考，一定要自己看圖）`);
   else console.log('\n8 格之間幾乎沒有動作，沒辦法自動估範圍，請看 8 格總表手動框');
+  if (r.center != null) console.log(`講者頭部中心 x ≈ ${r.center}（疊影圖上方那條青色直線；--write 時和講者框中心差 ${CENTER_MIN}px 以上就寫進 speakerCenter）`);
   console.log('\n閱讀方式：');
   console.log('  1. 先看 8 格總表，確認講者位置沒有跳來跳去（有的話取最大範圍）');
   console.log('  2. 再看疊影圖：橘色最遠的手勢邊緣讀出 x1、x2，頭頂讀 y1，桌面或身體下緣讀 y2，四邊各外擴 40px');
@@ -1035,17 +1057,27 @@ function printSpeaker(P, r) {
 }
 
 // qc.mjs speaker --write：把青色建議框寫進 plan.json；已經有 speakerBox 不覆寫（--force 才覆寫）。回傳 { wrote, box, reason }
-export function writeSpeakerBox(P, suggest, { force = false } = {}) {
+// 096 center：頭部中心的 x（headCenterX）。和講者框中心差 CENTER_MIN 以上才寫 speakerCenter（子母畫面 "auto" 照它置中）；差不多、量不到就拿掉舊的
+export const CENTER_MIN = 24;
+export function writeSpeakerBox(P, suggest, { force = false, center = null } = {}) {
   if (!suggest) return { wrote: false, box: null, reason: 'none' };
   let plan = { version: 1 };
   if (fs.existsSync(P.plan)) {
     try { plan = JSON.parse(fs.readFileSync(P.plan, 'utf8')); } catch (e) { throw new Error(`plan.json 不是合法的 JSON：${e.message} → 修好再跑`); }
   }
   if (plan.speakerBox && !force) return { wrote: false, box: plan.speakerBox, reason: 'exists' };
-  plan.speakerBox = suggest;
+  const next = {};
+  for (const [k, v] of Object.entries(plan)) { if (k !== 'speakerCenter') next[k] = v; }
+  next.speakerBox = suggest;
+  const off = center != null && Math.abs(center - (suggest[0] + suggest[2]) / 2) >= CENTER_MIN && center > suggest[0] && center < suggest[2];
+  if (off) {   // 接在 speakerBox 後面
+    const out = {};
+    for (const [k, v] of Object.entries(next)) { out[k] = v; if (k === 'speakerBox') out.speakerCenter = Math.round(center); }
+    plan = out;
+  } else plan = next;
   fs.mkdirSync(path.dirname(P.plan), { recursive: true });
   writeAtomic(P.plan, `${JSON.stringify(plan, null, 2)}\n`);
-  return { wrote: true, box: suggest, reason: 'written' };
+  return { wrote: true, box: suggest, reason: 'written', center: off ? Math.round(center) : null };
 }
 
 // 使用者說「用建議的」：把 ✓ 那一列寫進 plan.json 第一層（1.0 倍不寫，已有的 frame 拿掉）
@@ -1066,6 +1098,7 @@ export function writeFrame(P, r) {
 export function speakerWriteLines(P, w) {
   if (w.reason === 'none') return ['✖ 沒有寫 speakerBox：8 格之間幾乎沒有動作，估不出範圍 → 看 8 格總表手動框，寫進 plan.json 第一層'];
   return [w.reason === 'exists' ? `plan.json 已經有 speakerBox ${JSON.stringify(w.box)}，沒有覆寫（要換成建議框加 --force）` : ok(`speakerBox ${JSON.stringify(w.box)} 已寫進 ${rel(P.plan)}`),
+    ...(w.center != null ? [ok(`speakerCenter ${w.center} 已寫進 ${rel(P.plan)}：講者的頭在 x ${w.center}，和講者框中心（x ${Math.round((w.box[0] + w.box[2]) / 2)}）不一樣（手勢偏一邊），子母畫面照頭置中`)] : []),
     '建議框已經含手勢範圍，不用開圖確認；之後 --review 的拼圖看到卡片擋到手勢或臉，才照 work/場地照-動作範圍.jpg 改 plan.json 的 speakerBox'];
 }
 
@@ -1319,15 +1352,16 @@ function checkInProcess(P, flags) {
 
 // 截圖：把時間切成連續的幾塊，一塊一個 hyperframes snapshot 行程（各自開 Chrome，影片抽格也快）。回傳 Map(秒 → PNG 路徑)
 const SNAP = { dir: '.storyboard-shots', perJob: 10 };
-async function snapshotMany(P, times, jobs, pj) {
+// 096 opts：timeout（毫秒，給 hyperframes snapshot --timeout；長片的頁面 45 秒內備不好）、perJob（一個行程截幾張）
+async function snapshotMany(P, times, jobs, pj, { timeout = null, perJob = SNAP.perJob } = {}) {
   const tmp = path.join(P.out, SNAP.dir);
   fs.rmSync(tmp, { recursive: true, force: true });
   const sorted = [...times].sort((a, b) => a - b);
-  const k = Math.max(1, Math.min(jobs, Math.ceil(sorted.length / SNAP.perJob)));
-  const size = Math.ceil(sorted.length / k);
-  const chunks = Array.from({ length: k }, (_, i) => sorted.slice(i * size, (i + 1) * size)).filter((c) => c.length);
+  const k = Math.max(1, Math.min(jobs, Math.ceil(sorted.length / perJob)));
+  const size = timeout ? Math.min(perJob, Math.ceil(sorted.length / k)) : Math.ceil(sorted.length / k);
+  const chunks = Array.from({ length: Math.ceil(sorted.length / size) }, (_, i) => sorted.slice(i * size, (i + 1) * size)).filter((c) => c.length);
   const once = async (chunk, i) => {
-    const r = await spawnAsync(process.execPath, hfArgs(['snapshot', '--at', chunk.join(','), '--no-end', '--keep', '-o', path.join(SNAP.dir, `p${i}`), '--json']), { cwd: P.out });
+    const r = await spawnAsync(process.execPath, hfArgs(['snapshot', '--at', chunk.join(','), '--no-end', '--keep', ...(timeout ? ['--timeout', String(timeout)] : []), '-o', path.join(SNAP.dir, `p${i}`), '--json']), { cwd: P.out });
     const text = String(r.stdout);
     let sj = null;
     try { sj = JSON.parse(text.slice(text.indexOf('{'))); } catch { /* 下面處理 */ }
@@ -1813,13 +1847,81 @@ export function suggestZoom(cands) {
   return { zoom: Math.max(...ok.map((c) => c.zoom)), none: false };
 }
 
+// ---------- marks：紅框總表（096） ----------
+// 紅框「框得對不對」（有沒有框到講的那個東西）程式看不出來，只能看圖。EP2 是 177 個紅框一張一張截、看完才找到 7 個不對；
+// 這裡一條指令把每個紅框出現後 MARK_SHOT 秒（描完那一刻）的畫面拼成總表，格子下面印段 id、第幾個框、那一刻的字幕。
+// 回傳 { dir, sheets: [檔名], count, segs, missing（截不到的格數）, warnings（build 對紅框、打碼的 ⚠）, fmt }
+// timeout／perJob：EP2（59 分鐘、270 段）的頁面 45 秒備不好，170 秒、一個行程 8 張才截得到（一批約 3 分鐘）
+export const MARKS = { dir: 'marks-check', per: 12, after: 0.4, text: 22, timeout: 170000, perJob: 8 };
+export function marksList(items, cues, only = null) {
+  const sayAt = (t) => (cues.find((x) => t >= x.start - 1e-6 && t < x.end + 1e-6) || cues.filter((x) => x.start <= t).pop())?.text ?? '';
+  const out = [];
+  for (const it of items) {
+    if (it.type !== 'media' || !it.media?.marks?.length || (only && !only.has(it.id))) continue;
+    for (const mk of it.media.marks) {
+      const at = Math.round(Math.max(mk.at, Math.min(mk.at + MARKS.after, mk.until - 0.05)) * 1000) / 1000;
+      const say = String(sayAt(at));
+      out.push({ id: it.id, i: mk.i, at, text: `框 ${mk.i + 1}｜${say.length > MARKS.text ? `${say.slice(0, MARKS.text)}…` : say}` });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+export async function marksRun(P, flags) {
+  const pj = `projects/${path.basename(P.project)}`;
+  const c = checkInProcess(P, flags);
+  if (!c.res) throw new Error(`build --check 跑不起來：${c.error} → 先單獨跑 node shared/template/tools/build.mjs --project ${pj} --check 看錯誤`);
+  const only = flags.only ? new Set(String(flags.only).split(',').map((x) => x.trim()).filter(Boolean)) : null;
+  const fmt = formatOf(P, flags), L = fmt.format === 'portrait' ? OBS_V : OBS;
+  const list = marksList(c.res.items, c.res.cuesOut || [], only);
+  const ids = new Set(list.map((x) => x.id));
+  const warnings = (c.json?.warnings || []).filter((w) => /marks\[\d+\]|redact\[\d+\]/.test(w) && (!only || [...only].some((id) => w.startsWith(`[${id} `))));
+  const dir = path.join(P.project, 'work', MARKS.dir);
+  if (!list.length) return { dir, sheets: [], count: 0, segs: 0, missing: 0, warnings, fmt };
+  if (!fs.existsSync(path.join(P.out, 'index.html'))) throw new Error(`找不到 ${rel(path.join(P.out, 'index.html'))} → 先跑 node shared/template/tools/build.mjs --project ${pj}`);
+  const snap = await snapshotMany(P, [...new Set(list.map((x) => x.at))], jobsOf(flags.jobs), pj, { timeout: MARKS.timeout, perJob: MARKS.perJob });
+  const sheets = [];
+  let missing = 0;
+  try {
+    if (!only) fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const pages = Array.from({ length: Math.ceil(list.length / MARKS.per) }, (_, k) => list.slice(k * MARKS.per, (k + 1) * MARKS.per));
+    const B = await openBrowser({ chrome: findChrome({ chrome: flags.chrome }) });
+    const fontsCss = pathToFileURL(path.join(P.templateDir, 'kit', 'fonts.css')).href, name = path.basename(P.project);
+    const stem = only ? `only-${[...only].join('-').slice(0, 40)}-` : 'sheet-';
+    try {
+      await pool(pages.map((cells, k) => ({ cells, k })), JOBS.chrome, async ({ cells, k }) => {
+        const have = cells.filter((x) => snap.paths.has(x.at));
+        missing += cells.length - have.length;
+        if (!have.length) return;
+        const file = `${stem}${nn(k + 1)}.jpg`;
+        const page = contactSheet({ fontsCss, title: `紅框總表 ${nn(k + 1)}／${nn(pages.length)}｜${name}｜${cells[0].id}–${cells[cells.length - 1].id}｜每格＝紅框出現後 ${MARKS.after} 秒`, cols: L.beatCols, tile: L.beatTile,
+          cells: have.map((x) => ({ src: pathToFileURL(snap.paths.get(x.at)).href, time: fmtT2(x.at), id: x.id, text: x.text })) });
+        const hf = path.join(dir, `.${file}.html`);
+        fs.writeFileSync(hf, page.html);
+        try { await B.shot({ file: hf, out: path.join(dir, file), width: page.width, height: page.height, quality: 85 }); } catch (e) { throw new Error(`Chrome 排版失敗（${file}）：${e.message} → 重跑一次；還是失敗就回報這行`); } finally { fs.rmSync(hf, { force: true }); }
+        sheets.push(file);
+      });
+    } finally { await B.close(); }
+  } finally { snap.cleanup(); }
+  return { dir, sheets: sheets.sort(), count: list.length, segs: ids.size, missing, warnings, fmt };
+}
+function printMarks(P, r) {
+  const pj = `projects/${path.basename(P.project)}`;
+  if (!r.count) { console.log('✓ 這一集的螢幕錄影段沒有紅框（marks），不用看'); return; }
+  console.log(`✓ 紅框總表：${r.count} 個紅框（${r.segs} 段螢幕錄影），每個截「出現後 ${MARKS.after} 秒」→ ${r.sheets.map((f) => rel(path.join(r.dir, f))).join('、')}`);
+  if (r.missing) console.log(`⚠ ${r.missing} 格沒截到（那一刻的畫面沒出來）→ 重跑一次；還是沒有就用 qc.mjs observe --from <秒> --to <秒> 看那一段`);
+  console.log('→ 一頁一頁看：每一格下面是「時間｜段 id｜第幾個框｜那一刻的字幕」，框有沒有框到字幕在講的那個東西、有沒有缺一邊、裡面是不是空的或糊的。');
+  console.log(`  不對的改那一段 marks 的 box／at／until（素材座標用 media.mjs frame --grid 讀），改完 node shared/template/tools/qc.mjs marks --project ${pj} --only <段> 再看一次`);
+  if (r.warnings.length) { console.log(`build 對紅框、打碼的 ⚠（${r.warnings.length} 條，先看這幾段）：`); for (const w of r.warnings) console.log(`  ⚠ ${w}`); }
+}
+
 // ---------- main ----------
 
 export async function cli() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help || !flags.cmd || flags.cmd === '--help') { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, '')); return 0; }
-  if (!['final', 'speaker', 'framing', 'storyboard', 'observe'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 final、speaker、framing、storyboard、observe → 改成這五個之一（用 --help 看用法）`);
-  if (flags.cmd !== 'storyboard') for (const k of ['only', 'sheet', 'jobs']) if (flags[k] != null) throw new Error(`--${k} 只有 storyboard 用 → 拿掉 --${k}（observe 只看一段用 --from／--to）`);
+  if (!['final', 'speaker', 'framing', 'storyboard', 'observe', 'marks'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 final、speaker、framing、storyboard、observe、marks → 改成這六個之一（用 --help 看用法）`);
+  if (flags.cmd !== 'storyboard') for (const k of ['only', 'sheet', 'jobs']) if (flags[k] != null && !(flags.cmd === 'marks' && k !== 'sheet')) throw new Error(`--${k} 只有 storyboard 用 → 拿掉 --${k}（observe 只看一段用 --from／--to）`);
   const P = pathsFrom({ project: flags.project, template: flags.template });
   if (flags.cmd === 'final') {
     const r = await finalCheck(P, flags);
@@ -1851,6 +1953,12 @@ export async function cli() {
     else printStoryboard(P, r, { verbose: !!flags.verbose });
     return 0;
   }
+  if (flags.cmd === 'marks') {
+    const r = await marksRun(P, flags);
+    if (flags.json) console.log(JSON.stringify({ ok: true, format: r.fmt.format, dir: rel(r.dir), sheets: r.sheets, count: r.count, segs: r.segs, missing: r.missing, warnings: r.warnings }, null, 2));
+    else printMarks(P, r);
+    return 0;
+  }
   if (flags.cmd === 'observe') {
     const r = await observeRun(P, flags);
     if (flags.json) {
@@ -1864,13 +1972,13 @@ export async function cli() {
   }
   const maps = speakerMaps(P, flags);
   printSpeaker(P, maps);
-  if (flags.write) { const w = writeSpeakerBox(P, maps.suggest, { force: !!flags.force }); printSpeakerWrite(P, w); return w.reason === 'none' ? 1 : 0; }
+  if (flags.write) { const w = writeSpeakerBox(P, maps.suggest, { force: !!flags.force, center: maps.center }); printSpeakerWrite(P, w); return w.reason === 'none' ? 1 : 0; }
   return 0;
 }
 
 // 經 symlink 執行也算（lib/cli.mjs 用 realpath 比）
 if (isMain(import.meta.url)) cli().then((code) => { process.exitCode = code; }, (e) => {
-  if (process.argv.includes('--json') && ['storyboard', 'observe'].includes(process.argv[2])) console.log(JSON.stringify({ ok: false, errors: e.message.split('\n✖ ') }));
+  if (process.argv.includes('--json') && ['storyboard', 'observe', 'marks'].includes(process.argv[2])) console.log(JSON.stringify({ ok: false, errors: e.message.split('\n✖ ') }));
   else console.error(`✖ ${e.message}`);
   process.exitCode = 1;
 });
