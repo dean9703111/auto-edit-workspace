@@ -264,6 +264,38 @@ test('自動存檔：不用按就寫回去、不用等檢查；存完還能復�
   assert.deepEqual(errors, []);
 });
 
+test('097 頂列放不下就只留符號、再放不下折成兩列（不看視窗寬度，看實際放不放得下）；放得下時恢復', async () => {
+  await page.setViewport({ width: 1920, height: 1080 });
+  await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__editor?.itemsView?.length >= 3 && document.querySelectorAll('#flowbar .fb-step').length >= 4, { timeout: 30000 });
+  await sleep(300);
+  const state = () => page.evaluate(() => {
+    const bar = document.querySelector('.topbar'), r = (n) => n.getBoundingClientRect();
+    const labels = [...bar.querySelectorAll('.fb-step:not(.on) .fb-label')].filter((n) => r(n).width > 0).length;
+    return { cls: ['tight', 'wrap'].filter((c) => bar.classList.contains(c)).join(' '), labels, overX: document.documentElement.scrollWidth - innerWidth, help: r(document.querySelector('#btnHelp')).right <= innerWidth + 0.5, h: Math.round(r(bar).height), on: r(bar.querySelector('.fb-step.on .fb-label')).width > 0 };
+  });
+  const wide = await state();
+  assert.deepEqual([wide.cls, wide.overX, wide.help, wide.on], ['', 0, true, true], JSON.stringify(wide));
+  assert.ok(wide.labels >= 3, '1920 寬放得下：每一步都有字');
+  // 頂列多了一個很寬的東西（等於字型比較寬、多了提醒鈕）：只留符號，這一頁那一步的字留著，按鈕還在視窗裡
+  const pad = (px) => page.evaluate((w) => { let n = document.getElementById('t097'); if (!n) { n = document.createElement('span'); n.id = 't097'; n.style.cssText = 'flex:none;height:1px'; document.querySelector('.topbar .actions').before(n); } n.style.width = w + 'px'; window.dispatchEvent(new Event('resize')); }, px);
+  const room = await page.evaluate(() => { const bar = document.querySelector('.topbar'); return bar.clientWidth - [...bar.children].reduce((a, n) => a + n.getBoundingClientRect().width + 16, 16); });
+  await pad(Math.max(0, room) + 60);
+  await sleep(200);
+  const tight = await state();
+  assert.deepEqual([tight.cls, tight.labels, tight.overX, tight.help, tight.on, tight.h], ['tight', 0, 0, true, true, wide.h], JSON.stringify(tight));
+  // 再寬：折成兩列，還是不能左右捲
+  await pad(Math.max(0, room) + 900);
+  await sleep(200);
+  const wrap = await state();
+  assert.deepEqual([wrap.cls, wrap.overX, wrap.help], ['tight wrap', 0, true], JSON.stringify(wrap));
+  assert.ok(wrap.h > wide.h, '折成兩列');
+  // 拿掉：恢復
+  await page.evaluate(() => document.getElementById('t097').remove());
+  await sleep(200);
+  assert.deepEqual(await state(), wide);
+});
+
 test('小視窗：不用捲整頁，影片、播放控制、時間軸都在視窗裡；窄視窗右側面板變抽屜，收得起來', async () => {
   await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__editor?.itemsView?.length >= 3, { timeout: 30000 });
@@ -272,12 +304,18 @@ test('小視窗：不用捲整頁，影片、播放控制、時間軸都在視�
     await sleep(300);
     const m = await page.evaluate(() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
+      // 097 頂列：同一列的東西不互相疊到（標題、存檔狀態、流程列的每一步、下一步、按鈕）
+      const topRow = () => {
+        const list = [...document.querySelectorAll('.topbar .titles h1, .topbar .save-state, .topbar .fb-step, .topbar .fb-count, .topbar .next-step, .topbar .actions > *')].map((n) => n.getBoundingClientRect()).filter((x) => x.width > 0);
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const a = list[i], b = list[j]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) return false; }
+        return true;
+      };
       const inside = (s) => { const x = r(s); return x.top >= 0 && x.bottom <= innerHeight + 0.5 && x.left >= 0 && x.right <= innerWidth + 0.5 && x.height > 0; };
-      return { scrollH: document.documentElement.scrollHeight, inner: innerHeight, overX: document.documentElement.scrollWidth - innerWidth, stage: inside('#stageBox'), stageH: r('#stageBox').height, play: inside('#btnPlay'), tc: inside('#tc'), tl: inside('#tl'), status: inside('.statusbar'), exp: inside('#btnExport') };
+      return { scrollH: document.documentElement.scrollHeight, inner: innerHeight, overX: document.documentElement.scrollWidth - innerWidth, stage: inside('#stageBox'), stageH: r('#stageBox').height, play: inside('#btnPlay'), tc: inside('#tc'), tl: inside('#tl'), status: inside('.statusbar'), exp: inside('#btnExport'), help: inside('#btnHelp'), rq: inside('#btnRequests'), row: topRow() };
     });
     assert.equal(m.scrollH, m.inner, `${w}×${h} 不能變成整頁捲動`);
     assert.equal(m.overX, 0, `${w}×${h} 不能左右捲`);
-    for (const k of ['stage', 'play', 'tc', 'tl', 'status', 'exp']) assert.equal(m[k], true, `${w}×${h} 的 ${k} 要在視窗裡`);
+    for (const k of ['stage', 'play', 'tc', 'tl', 'status', 'exp', 'help', 'rq', 'row']) assert.equal(m[k], true, `${w}×${h} 的 ${k} 要在視窗裡`);
     assert.ok(m.stageH >= 130, `${w}×${h} 影片太小（${m.stageH}px）`);
   }
   // 720 寬：右側面板收起來，要看才打開；可以收回去

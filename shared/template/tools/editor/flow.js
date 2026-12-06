@@ -47,6 +47,32 @@ function render(flow) {
     return `<a class="fb-step ${cls}" href="${esc(s.url)}" title="${esc(tip)}">${inner}</a>`;
   }).map((h, i) => (i === 0 ? h : `<span class="fb-sep${steps[i].optional ? ' opt' : ''}" aria-hidden="true">${steps[i].optional ? '｜' : '›'}</span>${h}`)).join('') + count;
   if (html !== last) { nav.innerHTML = html; last = html; }
+  fitSoon();
+}
+
+// 097 頂列放不下就只留符號（.tight）：以前只看視窗寬度（1320px 以下），字型比較寬（Windows）、多了「講者還沒設定」時 1440 寬也放不下，
+//   整頁被撐寬、右邊的按鈕跑到畫面外。每次先拿掉 .tight、.wrap 量原本的樣子，放不下才加回去（不會來回跳）
+function fit() {
+  const bar = document.querySelector('.topbar'), nav = document.getElementById('flowbar');
+  if (!bar || !nav) return;
+  const over = (n) => !!n && n.scrollWidth > n.clientWidth + 1;
+  bar.classList.remove('tight', 'wrap');
+  if (!(over(nav) || over(bar) || over(bar.querySelector('.next-step')))) return;
+  bar.classList.add('tight');
+  if (over(bar)) bar.classList.add('wrap');   // 只留符號還放不下：折成兩列
+}
+let fitQueued = false;
+function fitSoon() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => { fitQueued = false; fit(); });
+}
+window.addEventListener('resize', fitSoon);
+document.fonts?.ready?.then(fitSoon);
+{
+  // 頂列的東西變了（存檔狀態換字、下一步出現、提醒鈕出現、收起來或換樣式）也重量；頂列自己的 class 是 fit 改的，不算
+  const bar = document.querySelector('.topbar');
+  if (bar) new MutationObserver((recs) => { if (recs.some((r) => !(r.type === 'attributes' && r.target === bar))) fitSoon(); }).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 }
 window.addEventListener('flow-here', () => { if (lastFlow) render(lastFlow); });
 

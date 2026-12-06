@@ -51,6 +51,8 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     assert.doesNotMatch(await page.$eval('#requests', (el) => el.textContent), /已送出/);
     let q = (await (await fetch(new URL('/api/requests/status', editor.url))).json()).requests;
     assert.deepEqual(q.states, {});
+    // 分頁列在狀態回報、修改紀錄到的時候會重畫：puppeteer 先找元素再點，中間剛好重畫就丟「Node is detached」（這台電腦三次有一次）。在頁面裡一次找到就點
+    const tab = (name) => page.evaluate((t) => document.querySelector(`[data-rq="tab"][data-tab="${t}"]`).click(), name);
     const update = async (ids, state, message = '') => {
       const r = await fetch(new URL('/api/requests/status', editor.url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: q.revision, ids, state, message, round: 'r1' }) });
       assert.equal(r.status, 200);
@@ -59,7 +61,7 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     // 068 三個分頁：生成中的段移到「生成中」分頁（待改分頁只剩 s02）
     await page.waitForFunction(() => document.querySelector('[data-rq="tab"][data-tab="gen"]')?.textContent === '生成中（1）');
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.rq-tabs [data-rq="tab"]')].map((el) => [el.textContent, el.classList.contains('on')])), [['待改（1）', true], ['生成中（1）', false], ['已改完（0）', false]]);
-    await page.click('[data-rq="tab"][data-tab="gen"]');
+    await tab('gen');
     await page.waitForSelector('.rq-sent.generating');
     assert.equal(await page.$$('.rq-sent.generating').then((x) => x.length), 1);
     const screenshot = path.join(root, '生成中.png');
@@ -81,19 +83,19 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     await update(['s01'], 'failed', '動畫檢查未通過');
     // 完成一段就跳提示（versions.mjs done 每回來一段回報一次）：失敗的也跳，寫原因
     await page.waitForFunction(() => [...document.querySelectorAll('#toasts .toast')].some((el) => el.textContent.includes('s01 沒改成：動畫檢查未通過')));
-    await page.click('[data-rq="tab"][data-tab="pend"]');
+    await tab('pend');
     await page.waitForSelector('.rq-sent.failed');
     // 068 已改完＝最近一輪回饋的修改紀錄（versions.mjs finish 寫的 r<N>.md「改了哪幾段」），每段可以用上一版
     fs.writeFileSync(path.join(work, 'feedback/r1.md'), '# 回饋 r1（2026-11-19 12:00）\n\n## 原話\n\n「照修改單改」\n\n## 改了哪幾段\n\n- s01：已重做並通過 build、audit（v1 → v2）\n\n## 驗證\n');
     await update(['s01'], 'done', '已重做並通過 build、audit');
     await page.waitForFunction(() => [...document.querySelectorAll('#toasts .toast')].some((el) => /^s01 改好了/.test(el.textContent) && el.querySelector('button')?.textContent === '▶ 看結果'));
-    await page.click('[data-rq="tab"][data-tab="done"]');
+    await tab('done');
     await page.waitForSelector('.rq-item.done');
     assert.match(await page.$eval('.rq-item.done', (el) => el.textContent), /已重做並通過 build、audit/);
     assert.match(await page.$eval('#rqLists', (el) => el.textContent), /r1（2026-11-19 12:00）改了 1 段/);
     await page.waitForFunction(() => document.querySelector('[data-rq="tab"][data-tab="done"]')?.textContent === '已改完（1）');
     // 改了需求後，舊批次的完成／生成狀態不再套到新需求。
-    await page.click('[data-rq="tab"][data-tab="pend"]');
+    await tab('pend');
     await page.evaluate(() => window.__editor.select({ kind: 'item', id: 's01' }));
     await page.waitForSelector('#rqNote', { visible: true });
     // r8：已改完的段，修改單上寫的標籤、描述清空（下次點到從空白開始），已改完的狀態照樣看得到

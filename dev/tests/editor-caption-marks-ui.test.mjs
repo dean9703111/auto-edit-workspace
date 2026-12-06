@@ -142,9 +142,11 @@ test('091 只標幾個字 UI：改字時選字按「重點」或 Ctrl+B 只標�
     const ctrlB = async () => { await page.keyboard.down('Control'); await page.keyboard.press('b'); await page.keyboard.up('Control'); };
 
     // 字幕分頁：點第 1 句進改字，選「崩潰」按那一句的「重點」→ 只標那兩個字；那一列有標示，快速試聽那兩個字是 em.cw
-    await page.click('.side-tabs [data-side="cues"]');
+    // 剛載入時字幕清單還會重畫一兩次：puppeteer 找到元素、要點的時候剛好被換掉就丟「Node is detached」「not clickable」（這台電腦三次有一次）→ 再點一次
+    const click = async (sel) => { for (let i = 0; ; i++) { try { return await page.click(sel); } catch (e) { if (i >= 5 || !/detached|not clickable/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 150)); } } };
+    await click('.side-tabs [data-side="cues"]');
     await page.waitForSelector('#cueList [data-cue="1"] .x', { visible: true });
-    await page.click('#cueList [data-cue="1"] .x');
+    await click('#cueList [data-cue="1"] .x');
     await page.waitForSelector('#cueList .cue-edit');
     await select('#cueList .cue-edit', 3, 5);
     await page.click('#cueList [data-cue="1"] [data-mark]');
