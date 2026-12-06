@@ -349,7 +349,7 @@ export function main(argv, out = console.log, err = console.error) {
         else if (ls === 'ok') { item.status = 'unchanged'; item.mode = 'link'; ac.unchanged++; if (!o.check) line(`${pre}沒變（連結）`); }
         else if (o.check) { item.status = 'stale'; log(`⚠ ${show} 的連結指到別的地方（${readLink(dst)}）`); }
         else { const was = readLink(dst); if (!o.dryRun) removeLink(dst); const how = put(); item.status = 'relinked'; ac.relinked++; line(`${pre}重新${how === '連結' ? '連結' : `裝（${how}）`}（原本指到 ${was}）`); }
-      } else if (st && !owned[f] && sha(dst) !== want) {
+      } else if (st && sha(dst) !== want && sha(dst) !== owned[f]) {   // 097：複製的（建不了連結的電腦）內容不是當初裝的那一份＝被換成別的檔，和沒有標記一樣算衝突，不蓋掉
         item.status = 'conflict'; conflicts.push(dst);
         line(`✖ 衝突 → 這個檔不是 install-skills 裝的；改名或移走它，再跑一次 ${RERUN}`);
       } else if (o.check) {
