@@ -860,13 +860,21 @@ function watchSections() {
         a.classList.add('on');
         const ch = a.closest('details.sb-navch');
         if (ch && !ch.open) { document.querySelectorAll('#nav details.sb-navch[open]').forEach((d) => { d.open = false; }); ch.open = true; }
-        a.scrollIntoView({ block: 'nearest' });
+        keepInNav(a);
       }
       const id = en.target.id.replace(/^sec-/, '');
       if (state.sections.some((x) => x.id === id)) markSeen(id);
     }
   }, { rootMargin: '-10% 0px -80% 0px' });
   document.querySelectorAll('.sb-sec').forEach((el) => observer.observe(el));
+}
+// 098 只捲目錄自己：以前用 scrollIntoView，視窗 960 以下目錄不黏在旁邊、放在頁面最上面，
+//   它會連整頁一起捲回目錄那裡——每捲到新的一段就被拉回上面，長頁捲不到最底
+function keepInNav(a) {
+  const list = $('nav'), r = a.getBoundingClientRect();
+  const top = list.getBoundingClientRect().top + list.clientTop, bottom = top + list.clientHeight;
+  if (r.top < top) list.scrollTop -= top - r.top;
+  else if (r.bottom > bottom) list.scrollTop += r.bottom - bottom;
 }
 $('nav').addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="#"]');
