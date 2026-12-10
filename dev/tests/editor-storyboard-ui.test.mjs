@@ -420,3 +420,42 @@ test('分鏡表（長片總覽）：8 段以上先看縮圖總覽；點一張看
   assert.match(await page.$eval('#nav a.decide', (n) => n.textContent), /當時的決定與提醒/);
   await fs.promises.rm(path.join(work, '製作進度.md'));
 });
+
+test('分鏡表（098）：長頁一路捲得到最底——目錄跟著捲時只捲目錄自己，不把整頁拉回上面（視窗 960 以下目錄不黏在旁邊）', async () => {
+  const seg = (i) => [`### s${String(i).padStart(2, '0')}｜#1｜0:${String(i).padStart(2, '0')}.00–0:${String(i + 1).padStart(2, '0')}.00`, '', `- 起點那句字幕：第 ${i} 段`, '- 版面：疊加（07 重點字卡）', ...Array.from({ length: 8 }, (_, k) => `- 備註${k}：撐高`), ''];
+  const list = Array.from({ length: 12 }, (_, i) => i + 1);
+  const md = ['# 分鏡表：demo（草稿）', '', '## 分段', '', ...list.flatMap(seg), '## 需要我決定的事', '', ...Array.from({ length: 12 }, (_, i) => `${i + 1}. 第 ${i + 1} 件要決定的事`), ''].join('\n');
+  fs.writeFileSync(file, md);
+  const bottomOk = () => page.evaluate(() => {
+    const se = document.scrollingElement, last = document.querySelector('#sections > .sb-sec:last-child').getBoundingClientRect();
+    return { atBottom: se.scrollTop >= se.scrollHeight - se.clientHeight - 2, lastInView: last.bottom <= innerHeight + 1, top: se.scrollTop, max: se.scrollHeight - se.clientHeight };
+  });
+  try {
+    for (const width of [1280, 900]) {
+      await page.setViewport({ width, height: 720 });
+      await page.goto(new URL('/storyboard', editor.url).href, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => { try { localStorage.clear(); } catch { /* 沒有也沒關係 */ } });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.sb-card');
+      for (const v of ['grid', 'list']) {
+        await page.click(`[data-view="${v}"]`);
+        await page.waitForFunction((g) => document.querySelector('#grid').hidden === !g, {}, v === 'grid');
+        // 像使用者一樣用滾輪往下捲：每經過一段，目錄就換一格亮
+        await page.mouse.move(width * 0.7, 500);
+        for (let i = 0; i < 80; i++) {
+          await page.mouse.wheel({ deltaY: 600 });
+          await sleep(25);
+          if ((await bottomOk()).atBottom) break;
+        }
+        await sleep(400);   // 等目錄跟上（IntersectionObserver）
+        const r = await bottomOk();
+        assert.equal(r.atBottom && r.lastInView, true, `視窗 ${width}、${v === 'grid' ? '總覽' : '逐段捲動'}：要停在最底（${r.top}／${r.max}）`);
+        // 目錄還是跟著：亮的那一格在目錄看得到的範圍裡
+        assert.equal(await page.evaluate(() => { const a = document.querySelector('#nav a.on'), n = document.getElementById('nav'); if (!a) return false; const ar = a.getBoundingClientRect(), nr = n.getBoundingClientRect(); return ar.top >= nr.top - 1 && ar.bottom <= nr.bottom + 1; }), true, `視窗 ${width}：目錄亮的那一格要捲進目錄裡`);
+        await page.evaluate(() => window.scrollTo({ top: 0 }));
+      }
+    }
+  } finally {
+    await page.setViewport({ width: 1280, height: 720 });
+  }
+});
