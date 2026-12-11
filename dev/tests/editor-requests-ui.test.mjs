@@ -104,6 +104,13 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     await page.type('#rqNote', '重新調整');
     await page.waitForFunction(() => document.querySelector('#rqState')?.textContent.includes('待改：已存進修改單'));
     assert.equal(await page.$eval('[data-rq="tab"][data-tab="pend"]', (el) => el.textContent), '待改（2）', '改了需求就回到待改；已改完那一輪的紀錄照留');
+    // 099 上面正在編輯的段（s01）：下面清單只留一行「編輯中」，描述不跟著打字再出現一次；段數、複製給 AI 照樣算它，別的段照舊整張列出
+    const rows = () => page.evaluate(() => [...document.querySelectorAll('#rqLists .rq-item')].map((el) => [el.querySelector('b').textContent, el.classList.contains('editing'), el.querySelector('.note')?.textContent || '', el.querySelectorAll('.chip-t').length]));
+    await page.waitForSelector('#rqLists .rq-item.editing');
+    assert.deepEqual(await rows(), [['s01', true, '', 0], ['s02', false, '', 1]]);
+    assert.doesNotMatch(await page.$eval('#rqLists', (el) => el.textContent), /重新調整/, '打的字只在上面的輸入框');
+    assert.match(await page.$eval('#rqLists .rq-item.editing', (el) => el.textContent), /編輯中/);
+    assert.equal(await page.$eval('[data-rq="copy"]', (el) => el.textContent), '複製給 AI（2 段待改）');
     // 072 修改單存在專案裡（不是只在這個瀏覽器）
     await page.waitForFunction(() => !window.__editor.requests.some((x) => x.id === 's01' && x.note !== '重新調整'));
     await new Promise((r) => setTimeout(r, 300));
@@ -116,7 +123,10 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     // 「Node is either not clickable or not an Element」（機器忙的時候才遇得到）。剛改完內容就要點的地方，在頁面裡一次找到就點
     const tap = (sel) => page.$eval(sel, (el) => el.click());
     await tap('[data-rq="tab"][data-tab="pend"]');
+    // 換到別段：s01 回到整張（重新設計、描述都看得到），現在開著的 s02 變成「編輯中」那一行
+    await page.evaluate(() => window.__editor.select({ kind: 'item', id: 's02' }));
     await page.waitForSelector('.rq-item .chip-redo');
+    assert.deepEqual(await rows(), [['s01', false, '重新調整', 1], ['s02', true, '', 0]]);
     assert.equal(await page.evaluate(() => localStorage.getItem('editor-requests-tab')), 'pend', '記住上次看的分頁');
     await tap('[data-rq="copy"]');
     await page.waitForFunction(() => /其中 1 段要重新設計（s01）：這幾段派設計師照 design\.md 從空白畫布重畫；其他段在現有的動畫上改。/.test(window.copiedRequest || ''));

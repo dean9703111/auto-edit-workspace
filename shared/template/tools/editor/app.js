@@ -4547,7 +4547,11 @@ function rqListsHtml(cur) {
   const del = (r) => `<button class="small ghost" data-rq="del" data-id="${esc(r.id)}" data-tip="從修改單拿掉" aria-label="拿掉 ${esc(r.id)}">✕</button>`;
   const badge = (r) => { const s = rqStatus(r); return s.label ? `<span class="rq-sent ${s.cls}" role="status" data-tip="${esc(s.detail)}">${s.label}</span>` : ''; };
   const failedWhy = (r) => { const st = rqStatus(r); return st.cls === 'failed' ? `<div class="what err-ink">${esc(st.detail)}</div>` : ''; };
-  const item = (r) => `<li class="rq-item${r.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(r.id)}</b><span class="lab">${lab(r)}</span>${badge(r)}${go(r)}${del(r)}</div>${failedWhy(r)}
+  // 099 上面「這段想改」正在編輯的段：清單只留一行「編輯中」，不再把標籤、描述重複一次（作者：填修改單時下面同步出現，感覺很怪）。
+  //   段數、複製給 AI 照樣算它；狀態（已複製、生成失敗…）和「拿掉這段」都在上面那區。編輯區只在待改分頁
+  const editing = rqTab === 'pend' && cur && rqInfo(cur) ? cur : null;
+  const item = (r) => r.id === editing ? `<li class="rq-item cur editing"><div class="h"><b>${esc(r.id)}</b><span class="lab">${lab(r)}</span><span class="rq-editing" data-tip="這段的標籤、描述在上面編輯">編輯中</span></div></li>`
+    : `<li class="rq-item${r.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(r.id)}</b><span class="lab">${lab(r)}</span>${badge(r)}${go(r)}${del(r)}</div>${failedWhy(r)}
     ${r.tags.length || r.redo ? `<div class="chips">${r.redo ? '<span class="chip-t chip-redo">重新設計</span>' : ''}${r.tags.map((t) => `<span class="chip-t">${esc(t)}</span>`).join('')}</div>` : ''}${r.note.trim() ? `<div class="note">${esc(r.note.trim())}</div>` : ''}</li>`;
   const pi = pend.map(item).join(''), gi = gen.map(item).join('');
   const body = rqTab === 'gen' ? (gi ? `<p class="ip-note">AI 正在改，複製給 AI 不會再送這幾段；改了它的標籤或描述就回到待改</p><ul class="rq-list">${gi}</ul>` : '<p class="ip-note">沒有生成中的段</p>')
