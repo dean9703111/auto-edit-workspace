@@ -117,9 +117,11 @@ test('現在這段：播放頭在哪就寫哪一段；沒有卡片的地方也�
     await page.click('#nowBar [data-now="gap"]');
     await page.waitForFunction(() => /這裡只有講者，想加畫面/.test(document.querySelector('#rqTop').textContent));
     await page.evaluate(() => [...document.querySelectorAll('#rqTop [data-rq="tag"]')].find((b) => /加一張字卡/.test(b.textContent)).click());
-    await page.waitForFunction(() => document.querySelector('.rq-item')?.textContent.includes('加一張字卡'));
+    // 099 上面正在編輯的這段：標籤存進修改單，下面清單只留一行「編輯中」，不再把標籤重複一次
+    await page.waitForFunction(() => document.querySelector('#rqTop [data-rq="tag"].on')?.textContent.includes('加一張字卡') && document.querySelector('.rq-item.editing')?.textContent.includes('編輯中'));
     const id = await page.$eval('#rqTop', (n) => n.dataset.id);
     assert.match(id, /^t\d+$/);
+    assert.deepEqual(await page.$eval('.rq-item.editing', (n) => [n.querySelector('b').textContent, !!n.querySelector('.chips')]), [id, false]);
     const md = await page.evaluate(() => window.__editor.requests.map((r) => r.id).join());
     assert.ok(md.includes(id));
     await page.evaluate((x) => { window.__editor.requests = window.__editor.requests.filter((r) => r.id !== x); }, id);
