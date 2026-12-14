@@ -871,7 +871,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
         screenFrame: res.screenFrame ? (({ scale, inset, auto, win, capTop, from }) => ({ scale, inset, auto, win, capTop, from }))(res.screenFrame) : null,
         voiceOnly, roughBlack: rb.black, voiceUncovered: top.voiceUncovered, uncovered: top.uncovered, cutpoints: cp.list, chapters: top.chapters,
         items: res.tm ? jsonItems(res) : [],
-        sfxCount: top.sfxCount, sfxBudget: top.sfxBudget, outro: top.outro, bed: res.tm ? bedJsonOf(res, clip, cues) : null, moods: top.moods ?? [],
+        sfxCount: top.sfxCount, sfxBudget: top.sfxBudget, outro: top.outro, bed: res.tm ? bedJsonOf(res, clip, cues, lib.outroGap) : null, moods: top.moods ?? [],
         edit: res.edit ?? DEFAULT_EDIT(),
         paths: { project: projectDir ? projectLabel(P, projectDir) : null, video: fromRoot(P, fs.existsSync(P.video) ? P.video : src), plan: fromRoot(P, P.plan), out: fromRoot(P, P.out) },
       };
@@ -879,7 +879,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     }
     printIssues(res, log, flags);
     for (const w of capW) log(`⚠ ${w}`);
-    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade), ...endingLines(res.ending)] }, flags));
+    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending)] }, flags));
     log(res.errors.length ? `\n未通過：${res.errors.length} 個錯誤（✖），${res.warnings.length + capW.length} 個提醒（⚠）。照 → 後面的建議改 plan.json 再跑一次。` : `\n通過：${res.items.length} 段，${res.warnings.length + capW.length} 個提醒（⚠）。`);
     return { ok: !res.errors.length, res };
   }
@@ -1011,7 +1011,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 結尾配樂：量 wav 長度決定起播點，淡入淡出與增益烤進檔案（005 的 renderBgmClip，同參數不重做）
   const clip = outroClipOf(res, P);
   // 底樂（選用）：鋪滿整支片（含片尾卡）、照人聲壓低；有剪輯台剪段時主軌的時間對不上，改成整段固定音量；靜音（bed.volume 最小值）＝不放
-  const bp = res.bed?.muted ? null : bedPlan(res.bed, { outDur: finalDur, outroAt: clip ? clip.at : null });
+  const bp = res.bed?.muted ? null : bedPlan(res.bed, { outDur: finalDur, outroAt: clip ? clip.at : null, gap: lib.outroGap });
   let bed = null;
   if (bp) {
     let r;
@@ -1156,7 +1156,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 032 C10：寫完專案的 index.html 記一筆（一般 build、--storyboard、--review 都走這裡）；--out 指到別處時不是這個專案的產物，不記
   if (P.project && path.resolve(P.out) === path.join(P.project, 'work', 'hyperframes')) markStep(P.project, 'build');
 
-  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade), ...endingLines(res.ending)] }, flags));
+  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending)] }, flags));
   log(`\n產生：${W.res.written.length} 個檔（沒變 ${W.res.same.length}）；kit 更新 ${kitN} 個檔${mediaN ? `；插入素材更新 ${mediaN} 個` : ''}${removed.length ? `；刪掉舊檔 ${removed.join('、')}` : ''}`);
   if (W.res.skipped.length) log(`⚠ 這些檔被手改過，沒有覆寫：${W.res.skipped.join('、')} → 把改動搬進 plan.json 後加 --force`);
   if (test) {
@@ -1321,16 +1321,16 @@ export function errorJson(message) {
 
 // 底樂的報告行：有設定（plan.json 的 bed 或工作區預設）才印，沒設定的人看不到這一行
 const chapterDips = (res, bp, fade) => (bp ? bedDips(res.items.filter((x) => x.key === 'chapter' && x.start != null), { fade, dur: bp.dur }) : []);
-function bedTail(res, clip, fade = 0) {
+function bedTail(res, clip, fade = 0, gap = 0) {
   if (!res.bed) return [];
-  const bp = bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null });
-  return [bedLine(res.bed, bp, { ducked: !res.tm?.cuts?.length, dips: res.bed.music && !res.bed.muted ? chapterDips(res, bp, fade) : [], dipFade: fade })];
+  const bp = bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null, gap });
+  return [bedLine(res.bed, bp, { ducked: !res.tm?.cuts?.length, dips: res.bed.music && !res.bed.muted ? chapterDips(res, bp, fade) : [], dipFade: fade, outroGap: clip ? gap : null })];
 }
 // --check --json 的 bed（057 剪輯台的背景音樂軌）：鋪的範圍、淡入淡出和上面那一行同一套算法；壓低的區間照字幕與 rough.mp4 量的說話停頓
-function bedJsonOf(res, clip, cues) {
+function bedJsonOf(res, clip, cues, gap = 0) {
   if (!res.bed) return null;
   const ducked = !res.tm?.cuts?.length;
-  return bedJson(res.bed, bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null }),
+  return bedJson(res.bed, bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null, gap }),
     { tm: res.tm, ducked, ducks: ducked && res.bed.music ? bedDucks(cues, cues.pauses) : [] });
 }
 

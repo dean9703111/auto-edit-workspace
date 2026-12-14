@@ -17,10 +17,13 @@ const tone = (file, secs, freq = 220) => {
   return file;
 };
 
-test('bedPlan：鋪滿整支片；有片尾配樂就在它起播後 3 秒內淡完；music 是 null 或影片太短不鋪', () => {
+test('bedPlan：鋪滿整支片；有片尾配樂就淡出 2 秒、在它起播前 2 秒淡完（100）；gap 0＝兩首交疊、起播後 3 秒內淡完；music 是 null 或影片太短不鋪', () => {
   assert.deepEqual(M.bedPlan({ music: 'a' }, { outDur: 120 }), { at: 0, dur: 120, fadeIn: 2, fadeOut: 3 });
-  assert.equal(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 100 }).dur, 103);
-  assert.equal(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 119 }).dur, 120, '不超過片長');
+  assert.deepEqual(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 100 }), { at: 0, dur: 98, fadeIn: 2, fadeOut: 2 }, '預設空 2 秒');
+  assert.equal(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 100, gap: 3.5 }).dur, 96.5);
+  assert.deepEqual(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 100, gap: 0 }), { at: 0, dur: 103, fadeIn: 2, fadeOut: 3 }, '交疊：100 以前的做法');
+  assert.equal(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 119, gap: 0 }).dur, 120, '不超過片長');
+  assert.equal(M.bedPlan({ music: 'a' }, { outDur: 120, outroAt: 2.5 }), null, '片尾配樂太早起播：底樂太短就不鋪');
   assert.equal(M.bedPlan({ music: null }, { outDur: 120 }), null);
   assert.equal(M.bedPlan(null, { outDur: 120 }), null);
   assert.equal(M.bedPlan({ music: 'a' }, { outDur: 0.5 }), null);
@@ -164,6 +167,32 @@ test('bedLine：有章節卡收掉時多一句（幾處、幾秒、怎麼關）�
   const line = M.bedLine(bed, clip, { dips: [[10, 13], [50, 53]], dipFade: 1.5 });
   assert.ok(line.startsWith(plain));
   assert.match(line, /；章節卡 2 處前後各 1\.5 秒收掉再進來（不要：node shared\/template\/tools\/music\.mjs chapter-fade off）$/);
+});
+
+test('outroGapOf：沒寫、true＝2 秒；0、false＝0（交疊）；範圍外或不是數字當沒寫。bedLine：有片尾配樂時多說空幾秒、怎麼改回交疊', () => {
+  assert.equal(M.outroGapOf(undefined), 2);
+  assert.equal(M.outroGapOf({}), 2);
+  assert.equal(M.outroGapOf({ outroGap: true }), 2);
+  assert.equal(M.outroGapOf({ outroGap: 0 }), 0);
+  assert.equal(M.outroGapOf({ outroGap: false }), 0);
+  assert.equal(M.outroGapOf({ outroGap: 3.5 }), 3.5);
+  assert.equal(M.outroGapOf({ outroGap: 99 }), 2);
+  assert.equal(M.outroGapOf({ outroGap: '3' }), 2);
+  const bed = { music: 'bed-x', from: 'plan.json', volume: 0, relDb: -6 }, clip = { dur: 98, fadeIn: 2, fadeOut: 2 };
+  const plain = M.bedLine(bed, clip);
+  assert.doesNotMatch(plain, /片尾配樂/);
+  assert.match(M.bedLine(bed, clip, { outroGap: 2 }), /淡出 2 秒，淡完空 2 秒再接片尾配樂（要兩首交疊：node shared\/template\/tools\/music\.mjs outro-gap off）$/);
+  assert.equal(M.bedLine(bed, clip, { outroGap: 0 }), plain, '交疊時和以前一樣');
+});
+
+test('music.mjs outro-gap：秒數不對、沒給都 ✖ 並說怎麼寫（不寫設定檔）', () => {
+  const run = (...a) => spawnSync(process.execPath, [path.join(TOOLS, 'music.mjs'), ...a], { encoding: 'utf8' });
+  for (const bad of [[], ['abc'], ['11'], ['0.1'], ['-1']]) {
+    const r = run('outro-gap', ...bad);
+    assert.equal(r.status, 1, bad.join(' '));
+    assert.match(r.stdout, bad.length ? /秒數要是 0\.2–10 的數字/ : /要給秒數或 on／off/);
+  }
+  assert.match(run().stdout, /music\.mjs outro-gap <秒數>\|on\|off/);
 });
 
 test('music.mjs chapter-fade：秒數不對、沒給都 ✖ 並說怎麼寫（不寫設定檔）', () => {
