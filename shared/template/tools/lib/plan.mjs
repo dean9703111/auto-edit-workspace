@@ -84,6 +84,7 @@ const CH_MIN = 2.0;        // 舊版不足空檔的警告門檻；可讀的短�
 const CH_SHORT_MIN = 1.5;  // 可讀的短章節：至少 1.5 秒空檔，前後各留 0.05 秒
 const CH_SHORT_PAD = 0.05;
 const CH_BRIDGE = 1.0;     // 章節和前後不透明幕相隔 ≤ 1 秒就墊底（不露出講者）
+const CH_OUT = 0.62;       // 章節自己往左擦掉的秒數（＝ main.mjs V2TX.wipe：和下一段色帶擦入同一個速度）
 const UNCOVERED_MIN = 1.0; // 沒有畫面的區間 > 1 秒才報
 const SWEEP_MIN = 1.0;     // 章節擦過：章節起點在片頭 1 秒後才掃（013）
 const FLASH = [0.05, 1.0]; // 兩段之間空 0.05–1 秒：講者會閃一下
@@ -1009,9 +1010,15 @@ function opaqueSeams({ timed }) {
       }
     }
     const b = timed.filter((x) => x !== ch && x.opaque && x.start >= chEnd - 0.1 && x.start - chEnd <= CH_BRIDGE + 1e-6).sort((p, q) => p.start - q.start)[0];
-    if (b && ch.chInfo?.placement !== 'shortened') {
+    // 章節的出場一律是「色帶從右往左擦、露出下一段」（使用者 2026-12-14：「不管是切換章節卡進去還是出來的時候，應該都要是統一的」）：
+    //   下一段是全畫面動畫幕 → 章節墊在它下面、它自己色帶擦入（縮時的章節也一樣；以前縮時的不墊，接什麼都硬切）；
+    //   下一段是錄影、別種幕、透明卡或講者 → 章節自己往左擦掉（chExit；main.mjs 同一條色帶、同一個速度），下一段在底下照原本的時間開始、不另外進場
+    if (b && b.type !== 'media' && fsSurface(b)) {
       ch.end = r3(b.start + FADE); ch.holdFor = b.id; ch.fadeOut = false; ch.exitFade = false;
-      ch.notes.push(`墊在 ${b.id} 下面 ${FADE.toFixed(2)}s（不淡出）`);
+      ch.notes.push(`墊在 ${b.id} 下面 ${FADE.toFixed(2)}s（不淡出，${b.id} 色帶擦入）`);
+    } else {
+      ch.chExit = r3(ch.end); ch.end = r3(ch.end + CH_OUT); ch.fadeOut = false; ch.exitFade = false;
+      ch.notes.push(`往左擦掉 ${CH_OUT}s、色帶帶路，露出${b ? ` ${b.id}` : '講者'}（和接全畫面動畫時同一個樣子）`);
     }
   }
   for (const a of timed) {
@@ -1066,6 +1073,19 @@ function opaqueSeams({ timed }) {
         a.wipeOut = true; a.wipeLate = true; a.z = 31; a.end = r3(seam + WIPE); a.pipEnd = seam;
         a.notes.push(`擦出到 ${b.id} ${WIPE}s（${b.id} 的 in 只有 ${r3(b.media.in).toFixed(2)}s 不能提早 → 停在完成態蓋住錄影開頭 ${WIPE}s 再擦開）`);
       }
+    }
+  }
+  // 章節的上下層（2026-12-14：有兩章的章節斜擦被前一段蓋住，看起來像硬切）：
+  //   前一段墊在章節下面時章節要在它上面（從錄影擦入的幕是 z 31，章節原本 30）；同一層照 DOM 先後，章節在後
+  //   章節墊在下一段下面時下一段要在章節上面（它色帶擦入）；章節自己擦掉（chExit）時章節要在擦的這段時間開始的段上面（色帶 z 35 以上的不算）
+  const byId = new Map(timed.map((x) => [x.id, x]));
+  for (const ch of timed.filter((x) => x.key === 'chapter')) {
+    for (const a of timed) if (a.holdFor === ch.id && a.z > ch.z) ch.z = a.z;
+    if (ch.chExit != null) {
+      for (const b of timed) if (b !== ch && b.start >= ch.chExit - 0.1 && b.start < ch.end && b.z < 35 && b.z >= ch.z) ch.z = b.z + 1;
+    } else if (ch.holdFor) {
+      const b = byId.get(ch.holdFor);
+      if (b && b.z < ch.z) b.z = ch.z;
     }
   }
 }
@@ -1720,8 +1740,8 @@ function mediaSurfaceOverlaps({ timed }) {
       if (x.opaque) {
         const [a, b] = x.start < md.start || (x.start === md.start && x.idx < md.idx) ? [x, md] : [md, x];
         if (b.start >= a.end - 1e-6 || overlapSeen.has(`${a.id}|${b.id}`)) continue;
-        // slide／zoom 進場、疊化、章節墊底：前一段刻意墊在底下，容許那一段重疊
-        const allow = a.holdFor === b.id ? FADE : b.xfade && a.seamTo === b.id ? b.xfade : a.wipeLate && a.seamTo === b.id ? WIPE : b.type === 'media' && ['slide', 'zoom', 'whip', 'tape', 'tilt'].includes(b.enterFx) ? ENTER[b.enterFx] : 0;
+        // slide／zoom 進場、疊化、章節墊底：前一段刻意墊在底下，容許那一段重疊；章節自己往左擦掉（chExit）：擦的那 CH_OUT 秒章節刻意蓋在下一段上面
+        const allow = a.holdFor === b.id ? FADE : a.chExit != null && b.start >= a.chExit - 0.1 - 1e-6 ? r3(a.end - b.start) : b.xfade && a.seamTo === b.id ? b.xfade : a.wipeLate && a.seamTo === b.id ? WIPE : b.type === 'media' && ['slide', 'zoom', 'whip', 'tape', 'tilt'].includes(b.enterFx) ? ENTER[b.enterFx] : 0;
         const ov = r3(Math.min(a.end, b.end) - b.start);
         if (ov > allow + 0.1) {
           overlapSeen.add(`${a.id}|${b.id}`);
@@ -2199,11 +2219,11 @@ function rollRoom(it, side) {
 // 轉場語彙（specs/010-motion-v2/design-system.md §5）：每段的進場 txIn／退場 txOut，main.mjs 照這兩個值做，--check --json 的 items[].out.tx 報出來
 //   txIn ：band（疊加卡進場）｜wipe（色帶帶路擦開＋講者飛進子母畫面）｜swap（換卡不換景：背景不動，新卡在段內進場）｜push（034 上推：小節開頭，新的一頁連底色從下面推上來）
 //          ｜chapter（主色色塊從左下斜擦）｜side（側推）｜fade（淡入：不透明字卡動態）｜media（素材自己的 enter）｜wipeIn（旁白段擦入）｜cut｜overlay（其他透明段，模板自己進場）
-//   txOut：band（卡片收回、講者推回）｜retract（色帶反向收、子母畫面淡出）｜swap（舊卡擦掉）｜push（被下一頁頂出去）｜cover（停在完成態被下一張幕蓋過）｜hold（墊在下一段下面）
+//   txOut：band（卡片收回、講者推回）｜retract（色帶反向收、子母畫面淡出）｜swap（舊卡擦掉）｜push（被下一頁頂出去）｜cover（停在完成態被下一張幕蓋過）｜chapter（章節卡自己往左擦掉、色帶帶路，露出底下的下一段；和下一段色帶擦入同一個樣子）｜hold（墊在下一段下面）
 //          ｜handoff（下方字卡換卡）｜fade｜media｜wipeOut｜side｜cut｜overlay
 //          ｜rise（037 直式講者上浮：上下分割結束、接著講者滿版 → 講者面板往上浮回原位蓋過資訊幕，不做色帶收回；pipMotion 決定）
 export const TX_IN = ['band', 'wipe', 'swap', 'push', 'dive', 'chapter', 'side', 'fade', 'media', 'wipeIn', 'cut', 'overlay'];
-export const TX_OUT = ['band', 'retract', 'rise', 'swap', 'push', 'dive', 'cover', 'hold', 'handoff', 'fade', 'media', 'wipeOut', 'side', 'cut', 'overlay'];
+export const TX_OUT = ['band', 'retract', 'rise', 'swap', 'push', 'dive', 'cover', 'hold', 'chapter', 'handoff', 'fade', 'media', 'wipeOut', 'side', 'cut', 'overlay'];
 // it.prev：給模板與情境動畫選進場（host 與情境子合成 root 的 data-prev、window.__cues.segs[id].prev；contracts/motion.md §3.1）
 //   speaker＝前面露講者（色帶擦開，卡從小視窗長出 P.grow）｜fullscreen＝前一段也是全畫面、同背景（換卡不換景）｜pip＝前一段是別的幕（插入素材、不透明字卡動態、章節），小視窗已在
 export const PREVS = ['speaker', 'fullscreen', 'pip'];
@@ -2227,7 +2247,7 @@ function assignTransitions(timed, videoDur = Infinity) {
   }
   for (const a of timed) {
     const next = a.seamTo ? byId.get(a.seamTo) : null;
-    a.txOut = a.type === 'media' ? 'media' : a.wipeOut ? 'wipeOut' : a.holdFor ? 'hold' : a.handoff ? 'handoff' : a.coveredBy ? 'cover' : a.side ? 'side'
+    a.txOut = a.type === 'media' ? 'media' : a.wipeOut ? 'wipeOut' : a.chExit != null ? 'chapter' : a.holdFor ? 'hold' : a.handoff ? 'handoff' : a.coveredBy ? 'cover' : a.side ? 'side'
       : a.opaque ? (a.fadeOut ? (fsSurface(a) ? 'retract' : 'fade') : next?.txIn === 'swap' ? 'swap' : 'cut')
       : a.lower ? 'band' : 'overlay';
     if (a.txOut === 'retract' && videoDur - a.end <= TAIL + 1e-6) {
