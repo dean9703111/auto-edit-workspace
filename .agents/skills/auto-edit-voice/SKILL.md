@@ -52,7 +52,7 @@ node shared/template/tools/media.mjs voicecheck --project projects/<專案>
 node shared/template/tools/media.mjs retake apply --project projects/<專案> --said "使用者原話"
 ```
 
-字幕改字（`#N@詞` 跟著字走）、剪掉的寫進 `plan.json` 的 `edit.cuts`、補錄的新錄音加速成這集的語速、音量對齊前後句，盡量變速成放得進原本那一句的位置（比原本長：先用掉句尾的停頓、再加速，最多 1.5 倍；比原本短：放慢，最多到 0.9 倍）。放得進去的**疊上去**：只記在 `work/retakes/retakes.json`，build 把原本那一句靜音、新錄音另外放一條聲音，`work/rough.mp4`、底片、人物去背都不重做，幾秒就套用完。放不進去、或使用者在補錄台選「正常語速」的也疊上去，另外在 `plan.json` 的 `edit.stretch` 記一筆（工具寫，不要手改）：那一句的畫面照比例變速成新錄音的長度，後面跟著移，一樣幾秒套用完。變速超出 0.1–10 倍的才照實際長度接進 `work/rough.mp4`（要重新編碼初剪和底片）。套用在背景跑（結束碼 75＝還在跑，再跑同一條）。套用前整批備份，`node shared/template/tools/media.mjs retake undo --project projects/<專案>` 整批還原。記停點 ⑦ 通過。使用者已經在補錄台按過「套用」的，這裡會印「沒有待套用的」，照樣往下。
+字幕改字（`#N@詞` 跟著字走）、剪掉的寫進 `plan.json` 的 `edit.cuts`、補錄的新錄音加速成這集的語速、音量對齊前後句，盡量變速成放得進原本那一句的位置（比原本長：先用掉句尾的停頓、再加速，最多 1.5 倍；比原本短：放慢，最多到 0.9 倍；和上一句、下一句之間都至少留 0.1 秒，原本連著講的就放快一點讓出空隙）。放得進去的**疊上去**：只記在 `work/retakes/retakes.json`，build 把原本那一句靜音、新錄音另外放一條聲音，`work/rough.mp4`、底片、人物去背都不重做，幾秒就套用完。放不進去、或使用者在補錄台選「正常語速」的也疊上去，另外在 `plan.json` 的 `edit.stretch` 記一筆（工具寫，不要手改）：那一句的畫面照比例變速成新錄音的長度，後面跟著移，一樣幾秒套用完。變速超出 0.1–10 倍的才照實際長度接進 `work/rough.mp4`（要重新編碼初剪和底片）。套用在背景跑（結束碼 75＝還在跑，再跑同一條）。套用前整批備份，`node shared/template/tools/media.mjs retake undo --project projects/<專案>` 整批還原。記停點 ⑦ 通過。使用者已經在補錄台按過「套用」的，這裡會印「沒有待套用的」，照樣往下。
 使用者說「只改字幕就好」：請他在補錄台每一處選「字幕改成錄音講的」（已經照辨識結果填好），再跑這一條；不要自己改 `work/rough.srt`。
 完成判準：印「✓ 套用 N 處」或「沒有待套用的」，和「→ 下一步」。
 

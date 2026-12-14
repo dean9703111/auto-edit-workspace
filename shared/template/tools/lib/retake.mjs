@@ -3,6 +3,7 @@
 //
 //   補錄（2026-12-03 起預設「疊上去」）：新錄音先加速成這集的語速（檔名 _x1.1）、音量對齊前後句，再盡量變速成放得進原本那一句的位置——
 //     比原本長：先用掉句尾後面的停頓（RT.spareMax），還不夠才加速（最多 RT.maxFit 倍）；比原本短：放慢（最多到 RT.minFit 倍），句尾多停一下（最多 RT.blankMax 秒）。
+//     和上一句、下一句之間都至少留 RT.headGap／RT.tailGap 秒（原本連著講的：講話的部分放快一點、前後補安靜；2026-12-14）。
 //     放得進去（take.overlay）：套用時只記在 retakes.json（applied.retake.overlay），rough.mp4、底片、去背都不動；build 把原本那一句的底片切成不出聲的一支、
 //     新錄音另外放一條 <audio>（overlayRetakes → lib/plan.mjs editFootage → overlayAssets 對底片的前後句再對一次音量）。後面的字卡、動畫都不用移。
 //     放不進去、或使用者選「正常語速」（2026-12-03 晚起）：一樣疊上去，另外在 plan.json 的 edit.stretch 記一筆——完成影片裡那一句的畫面照比例變速成
@@ -44,6 +45,9 @@ export const RT = Object.freeze({
   slackCut: 0.25,    // 短了多少秒以上才把空白剪掉
   breath: 0.12,      // 剪空白時留一點換氣
   pauseKeep: 0.15,   // 用掉後面的停頓時，和下一句之間至少留多少
+  tailGap: 0.1,      // 新錄音講完到下一句開口至少留這麼多秒（原本連著講、中間停不到這麼久時，新錄音放快一點把空隙讓出來；使用者 2026-12-14：「至少要有 0.1 秒左右的空隙」）
+  clickMax: 0.06,    // 錄音頭尾短過這麼多秒的聲音是按鍵、滑鼠聲（一個字最短也有 0.08 秒左右）：去頭尾時拿掉
+  headGap: 0.1,      // 上一句講完到新錄音開口至少留這麼多秒（同上；使用者 2026-12-14：「距離前面是否也需要 0.1 秒呢」）
   rate: 48000,
   maxGain: 18,       // 音量對齊最多調幾 dB
   limitDb: -1.5,     // 對齊音量之後尖峰壓到這裡（限幅器，整體響度不變）：原本的人聲壓得比較平，新錄音的尖峰加大就會爆音
@@ -323,18 +327,21 @@ export function nearLevels(file, from, to, tmpDir) {
   const l = levels(out);
   return { speech: l.speech, floor: l.floor, voiced: r3(out.filter((v) => v > l.th).length * env.hop), all: levels(env.db) };
 }
-// 響度（LUFS：K 加權＋閘門，和平台、耳朵的聽感一樣）：file 的幾段（[[起, 迄], …]；不給＝整個檔）轉單聲道接起來量。
+// 響度（LUFS：K 加權＋閘門，和平台、耳朵的聽感一樣）：file 的幾段（[[起, 迄], …]；不給＝整個檔）接起來量（單聲道當左右都放）。
 // 「說話那幾格的平均能量」不管音色：換了麥克風（原本的人聲比較亮、新錄音比較悶）能量一樣、聽起來還是小約 2 dB，所以音量對齊改用這個。
 // 量不到（太短：不到 0.4 秒、太安靜）回 null：呼叫的地方退回舊的量法
 export function lufsOf(file, ranges = null) {
   const segs = ranges ? ranges.map(([a, b]) => [Math.max(0, a), b]).filter(([a, b]) => b - a > 0.05) : null;
   if (ranges && !segs.length) return null;
   const args = ['-hide_banner', '-nostats'];
-  if (!segs) args.push('-i', file, '-vn', '-af', 'aformat=channel_layouts=mono,ebur128=framelog=quiet');
+  // 單聲道當成左右兩聲道都放（dualmono：補錄的單聲道在成片裡就是左右都放），立體聲照原樣量——兩邊才比得起來。
+  //   （2026-12-14 以前是「轉單聲道再量」，但 aformat 接 ebur128 時沒有真的轉：立體聲的底片照兩聲道量、單聲道的補錄照一聲道量，
+  //    差 3 dB，補錄就被多加 3 dB，比前後句大聲；使用者：「響度沒有跟前後句相符」）
+  const EBU = 'ebur128=framelog=quiet:dualmono=true';
+  if (!segs) args.push('-i', file, '-vn', '-af', EBU);
   else {
     for (const [a, b] of segs) args.push('-ss', String(r3(a)), '-t', String(r3(b - a)), '-i', file);
-    const ins = segs.map((_, i) => `[${i}:a:0]aformat=channel_layouts=mono[a${i}]`).join(';');
-    args.push('-filter_complex', `${ins};${segs.map((_, i) => `[a${i}]`).join('')}concat=n=${segs.length}:v=0:a=1,ebur128=framelog=quiet`);
+    args.push('-filter_complex', `${segs.map((_, i) => `[${i}:a:0]`).join('')}concat=n=${segs.length}:v=0:a=1,${EBU}`);
   }
   args.push('-f', 'null', '-');
   const r = spawnSync('ffmpeg', args, { windowsHide: true, maxBuffer: 1 << 26 });
@@ -411,6 +418,42 @@ export const pendingChecks = (project) => Object.entries(readState(project).item
 // 存一次錄音、處理、檢查。wav：瀏覽器錄的 WAV（48 kHz 單聲道）。transcribe(file, dir) → { words }（測試可以不給：不做聽寫檢查）
 // mode：'fit'＝變速塞進原本的長度、'natural'＝照正常語速（後面跟著移）、null＝自動（差不多就塞、要加速太多就照正常語速）
 // replaceN：重新處理已經錄好的第 N 次（切換長度用；wav 不用給）
+// 底噪：第 3 百分位（新錄音、原本都用這個）
+const q3 = (db) => Float32Array.from(db).sort()[Math.floor(db.length * 0.03)];
+// 原本那一句的頭尾邊界（rough 秒數）：邊界只在字幕起迄前後 0.25 秒內找「最安靜的那一刻」（兩句之間；不會越過前後句），
+// 邊界之間真的在講話的部分才換掉，原本句子前後的停頓保持原樣（停頓不會變長、變短）
+// → { srcA, srcB, gapBefore, gapAfter（和前後句之間停多久；量不到＝null）, thQ, W0, db, hop, lo }
+export function lineBounds(P, it, { dir, cues = cuesOf(P) } = {}) {
+  const from = it.from, to = it.to;
+  const W0 = Math.max(0, from - 0.4), envO = envOf(P.video, W0, to + 0.4, dir), lo = levels(envO.db);
+  const db = envO.db, hop = envO.hop, idx = (t) => Math.max(0, Math.min(db.length - 1, Math.round((t - W0) / hop)));
+  const sm = db.map((_, i) => (db[Math.max(0, i - 1)] + db[i] + db[Math.min(db.length - 1, i + 1)]) / 3);
+  const dip = (lo2, hi2) => { let best = idx(lo2); for (let i = idx(lo2); i <= idx(hi2); i++) if (sm[i] < sm[best]) best = i; return best; };
+  // 不越過上一句最後一個字、下一句第一個字（字幕時間不準，句子之間又常沒停頓：只看能量會把隔壁的字頭字尾算進來）
+  const nb = neighborBounds(P, it, cues);
+  const lowA = Math.max(from - 0.25, nb.prevEnd != null ? nb.prevEnd - 0.01 : -Infinity), highB = Math.min(to + 0.25, nb.nextStart != null ? nb.nextStart + 0.01 : Infinity);
+  // 句尾：逐字稿在這一句最後一個字講完、下一句第一個字開口之間看得到空檔（≥ 0.05 秒）時，只在最後一個字講完前後 0.1 秒內找
+  //   （辨識給的開口時間常常太晚、講完的時間比較準；2026-12-14 實例：兩句只隔 0.04 秒，下一句的第一個字被辨識成晚 0.17 秒開口，
+  //    它和第二個字之間又比較安靜，找到字幕交界會把下一句的第一個字一起靜音掉）。兩個字黏在一起（沒有空檔）時這個時間沒有用：照舊找到字幕交界；
+  //    空檔裡逐字稿還有詞（講稿沒有的即興話，例：「分開擺｜你可以看到｜四種」）：字幕時間涵蓋那幾個詞，照舊一起換掉；
+  //    那 0.2 秒裡原本的聲音沒有安靜下來（逐字稿對不上原本的聲音，例：重錄時逐字稿已經是上一次補錄的詞）：照舊
+  const quiet = q3(db) ?? lo.floor, thQ = Math.max(quiet + 0.12 * (lo.peak - quiet), lo.peak - RT.endDb);
+  const quietNear = (t) => { for (let k = idx(t - 0.1); k <= idx(t + 0.1); k++) if (db[k] <= thQ) return true; return false; };
+  const tailAt = nb.lastEnd != null && nb.nextStart != null && nb.nextStart - nb.lastEnd >= 0.05 && nb.tailWords === 0 && quietNear(nb.lastEnd) ? nb.lastEnd : null;
+  const hiB = tailAt != null ? Math.min(highB, tailAt + 0.1) : highB;
+  const lowB = Math.min(hiB - 0.02, to - 0.15, tailAt != null ? tailAt - 0.1 : Infinity);
+  const iA = dip(lowA, Math.max(lowA + 0.02, from + 0.15)), iB = dip(lowB, hiB);
+  let i = iA; while (i < iB && db[i] <= thQ) i++;
+  let j = iB; while (j > i && db[j - 1] <= thQ) j--;
+  const srcA = r3(Math.max(lowA, j > i ? Math.max(W0 + iA * hop, W0 + i * hop - 0.02) : from));
+  const srcB = r3(Math.min(highB, j > i ? Math.min(W0 + iB * hop, W0 + j * hop + 0.02) : to));
+  // 和前後句之間停多久：不到 0.25 秒＝原本連著講（字幕在句子中間斷開），單獨重錄會像講完一句、停一下
+  let kb = iA; while (kb > 0 && db[kb] <= thQ) kb--;
+  let ka = iB; while (ka < db.length - 1 && db[ka] <= thQ) ka++;
+  const gapBefore = kb > 0 ? r3(srcA - (W0 + kb * hop)) : null, gapAfter = ka < db.length - 1 ? r3(W0 + ka * hop - srcB) : null;
+  return { srcA, srcB, gapBefore, gapAfter, thQ, W0, db, hop, lo };
+}
+
 export async function addTake(P, id, wav, { device = '', transcribe = null, defer = false, now = new Date(), mode = null, replaceN = null } = {}) {
   const it = findItem(P, id);
   if (replaceN == null && (!Buffer.isBuffer(wav) || wav.length < 1000 || wav.toString('ascii', 0, 4) !== 'RIFF')) throw fail('錄音檔不是 WAV');
@@ -437,10 +480,10 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
   const rawDur = envT.db.length * envT.hop;
   if (rawDur > RT.maxTakeSec) throw fail(`錄音太長（${Math.round(rawDur)} 秒）`);
   // 新錄音頭尾：底噪（第 3 百分位）往上 12% 就算有聲音——小聲的字頭、字尾的鼻音都留著；頭尾只多留 0.02 秒
-  const q3 = (db) => Float32Array.from(db).sort()[Math.floor(db.length * 0.03)];
   // 新錄音和原本用同一個標準判斷「講完了」：最大聲往下 28 dB（新錄音比較小聲、底噪又低，用底噪的比例算會收得比原本慢）
   const qT = q3(envT.db) ?? lt.floor, thT = Math.max(qT + 0.12 * (lt.peak - qT), lt.peak - RT.endDb);
   // 先找真正講話的幾段（底噪往上 35%），頭尾那種很短（< 0.15 秒）、和講話隔了 0.3 秒以上的聲音是按停止的空白鍵、滑鼠聲，不算；
+  // 短到不像一個字（< RT.clickMax 秒）的，和講話隔多遠都不算（2026-12-14 實例：0.02 秒的按鍵聲離講完剛好 0.30 秒，沒被拿掉，連同中間的底噪留在句尾）；
   // 再往外延到字頭字尾真的收掉（底噪往上 12%），最多延 0.25 秒——講完到按停止之間的安靜不會被留下來
   const thS = qT + 0.35 * (lt.peak - qT), hopT = envT.hop, segs = [];
   for (let i = 0, s0 = null; i <= envT.db.length; i++) {
@@ -449,32 +492,15 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
     if (!on && s0 != null) { const last = segs[segs.length - 1]; if (last && (s0 - last[1]) * hopT < 0.25) last[1] = i; else segs.push([s0, i]); s0 = null; }
   }
   const len = (g) => (g[1] - g[0]) * hopT;
-  while (segs.length > 1 && len(segs[segs.length - 1]) < 0.15 && (segs[segs.length - 1][0] - segs[segs.length - 2][1]) * hopT > 0.3) segs.pop();
-  while (segs.length > 1 && len(segs[0]) < 0.15 && (segs[1][0] - segs[0][1]) * hopT > 0.3) segs.shift();
+  const noise = (g, gap) => len(g) < RT.clickMax || (len(g) < 0.15 && gap > 0.3);
+  while (segs.length > 1 && noise(segs[segs.length - 1], (segs[segs.length - 1][0] - segs[segs.length - 2][1]) * hopT)) segs.pop();
+  while (segs.length > 1 && noise(segs[0], (segs[1][0] - segs[0][1]) * hopT)) segs.shift();
   let ti = segs.length ? segs[0][0] : 0, tj = segs.length ? segs[segs.length - 1][1] : envT.db.length;
   const maxExt = Math.round(0.25 / hopT);
   for (let k = 0; k < maxExt && ti > 0 && envT.db[ti - 1] > thT; k++) ti--;
   for (let k = 0; k < maxExt && tj < envT.db.length && envT.db[tj] > thT; k++) tj++;
   const a = Math.max(0, ti * envT.hop - 0.02), b = Math.min(rawDur, tj * envT.hop + 0.01);
-  // 原本那一段：邊界只在字幕起迄前後 0.25 秒內找「最安靜的那一刻」（兩句之間；不會越過前後句），
-  // 邊界之間真的在講話的部分才換掉，原本句子前後的停頓保持原樣（停頓不會變長、變短）
-  const W0 = Math.max(0, from - 0.4), envO = envOf(P.video, W0, to + 0.4, dir), lo = levels(envO.db);
-  const db = envO.db, hop = envO.hop, idx = (t) => Math.max(0, Math.min(db.length - 1, Math.round((t - W0) / hop)));
-  const sm = db.map((_, i) => (db[Math.max(0, i - 1)] + db[i] + db[Math.min(db.length - 1, i + 1)]) / 3);
-  const dip = (lo2, hi2) => { let best = idx(lo2); for (let i = idx(lo2); i <= idx(hi2); i++) if (sm[i] < sm[best]) best = i; return best; };
-  // 不越過上一句最後一個字、下一句第一個字（字幕時間不準，句子之間又常沒停頓：只看能量會把隔壁的字頭字尾算進來）
-  const nb = neighborBounds(P, it, cues);
-  const lowA = Math.max(from - 0.25, nb.prevEnd != null ? nb.prevEnd - 0.01 : -Infinity), highB = Math.min(to + 0.25, nb.nextStart != null ? nb.nextStart + 0.01 : Infinity);
-  const iA = dip(lowA, Math.max(lowA + 0.02, from + 0.15)), iB = dip(Math.min(highB - 0.02, to - 0.15), highB);
-  const quiet = q3(db) ?? lo.floor, thQ = Math.max(quiet + 0.12 * (lo.peak - quiet), lo.peak - RT.endDb);
-  let i = iA; while (i < iB && db[i] <= thQ) i++;
-  let j = iB; while (j > i && db[j - 1] <= thQ) j--;
-  const srcA = r3(Math.max(lowA, j > i ? Math.max(W0 + iA * hop, W0 + i * hop - 0.02) : from));
-  const srcB = r3(Math.min(highB, j > i ? Math.min(W0 + iB * hop, W0 + j * hop + 0.02) : to));
-  // 和前後句之間停多久：不到 0.25 秒＝原本連著講（字幕在句子中間斷開），單獨重錄會像講完一句、停一下
-  let kb = iA; while (kb > 0 && db[kb] <= thQ) kb--;
-  let ka = iB; while (ka < db.length - 1 && db[ka] <= thQ) ka++;
-  const gapBefore = kb > 0 ? r3(srcA - (W0 + kb * hop)) : null, gapAfter = ka < db.length - 1 ? r3(W0 + ka * hop - srcB) : null;
+  const { srcA, srcB, gapBefore, gapAfter, thQ, W0, db, hop, lo } = lineBounds(P, it, { dir, cues });
   const target = r3(srcB - srcA);
   // 音量：對齊前後句的人聲（前後各 RT.nearSec 秒，不含要換掉的這一句）；前後幾乎沒人講話才對原本那一句
   //   先用響度（LUFS）比；太短、太安靜量不到才退回「說話那幾格的平均能量」
@@ -501,16 +527,24 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
   }
   const spare = r3(Math.max(0, Math.min(RT.spareMax, quietAfter - cutIn(srcB, srcB + quietAfter) - RT.pauseKeep)));
   const room = r3(slot + spare);
-  const L0 = (b - a) / speed, need = L0 > room ? L0 / room : L0 < slot ? L0 / slot : 1;
+  // 句尾留白（tail）：原本和下一句之間停不到 RT.tailGap 秒，新錄音講完後面補安靜補到 RT.tailGap（算在長度裡：放進去時講話的部分就短一點、快一點）
+  // 句頭留白（lead）：原本和上一句之間停不到 RT.headGap 秒，新錄音前面補安靜補到 RT.headGap（一樣算在長度裡）
+  //   疊上去的：原本那一句到 srcB 都靜音，下一句從原本的位置開口；變速段（edit.stretch）：補的安靜也在變速的長度裡，後面照樣跟著移
+  const tail = gapAfter != null ? r3(Math.max(0, RT.tailGap - gapAfter)) : 0;
+  const lead = gapBefore != null ? r3(Math.max(0, RT.headGap - gapBefore)) : 0;
+  const slotV = r3(Math.max(0.05, slot - tail - lead)), roomV = r3(Math.max(0.05, room - tail - lead));
+  const L0 = (b - a) / speed, need = L0 > roomV ? L0 / roomV : L0 < slotV ? L0 / slotV : 1;
   const useMode = mode ?? (need > RT.maxFit ? 'natural' : 'fit');
   const fit = useMode === 'natural' ? 1 : Math.min(RT.maxFit, Math.max(RT.minFit, need));
-  const tempo = r3(speed * fit), L = r3((b - a) / tempo);
+  const tempo = r3(speed * fit), Lv = r3((b - a) / tempo), L = r3(lead + Lv + tail);
   const overlay = useMode === 'fit' && L <= room + 0.02 && slot - L <= RT.blankMax;
   const delta = overlay || Math.abs(L - target) < 0.02 ? 0 : r3(L - target);
   const blank = Math.max(0, r3(slot - L)), over = Math.max(0, r3(L - slot));
   const chain = [`atrim=start=${r3(a)}:end=${r3(b)}`, 'asetpts=PTS-STARTPTS'];
   for (let t = tempo; Math.abs(t - 1) > 1e-3;) { const step = Math.min(2, Math.max(0.5, t)); chain.push(`atempo=${r3(step)}`); t = t / step; }
-  chain.push(`volume=${gainDb}dB`, LIMITER(), `afade=t=in:d=${RT.fade}`, `afade=t=out:st=${Math.max(0, r3(L - RT.fade))}:d=${RT.fade}`);
+  chain.push(`volume=${gainDb}dB`, LIMITER(), `afade=t=in:d=${RT.fade}`, `afade=t=out:st=${Math.max(0, r3(Lv - RT.fade))}:d=${RT.fade}`);
+  if (lead > 0) chain.push(`adelay=${Math.round(lead * 1000)}:all=1`);
+  if (tail > 0) chain.push(`apad=pad_dur=${tail}`);
   ff(['-i', raw, '-af', chain.join(','), '-ac', '1', '-ar', String(RT.rate), '-c:a', 'pcm_s16le', out]);
   // 檢查
   // 聽寫檢查（whisper，2 秒的錄音要 7–8 秒）：defer＝先回結果讓人聽，檢查之後用 checkTakeText 補上（補錄台在背景跑）
@@ -535,6 +569,8 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
   else checks.push({ ok: true, text: spareText ? `${spareText}，不用變速（${r1(L)} 秒，後面不用移）` : `長度剛好（${r1(L)} 秒），後面不用移` });
   if (overlay && fit > RT.autoFit) checks.push({ ok: false, text: `加速到 ${f2(fit)} 倍，聽起來可能會趕 → 講快一點或少講幾個字再錄一次；或改「正常語速」（後面跟著移，${SLOW}）` });
   if (L > target * 2.5 + 3) checks.push({ ok: false, text: `長了很多（${r1(L)} 秒，原本 ${r1(target)} 秒）→ 確定是同一句嗎？` });
+  if (lead >= 0.01) checks.push({ ok: true, text: `開口前先留 ${RT.headGap} 秒（原本和上一句之間只停 ${f2(Math.max(0, gapBefore))} 秒；不會貼著上一句）` });
+  if (tail >= 0.01) checks.push({ ok: true, text: `講完先留 ${RT.tailGap} 秒再接下一句（原本兩句之間只停 ${f2(Math.max(0, gapAfter))} 秒；不會蓋到下一句的第一個字）` });
   if (gapAfter != null && gapAfter < 0.15) checks.push({ ok: false, text: `原本這句和下一句連著講（中間只停 ${r1(gapAfter)} 秒）：單獨重錄，句尾容易像講完一句、停一下 → 按上面的「＋連下一句一起錄」` });
   if (gapBefore != null && gapBefore < 0.05) checks.push({ ok: false, text: `原本這句和上一句連著講（中間只停 ${r1(gapBefore)} 秒）：接起來可能不自然 → 按上面的「＋連上一句一起錄」` });
   if (it.camera) checks.push({ ok: false, text: '這幾句是真人入鏡：換聲音後嘴型對不上、畫面也會跟著拉長或縮短' });
@@ -542,6 +578,8 @@ export async function addTake(P, id, wav, { device = '', transcribe = null, defe
   take.mode = useMode; take.need = r3(need); take.natural = r3(L0); take.gainBy = gainBy;
   if (deferCheck) take.asr = 'pending';
   take.overlay = overlay; take.room = room;   // overlay：套用時疊上去（不重做初剪）；room：不用移後面，最長可以放多長
+  if (tail > 0) take.tail = tail;              // 句尾補的安靜（秒，算在 len 裡）：講完到下一句開口至少 RT.tailGap
+  if (lead > 0) take.lead = lead;              // 句頭補的安靜（秒，算在 len 裡）：上一句講完到新錄音開口至少 RT.headGap
   if (slot !== target) take.slot = slot;       // 這一句裡面有剪輯台剪掉的：成片裡實際多長
   if (old) s.takes[s.takes.indexOf(old)] = take; else s.takes.push(take);
   if (s.action == null) s.action = 'retake';
@@ -591,7 +629,8 @@ export function deleteTake(P, id, n) {
   return publicState(s);
 }
 
-// 上一句最後一個字講完、下一句第一個字開口的時間（逐字稿 work/transcript.json 和字幕逐字對齊）：補錄的範圍不能越過這兩個點
+// 上一句最後一個字講完、下一句第一個字開口的時間（逐字稿 work/transcript.json 和字幕逐字對齊）：補錄的範圍不能越過這兩個點；
+// 這一處自己最後一個字講完（lastEnd）：找句尾邊界時往這裡靠
 export function neighborBounds(P, it, cues = cuesOf(P)) {
   try {
     const ns = it.ns || [it.cues?.[0]], k0 = cues.findIndex((c) => c.n === ns[0]), k1 = cues.findIndex((c) => c.n === ns[ns.length - 1]);
@@ -601,7 +640,11 @@ export function neighborBounds(P, it, cues = cuesOf(P)) {
     const a = charsOfCues(list), b = charsOfWords(words), ops = alignChars(a.C, a.T, b.C, b.T, 30);
     const hit = (cueIdx) => ops.filter((o) => (o.op === '=' || o.op === 's') && a.K[o.i] === cueIdx);
     const ph = prev ? hit(0) : [], nh = next ? hit(list.length - 1) : [];
-    return { prevEnd: ph.length ? b.E[ph[ph.length - 1].j] : null, nextStart: nh.length ? b.S[nh[0].j] : null };
+    // 這一處自己最後一個字講完（找句尾邊界的錨點）；它和下一句開口之間逐字稿還有沒有詞（講稿沒有的即興話：照舊算在這一處裡）
+    const lh = hit(list.length - 1 - (next ? 1 : 0));
+    const prevEnd = ph.length ? b.E[ph[ph.length - 1].j] : null, nextStart = nh.length ? b.S[nh[0].j] : null, lastEnd = lh.length ? b.E[lh[lh.length - 1].j] : null;
+    const tailWords = lastEnd != null && nextStart != null ? words.filter((w) => (+w.start + +w.end) / 2 > lastEnd + 0.02 && (+w.start + +w.end) / 2 < nextStart - 0.02).length : null;
+    return { prevEnd, nextStart, lastEnd, tailWords };
   } catch { return {}; }
 }
 
@@ -974,7 +1017,7 @@ export function overlayAssets({ outDir, cues, list, rough, asset, log = () => {}
     const r = byId.get(c.id);
     if (!r || !fs.existsSync(r.file)) continue;
     const st = fs.statSync(r.file);
-    const key = `lufs|${r.from}|${r.to}|${st.size}:${Math.round(st.mtimeMs)}`;   // lufs|：改用響度之前量的不沿用
+    const key = `lufs2|${r.from}|${r.to}|${st.size}:${Math.round(st.mtimeMs)}`;   // lufs2|：響度改成單聲道當左右都放（2026-12-14）之前量的不沿用
     if (cache[key] == null) {
       // 底片前後句的響度 − 新錄音的響度（量不到響度才用說話那幾格的平均能量）；
       // 前後幾乎沒人講話：改用「底片比 rough.mp4 大幾 dB」（新錄音錄的時候對過 rough.mp4）
