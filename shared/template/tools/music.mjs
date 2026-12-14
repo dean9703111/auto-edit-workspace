@@ -23,6 +23,9 @@
  *   node shared/template/tools/music.mjs chapter-fade <秒數>|on|off
  *       章節卡那幾秒底樂收掉（只聽章節音效）：卡片開始前淡出、結束後淡入各幾秒（寫 shared/setting.json 的 music.chapterFade）。
  *       預設開著、1.5 秒；off＝底樂不收（一路鋪過章節卡）；on＝回到 1.5 秒。秒數 0.2–5。下次 build 生效。
+ *   node shared/template/tools/music.mjs outro-gap <秒數>|on|off
+ *       底樂接片尾配樂：底樂先淡出 2 秒，淡完空幾秒片尾配樂才起播（寫 shared/setting.json 的 music.outroGap）。
+ *       預設 2 秒；off＝兩首交疊（底樂在片尾配樂起播後 3 秒內淡完）；on＝回到 2 秒。秒數 0.2–10。下次 build 生效。
  *   node shared/template/tools/music.mjs acestep <ACE-Step 資料夾> [--image <映像檔.sparseimage>]
  *       記下 ACE-Step 裝在哪（寫 shared/setting.json 的 music.acestep）；裝在外接硬碟的映像檔裡就加 --image，生成前會自己掛上。
  *
@@ -36,7 +39,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readSettings, writeSetting } from './lib/settings.mjs';
-import { ACE, BED, NAME_RE, LIB_LUFS, chapterFadeOf, loadMusic, musicDirs, registerTrack, normalizeTrack, aceHealth, aceGenerate, aceDownload } from './lib/music.mjs';
+import { ACE, BED, NAME_RE, LIB_LUFS, chapterFadeOf, outroGapOf, loadMusic, musicDirs, registerTrack, normalizeTrack, aceHealth, aceGenerate, aceDownload } from './lib/music.mjs';
 import { probeDuration } from './lib/ff.mjs';
 import { LOUD } from './lib/audio.mjs';
 import { stopLines } from './lib/stops.mjs';
@@ -137,6 +140,8 @@ async function status() {
   console.log(`每一集預設的片尾配樂：${s.outro || '沒設定（不配）'}`);
   const cf = chapterFadeOf(s);
   console.log(`章節卡的底樂：${cf ? `收掉（卡片前後各 ${cf} 秒淡出、淡入；不要：music.mjs chapter-fade off）` : '不收（一路鋪過章節卡；要收：music.mjs chapter-fade on）'}`);
+  const og = outroGapOf(s);
+  console.log(`底樂接片尾配樂：${og ? `底樂淡出 ${BED.outroFade} 秒、空 ${og} 秒再起播（要兩首交疊：music.mjs outro-gap off）` : `兩首交疊（底樂在片尾配樂起播後 ${BED.fadeOut} 秒內淡完；要先淡完再接：music.mjs outro-gap on）`}`);
   return 0;
 }
 
@@ -275,6 +280,19 @@ function chapterFade(f) {
   return 0;
 }
 
+// 底樂接片尾配樂（100）：預設底樂淡出 BED.outroFade 秒、淡完空 BED.outroGap 秒再起播；off 寫 0（兩首交疊），on 把設定拿掉（＝預設）
+function outroGap(f) {
+  const v = f._[1];
+  if (v === undefined) { console.log(`✖ 要給秒數或 on／off：music.mjs outro-gap ${BED.outroGap}｜on｜off`); return 1; }
+  if (v === 'off') { setMusic({ outroGap: 0 }); console.log(`✓ 底樂和片尾配樂交疊（底樂在片尾配樂起播後 ${BED.fadeOut} 秒內淡完），下次 build 生效；要先淡完再接：music.mjs outro-gap on`); return 0; }
+  if (v === 'on') { setMusic({ outroGap: undefined }); console.log(`✓ 底樂淡出 ${BED.outroFade} 秒、空 ${BED.outroGap} 秒再接片尾配樂（預設），下次 build 生效`); return 0; }
+  const n = Number(v);
+  if (!(Number.isFinite(n) && n >= 0.2 && n <= BED.outroGapMax)) { console.log(`✖ 秒數要是 0.2–${BED.outroGapMax} 的數字，現在是「${v}」→ 例 music.mjs outro-gap ${BED.outroGap}；要兩首交疊寫 off`); return 1; }
+  setMusic({ outroGap: Math.round(n * 100) / 100 });
+  console.log(`✓ 底樂淡出 ${BED.outroFade} 秒、空 ${Math.round(n * 100) / 100} 秒再接片尾配樂，下次 build 生效`);
+  return 0;
+}
+
 function acestep(f) {
   const dir = f._[1] ? path.resolve(process.cwd(), f._[1]) : null;
   if (!dir || !fs.existsSync(path.join(dir, 'pyproject.toml'))) { console.log(`✖ 「${f._[1] || ''}」不是 ACE-Step 的資料夾（裡面要有 pyproject.toml）→ 照 ${SETUP_DOC} 裝好再設定`); return 1; }
@@ -299,8 +317,9 @@ async function main() {
     if (cmd === 'use') return use(f);
     if (cmd === 'outro') return outroDefault(f);
     if (cmd === 'chapter-fade') return chapterFade(f);
+    if (cmd === 'outro-gap') return outroGap(f);
     if (cmd === 'acestep') return acestep(f);
-    console.log(`✖ 沒有「${cmd}」這個子指令 → status、list、gen、keep、add、use、outro、acestep（--help 看說明）`);
+    console.log(`✖ 沒有「${cmd}」這個子指令 → status、list、gen、keep、add、use、outro、chapter-fade、outro-gap、acestep（--help 看說明）`);
     return 1;
   } catch (e) { console.log(`✖ ${e.message}`); return 1; }
 }

@@ -131,7 +131,10 @@ test('章節轉場：空檔 3 s 置中 4.25；2.5 s 貼齊；0.5 s 從該句起�
   assert.equal(byId(f, 'c1').chapterNote, '放在 #4 前的空檔（2.50s），結尾貼齊 #4');
   const c = mk('#3');
   assert.equal(byId(c, 'c1').start, 10.5);   // 空檔 0.5 秒：從 #3 起點開始
-  assert.equal(byId(c, 'c1').D, 2.5);
+  // 後面沒有全畫面動畫：章節自己往左擦掉（2026-12-14 出場統一），元素多留 0.62 秒擦的時間；字幕避開仍只算 2.5 秒
+  assert.equal(byId(c, 'c1').chExit, 13);
+  assert.equal(byId(c, 'c1').end, 13.62);
+  assert.equal(byId(c, 'c1').txOut, 'chapter');
   assert.equal(byId(c, 'c1').chapterNote, '空檔 0.50s < 2s，從 #3 起點開始蓋 2.5s');
   assert.ok(c.warnings.includes('[c1 chapter] #3 前的空檔只有 0.50s（< 2s），章節 2.5s 會壓到 #3 的人聲 → 回剪乾淨保留 3 秒停頓：cuts.md 的章節空檔表加這一章，再跑 node shared/template/tools/media.mjs ng-snap --project projects/example，照它印的指令重剪'), c.warnings.join('\n'));
   assert.ok(!formatReport(c).includes('人聲在下面繼續'));
@@ -141,7 +144,7 @@ test('章節轉場：空檔 3 s 置中 4.25；2.5 s 貼齊；0.5 s 從該句起�
   assert.match(formatReport(c), /字幕避開章節：#3 整句不顯示/);
 });
 
-test('短章節自動放進停頓：動畫與音效縮時、不裁字幕、接全幕也不延到人聲裡', () => {
+test('短章節自動放進停頓：動畫與音效縮時、不裁字幕；出場和一般章節一樣（接全幕＝墊在下面讓它擦入，沒接＝自己往左擦掉）', () => {
   for (const gap of [1.5, 1.9, 2, 2.49]) for (const next of [false, true]) {
     const at = 4 + gap;
     const gapCues = [{ n: 1, start: 1, end: 4, text: '上一章' }, { n: 2, start: at, end: 10, text: '新章第一句' }, { n: 3, start: 15, end: 18, text: '下一句' }];
@@ -156,7 +159,9 @@ test('短章節自動放進停頓：動畫與音效縮時、不裁字幕、接�
     assert.equal(span.placement, 'shortened');
     assert.equal(span.start, 4.05);
     assert.equal(span.end, r3(at - 0.05));
-    assert.ok(ch.end <= at, `章節墊底不得延到 ${at} 秒以後：${ch.end}`);
+    // 2026-12-14（使用者：「不管是切換章節卡進去還是出來的時候，應該都要是統一的」）：以前縮時的章節不墊、接什麼都硬切
+    if (next) assert.deepEqual([ch.holdFor, ch.end, byId(res, 's1').txIn], ['s1', r3(at + 0.5), 'wipe']);
+    else assert.deepEqual([ch.chExit, ch.end, ch.txOut], [span.end, r3(span.end + 0.62), 'chapter']);
     assert.equal(ch.fadeIn, true, '章節進場保留斜擦，不能被前一張全幕卡改成硬切');
     assert.deepEqual(span.captionsClipped, []);
     assert.deepEqual(res.blackout, [[span.start, span.end]]);
@@ -528,6 +533,20 @@ test('全寬版型：整段只有聲音的全畫面段 host 寫 data-wide、報�
   assert.ok(go('robot').errors.some((e) => e.includes('「robot」不是畫廊的插圖元件')));
 });
 
+test('章節出場統一：後面接講者（不是全畫面動畫）＝章節自己往左擦掉，右緣跟著同一對色帶、同一個速度（0.62 秒）', () => {
+  const res = run([
+    { id: 's03', scene: 'fs-list', from: '#5', to: '#7e', slots: { title: 'B', items: ['一', '二', '三'] } },
+    { id: 'c1', scene: 'chapter', at: '#8', slots: { num: '01', title: '章' } },
+  ]);
+  assert.deepEqual(res.errors, []);
+  const c1 = byId(res, 'c1');
+  assert.deepEqual([c1.txIn, c1.txOut, c1.chExit, c1.end], ['chapter', 'chapter', 28, 28.62]);
+  assert.match(formatReport(res), /c1｜.*往左擦掉 0\.62s、色帶帶路，露出講者/);
+  const { html } = buildMain({ items: res.items, videoDur: VD, captions: buildCaptions(cues, { duration: VD }), pip: res.globals.pip });
+  assert.match(html, /tl\.fromTo\('#el-c1', \{ clipPath: 'polygon\(0% 0%, 110\.4% 0%, 110\.4% 100%, 0% 100%\)' \}, \{ clipPath: 'polygon\(0% 0%, 0% 0%, 0% 100%, 0% 100%\)', duration: 0\.62, ease: 'expo\.inOut', immediateRender: false \}, 28\);/);
+  assert.match(html, /tl\.fromTo\('#tx\d+a', \{ x: 1920 \}, \{ x: -198, duration: 0\.62, ease: 'expo\.inOut' \}, 28\);/);
+});
+
 test('子母畫面進場／出場＋章節墊底：透明卡→04a＝fly；04a→04a＝none；04a→章節（相隔 0.5 s）＝墊底、fade 0.5；章節→04a（相隔 1 s）＝章節墊底、fade', () => {
   const res = run([
     { id: 's01', scene: 'concept', from: '#1', to: '#2e', slots: { text: '一' } },
@@ -547,7 +566,7 @@ test('子母畫面進場／出場＋章節墊底：透明卡→04a＝fly；04a�
   assert.deepEqual([c1.end, c1.fadeOut, c1.holdFor, s04.fadeIn], [29.5, false, 's04', true]);
   const rep = formatReport(res);
   assert.match(rep, /s03｜.*墊在 c1 章節下面 0\.50s（不淡出）/);
-  assert.match(rep, /c1｜.*墊在 s04 下面 0\.50s（不淡出）/);
+  assert.match(rep, /c1｜.*墊在 s04 下面 0\.50s（不淡出，s04 色帶擦入）/);
   // JSON：layout 與 out.pip
   const j = jsonItems(res);
   assert.deepEqual(j.find((x) => x.id === 's02').out.pip, [{ start: 8, end: 15, enter: 'fly', exit: 'none' }]);

@@ -10,6 +10,7 @@ import { imp } from './helpers.mjs';
 const VC = await imp('lib/voicecheck.mjs');
 const RT = await imp('lib/retake.mjs');
 const W = await imp('editor/server/write.mjs');
+const r3 = (x) => Math.round(x * 1000) / 1000;
 
 // 一則字幕 → 照字數平均排的詞（模擬辨識結果）
 const wordsOf = (cues, replace = {}) => cues.flatMap((c) => {
@@ -361,6 +362,85 @@ test('疊上去：長度盡量放進原本的位置（放慢、用掉句尾的�
   assert.equal(g.overlay, false);
   const h = await RT.setTakeMode(P, id, a.n, 'fit');
   assert.equal(h.overlay, true);
+});
+
+// 句尾邊界（使用者 2026-12-14：補錄完接下一段「似乎有吃掉一點點下一段的開頭」）：
+// 第 2 則講到 6.70，下一句第一個字 6.74–6.90，停 0.06 秒再講下去；逐字稿把下一句的第一個字辨識成 6.95 才開口（晚了 0.2 秒）
+function tightProject(t, adlib = null, prevEnd = 3) {
+  const { P, items } = miniProject(t);
+  const spans = [[0, prevEnd], [3.5, 6.7], [6.74, 6.9], [6.96, 10], [10.5, 13], [13.5, 16], [16.5, 19], [19.5, 22]];
+  const mask = spans.map(([a, b]) => `between(t,${a},${b})`).join('+');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30:d=22', '-f', 'lavfi', '-i', `aevalsrc='sin(2*PI*220*t)*0.3*(${mask})':s=48000:d=22`, '-shortest', '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', P.video]);
+  const words = [
+    { text: cues[0].text, start: 0, end: 3 }, { text: cues[1].text, start: 3.5, end: 6.7 },
+    ...(adlib ? [{ text: adlib, start: 6.74, end: 6.9 }] : []),   // 講稿沒有的即興話：逐字稿有、字幕沒有
+    { text: cues[2].text, start: 6.95, end: 10 },
+    ...cues.slice(3).map((c) => ({ text: c.text, start: c.start, end: c.end })),
+  ];
+  fs.writeFileSync(path.join(P.project, 'work', 'transcript.json'), JSON.stringify(words));
+  return { P, items };
+}
+
+test('補錄的句尾：停在原本最後一個字講完的地方，不把下一句的第一個字一起靜音；講完到下一句開口至少留 0.1 秒', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P, items } = tightProject(t);
+  const it = items[0];   // 第 2 則（字幕 3.5–7 秒）
+  const bnd = RT.lineBounds(P, it, { dir: P.project });
+  assert.ok(bnd.srcB >= 6.69 && bnd.srcB <= 6.735, `句尾停在 6.70 講完之後、6.74 下一句開口之前（實際 ${bnd.srcB}；只挑最安靜的會停在 6.9 之後，吃掉下一句的第一個字）`);
+  assert.ok(bnd.gapAfter != null && bnd.gapAfter < 0.06, `原本兩句幾乎連著講（${bnd.gapAfter}）`);
+  // 空檔裡逐字稿有詞（即興話）：字幕時間涵蓋那幾個詞，照舊一起換掉
+  const ad = tightProject(t, '你可以');
+  const b2 = RT.lineBounds(ad.P, ad.items[0], { dir: ad.P.project });
+  assert.ok(b2.srcB > 6.85, `即興話跟著這一處一起換掉（${b2.srcB}）`);
+  // 錄一次：講話的部分放進去時讓出空隙，後面補安靜，講完到下一句開口 ≥ 0.1 秒
+  const take = await RT.addTake(P, it.id, takeWav(P.project, 3.0));
+  assert.equal(take.overlay, true);
+  assert.equal(take.srcB, bnd.srcB);
+  assert.ok(Math.abs(take.tail - r3(0.1 - bnd.gapAfter)) < 0.002, `句尾補 ${take.tail} 秒（0.1 − 原本的 ${bnd.gapAfter}）`);
+  assert.ok(take.len <= take.target + 0.02, `沒超過原本的位置（${take.len}／${take.target}）`);
+  const f = path.join(P.project, 'work', 'retakes', it.id, take.file);
+  const dur = Number(String(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).stdout).trim());
+  assert.ok(Math.abs(dur - take.len) < 0.03, `檔案長度含補的安靜（${dur}／${take.len}）`);
+  assert.ok(meanDb(f, r3(dur - take.tail + 0.015), dur) < -60, '最後補的是安靜');
+  assert.ok(meanDb(f, 0.5, 2.5) > -30, '前面是新錄音');
+  const voicedEnd = take.srcA + take.len - take.tail, nextOnset = bnd.srcB + bnd.gapAfter;
+  assert.ok(nextOnset - voicedEnd >= 0.099, `講完 ${r3(voicedEnd)}、下一句 ${r3(nextOnset)} 開口`);
+  assert.match(take.checks.map((c) => c.text).join('｜'), /講完先留 0\.1 秒再接下一句/);
+  assert.equal(take.lead, undefined, '和上一句之間原本就停 0.5 秒：前面不用補');
+});
+
+test('補錄的句頭：上一句講完到新錄音開口至少留 0.1 秒（原本連著講的：前面補安靜）', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P, items } = tightProject(t, null, 3.46);   // 上一句講到 3.46，第 2 則 3.5 開口（只停 0.04 秒）
+  const it = items[0];
+  const bnd = RT.lineBounds(P, it, { dir: P.project });
+  assert.ok(bnd.gapBefore != null && bnd.gapBefore < 0.06, `原本和上一句幾乎連著講（${bnd.gapBefore}）`);
+  const take = await RT.addTake(P, it.id, takeWav(P.project, 3.0));
+  assert.equal(take.overlay, true);
+  assert.ok(Math.abs(take.lead - r3(0.1 - bnd.gapBefore)) < 0.002, `句頭補 ${take.lead} 秒（0.1 − 原本的 ${bnd.gapBefore}）`);
+  assert.ok(take.len <= take.target + 0.02);
+  const f = path.join(P.project, 'work', 'retakes', it.id, take.file);
+  assert.ok(meanDb(f, 0, r3(take.lead - 0.01)) < -60, '開頭補的是安靜');
+  assert.ok(meanDb(f, r3(take.lead + 0.05), r3(take.lead + 1)) > -30, '接著是新錄音');
+  assert.ok(take.srcA + take.lead - (take.srcA - bnd.gapBefore) >= 0.099, '上一句講完到新錄音開口 ≥ 0.1 秒');
+  assert.match(take.checks.map((c) => c.text).join('｜'), /開口前先留 0\.1 秒/);
+});
+
+test('錄音結尾的按鍵聲（0.02 秒）離講完剛好 0.3 秒也拿掉：句尾不留底噪和喀一聲', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P, items } = toneProject(t);
+  const f = path.join(P.project, 'click.wav');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='sin(2*PI*330*t)*0.1*between(t,0.4,3.4)+sin(2*PI*2000*t)*0.3*between(t,3.7,3.72)':s=48000:d=4.2", '-ac', '1', '-c:a', 'pcm_s16le', f]);
+  const take = await RT.addTake(P, items[0].id, fs.readFileSync(f));
+  assert.ok(take.natural < 3.15, `只留講話的 3 秒（實際 ${take.natural}；留著按鍵聲會到 3.3 秒以上）`);
+});
+
+test('響度：單聲道的補錄當成左右都放，和立體聲的底片比得起來（左右一樣的立體聲 = 同一段單聲道）', { skip: !hasFfmpeg && '沒有 ffmpeg' }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lufs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mono = path.join(dir, 'mono.wav'), stereo = path.join(dir, 'stereo.mp4');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='sin(2*PI*220*t)*0.2':s=48000:d=4", '-ac', '1', '-c:a', 'pcm_s16le', mono]);
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', mono, '-af', 'pan=stereo|c0=c0|c1=c0', '-c:a', 'aac', '-b:a', '192k', stereo]);
+  const m = RT.lufsOf(mono), s = RT.lufsOf(stereo), sr = RT.lufsOf(stereo, [[0.5, 1.5], [2, 3.5]]), mr = RT.lufsOf(mono, [[0.5, 1.5], [2, 3.5]]);
+  assert.ok(Math.abs(m - s) < 0.3, `單聲道 ${m}、左右一樣的立體聲 ${s}：一樣大聲（以前差 3 dB，補錄被多加 3 dB）`);
+  assert.ok(Math.abs(mr - sr) < 0.3, `只量幾段也一樣（${mr}／${sr}）`);
 });
 
 test('疊上去：套用不重做初剪（只記在 retakes.json、逐字稿換成新錄音的詞）；build 用的清單、對好音量的檔；還原一處', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {

@@ -10,7 +10,8 @@
 //   musicDirs({ sharedDir, projectDir })      → { shared, project }
 //   registerTrack(dir, name, entry)           寫登錄檔（已經有的曲名不覆寫，丟錯）
 //   normalizeTrack(src, dst, opts)            去頭尾靜音、響度調到 LIB_LUFS、48 kHz 立體聲 16-bit → { dur, lufs }
-//   bedPlan(bed, { outDur, outroAt })          → { at: 0, dur, fadeIn, fadeOut }
+//   bedPlan(bed, { outDur, outroAt, gap })     → { at: 0, dur, fadeIn, fadeOut }（gap＝接片尾配樂前空幾秒，100）
+//   outroGapOf(music)                         setting.json 的 music.outroGap → 秒數（0＝兩首交疊）
 //   renderBedClip(src, dstDir, opts)          底樂：接成無縫循環、鋪滿 dur、音量 gainDb、照人聲壓低（key＝主軌檔，沒給就整段固定音量）、限幅、淡入淡出 → { file, dur }
 //   bedLine(bed, clip)                        build 報告那一行
 //   BED.volume                                plan.json 的 bed.volume 範圍（dB；0＝曲庫檔原本的音量，最小值＝靜音）
@@ -41,6 +42,9 @@ export const BED = {
   minLen: 20,                             // 曲子至少幾秒才能當底樂（太短循環聽得出來）
   chapterFade: 1.5,                       // 章節卡前後淡出、淡入各幾秒（卡片那幾秒沒有底樂，只聽得到章節音效；shared/setting.json 的 music.chapterFade，0＝不收；094）
   chapterFadeMax: 5,
+  outroFade: 2,                           // 100 接片尾配樂：底樂先淡出幾秒
+  outroGap: 2,                            // 100 淡完之後空幾秒，片尾配樂才起播（shared/setting.json 的 music.outroGap；0／false＝兩首交疊，底樂在片尾配樂起播後 fadeOut 秒內淡完，100 以前的做法）
+  outroGapMax: 10,
   liftGap: 1,                             // 剪輯台畫「壓低」：停頓至少幾秒才畫成回升（壓縮器 600 ms 才放開，太短的停頓聽不出來）
 };
 const RATE = 48000;
@@ -107,13 +111,24 @@ export function normalizeTrack(src, dst, { lufs = LIB_LUFS } = {}) {
   return { dur: r3(probeDuration(dst)), lufs: measureLufs(dst) };
 }
 
-// 底樂鋪到哪：片頭到片尾（outDur＝含片尾卡的總長）；有片尾配樂就在它起播的地方淡出（兩首不疊在一起）
-export function bedPlan(bed, { outDur, outroAt = null }) {
+// 底樂鋪到哪：片頭到片尾（outDur＝含片尾卡的總長）
+// 有片尾配樂（100）：gap > 0＝底樂淡出 BED.outroFade 秒、在片尾配樂起播前 gap 秒淡完（中間空 gap 秒，兩首不疊在一起）；
+//   gap 是 0／null＝兩首交疊：底樂鋪到片尾配樂起播後 BED.fadeOut 秒才淡完（100 以前的做法，music.mjs outro-gap off）
+export function bedPlan(bed, { outDur, outroAt = null, gap = BED.outroGap }) {
   if (!bed?.music) return null;
-  const end = outroAt != null && outroAt > 0 ? Math.min(outDur, outroAt + BED.fadeOut) : outDur;
+  const outro = outroAt != null && outroAt > 0;
+  const split = outro && gap > 0;
+  const end = outro ? Math.min(outDur, split ? outroAt - gap : outroAt + BED.fadeOut) : outDur;
   const dur = r3(end);
   if (!(dur > 1)) return null;
-  return { at: 0, dur, fadeIn: r3(Math.min(BED.fadeIn, dur / 3)), fadeOut: r3(Math.min(BED.fadeOut, dur / 3)) };
+  return { at: 0, dur, fadeIn: r3(Math.min(BED.fadeIn, dur / 3)), fadeOut: r3(Math.min(split ? BED.outroFade : BED.fadeOut, dur / 3)) };
+}
+
+// 接片尾配樂前空幾秒（100）：setting.json 的 music.outroGap。沒寫、true＝BED.outroGap；0、false＝0（兩首交疊）；寫錯的數字當沒寫
+export function outroGapOf(music) {
+  const v = music?.outroGap;
+  if (v === false || v === 0) return 0;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= BED.outroGapMax ? r3(v) : BED.outroGap;
 }
 
 // 章節卡前後底樂收掉幾秒（094）：setting.json 的 music.chapterFade。沒寫、true＝BED.chapterFade；0、false＝不收；寫錯的數字當沒寫
@@ -204,7 +219,7 @@ export function renderBedClip(src, dstDir, { dur, gainDb, lift = BED.lift, key =
 }
 
 const fmtDb = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${String(+Math.abs(d).toFixed(1))} dB`;
-export function bedLine(bed, clip, { ducked = true, dips = [], dipFade = BED.chapterFade } = {}) {
+export function bedLine(bed, clip, { ducked = true, dips = [], dipFade = BED.chapterFade, outroGap = null } = {}) {
   if (!bed) return '底樂：沒配（選用；要整支片墊音樂就在 plan.json 第一層寫 "bed": { "music": "<曲名>" }，曲名用 node shared/template/tools/music.mjs list 看）';
   if (!bed.music) return '底樂：這一集不配（plan.json 的 bed.music 寫了 null）';
   if (bed.muted) return `底樂：${bed.music} 靜音（bed.volume ${fmtDb(bed.volume)}＝靜音），完成影片不放；要放回來：剪輯台背景音樂軌的 🔇，或 --set bed.volume=0`;
@@ -213,7 +228,7 @@ export function bedLine(bed, clip, { ducked = true, dips = [], dipFade = BED.cha
   const v = bed.volume ?? 0, rel = bed.relDb;
   const vsVoice = Math.abs(rel) < 0.5 ? '約和人聲一樣大' : `約比人聲${rel > 0 ? '大' : '小'} ${String(+Math.abs(rel).toFixed(1))} dB`;
   const vol = v ? `音量 ${fmtDb(v)}（${vsVoice}）` : `音量 0 dB（原本的音量，${vsVoice}）`;
-  return `底樂：${bed.music}${bed.from === 'plan.json' ? '' : `（${bed.from}）`} 鋪 0:00–${mm(clip.dur)}，${vol}，${ducked ? `講話時壓低 ${BED.lift} dB` : '整段固定音量（這一集有剪輯台的剪段）'}，淡入 ${clip.fadeIn} 秒、淡出 ${clip.fadeOut} 秒${dips.length ? `；章節卡 ${dips.length} 處前後各 ${String(+Number(dipFade).toFixed(2))} 秒收掉再進來（不要：node shared/template/tools/music.mjs chapter-fade off）` : ''}`;
+  return `底樂：${bed.music}${bed.from === 'plan.json' ? '' : `（${bed.from}）`} 鋪 0:00–${mm(clip.dur)}，${vol}，${ducked ? `講話時壓低 ${BED.lift} dB` : '整段固定音量（這一集有剪輯台的剪段）'}，淡入 ${clip.fadeIn} 秒、淡出 ${clip.fadeOut} 秒${outroGap > 0 ? `，淡完空 ${String(+Number(outroGap).toFixed(2))} 秒再接片尾配樂（要兩首交疊：node shared/template/tools/music.mjs outro-gap off）` : ''}${dips.length ? `；章節卡 ${dips.length} 處前後各 ${String(+Number(dipFade).toFixed(2))} 秒收掉再進來（不要：node shared/template/tools/music.mjs chapter-fade off）` : ''}`;
 }
 
 // 講話時壓低的區間（rough.mp4 秒數）：第一句字幕開頭到最後一句結尾，扣掉至少 BED.liftGap 秒的停頓

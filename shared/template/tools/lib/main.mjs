@@ -112,6 +112,7 @@ export const PUNCH_AIM_JS = `  function punchAim(id, t) {
 `;
 const SWAP_KEEP = 'inset(96px 516px 186px 96px)', SWAP_GONE = 'inset(96px 1824px 186px 96px)';   // 換卡：只留內容區 x 96–1404、y 96–894，再往左擦掉
 const TRI0 = 'polygon(0% 100%, 0% 100%, 0% 100%)', TRI1 = 'polygon(0% 100%, 0% -100%, 200% 100%)';   // 從左下角斜擦滿版
+const CHX0 = 'polygon(0% 0%, 110.4% 0%, 110.4% 100%, 0% 100%)', CHX1 = 'polygon(0% 0%, 0% 0%, 0% 100%, 0% 100%)';   // 章節卡往左擦掉：右緣從 2120px（細帶右緣，同 EDGE）收到 0
 
 // media 段的 pre-roll／post-roll（擦入擦出、章節墊底時底下的錄影提早或多播）與疊化：給 mediaParts 一份調過起迄的複本
 function rolled(it, t0) {
@@ -446,6 +447,14 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       } else if (it.fadeIn && it.txIn === 'chapter') {
         tl.push(`tl.fromTo('${sel}', { clipPath: '${TRI0}' }, { clipPath: '${TRI1}', duration: ${V2TX.chapter}, ease: 'expo.inOut' }, ${n3(it.s)});`);
       } else if (it.fadeIn) tl.push(`tl.fromTo('${sel}', { opacity: 0 }, { opacity: 1, duration: ${FADE}, ease: 'sine.out' }, ${n3(it.s)});`);
+      if (it.txOut === 'chapter' && it.chExit != null) {
+        // 章節卡出場（plan.mjs chExit）：自己往左擦掉、色帶帶路，露出底下的下一段——右緣跟著色帶，和下一段色帶擦入（txIn wipe）同一條曲線、同一個速度
+        const at = r3(it.chExit - (test ? t0 : 0));
+        if (at >= it.s && at < it.e) {
+          tl.push(`tl.fromTo('${sel}', { clipPath: '${CHX0}' }, { clipPath: '${CHX1}', duration: ${V2TX.wipe}, ease: 'expo.inOut', immediateRender: false }, ${n3(at)});`);
+          bandPair(at, 'in');
+        }
+      }
       if (it.fadeOut && it.fullEnd && it.txOut === 'retract') {
         const at = Math.max(it.s, it.e - V2TX.retract);
         tl.push(`tl.fromTo('${sel}', { clipPath: 'inset(0% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% ${EDGE}%)', duration: ${V2TX.retract}, ease: 'expo.inOut', immediateRender: false }, ${n3(at)});`);
