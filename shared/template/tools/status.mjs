@@ -44,6 +44,9 @@
  *   node shared/template/tools/status.mjs --agents 6
  *       子代理一次最多派幾個（1–16，預設 10；不用 --project）：寫進 shared/setting.json，之後工具印的派工那一行都照這個數字。
  *       使用者說「子代理一次派 6 個」「子代理只能開 2 個」時跑；1＝一次只派一個。
+ *   node shared/template/tools/status.mjs --section-chapters "ppa-0,ppa-1"
+ *       講稿的 ### 也當章節的專案（寫專案資料夾名稱的開頭；off＝關掉；不用 --project）：寫進 shared/setting.json。這些專案的每個 ### 都有章節空檔
+ *       （不到 2.4 秒的，初剪時自動補）和 01 章節卡；## 緊接 ### 只放一張，用 ### 的名稱。使用者說「### 也要章節卡」時跑。
  *   node shared/template/tools/status.mjs --tmp /Volumes/auto-edit-tmp [--tmp-image /Volumes/video/auto-edit-tmp.sparseimage]
  *       暫存資料夾改放別處（預設關閉＝系統暫存；不用 --project）：寫進 shared/setting.json 的 tmp，之後每支工具開跑時自己把暫存指過去
  *       （render 的影格、抽格快取、瀏覽器設定檔）。那個資料夾用不了（硬碟沒接）就自動用回系統暫存，不擋流程，status 多印一行「暫存：⚠ …」。
@@ -63,7 +66,7 @@
  * --json：只印一個 JSON（project、stage、at、skill、next、cmd、cmds、dispatch、nextStop、waiting、stopLine、after、needEditor、round、job、camera、feedback、evidence、format、formatSource、speaker、summary；
  * cmd＝cmds 的第一條，沒有指令時是 null；dispatch＝{ note, msgs }（派工的說明與那幾則訊息），沒有要派工時是 null；speaker＝set／off／unset／bad；
  * summary＝work/摘要.md 的檢查（和文字模式「摘要：⚠ …」同一個判斷）：還沒有初剪（work/rough.srt）是 null，否則 { state: ok／none／bad, chars, errors, line }，line＝那一行 ⚠（ok 時是 null））。
- * --said（舊寫法 --say 也收）。--mark、--init、--timeline、--summary、--prefs、--prefs-add、--prefs-skip、--prefs-drop、--agents、--tmp 一次只能用一個。
+ * --said（舊寫法 --say 也收）。--mark、--init、--timeline、--summary、--prefs、--prefs-add、--prefs-skip、--prefs-drop、--agents、--section-chapters、--tmp 一次只能用一個。
  * --project：同 build.mjs。
  */
 import fs from 'node:fs';
@@ -77,6 +80,7 @@ import { resolveFormat, formatLine, formatErrors, probeDims, canvasOf } from './
 import { pendingRevisions, storyboardByVersions, nextRound, openRound } from './versions.mjs';
 import { readSpeaker, SET_CMD } from './lib/speaker.mjs';
 import { agentLimit, saveAgentLimit, SETTINGS_FILE } from './lib/agents.mjs';
+import { saveSectionChapters } from './lib/section-chapters.mjs';
 import { saveTmp, tmpApplied, tmpWarnLine } from './lib/tmp.mjs';
 import { readSummary, SUMMARY_MAX } from './lib/summary.mjs';
 import { ensureProgress, setFact, appendStop, progressFile, STOP_STATES, readSteps, stepChanged } from './lib/progress.mjs';
@@ -762,10 +766,10 @@ export function prefsDrop(root, arg) {
 }
 
 const SUMMARY_HOW = `讀 work/rough.srt，寫 ${SUMMARY_MAX} 字內的影片摘要（一到兩句描述＋2–6 個列點；格式見 .agents/skills/auto-edit-rough/SKILL.md 步驟 3）`;
-const VALUE_FLAGS = ['project', 'mark', 'state', 'said', 'say', 'back', 'format', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'tmp', 'tmp-image'];
+const VALUE_FLAGS = ['project', 'mark', 'state', 'said', 'say', 'back', 'format', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'section-chapters', 'tmp', 'tmp-image'];
 const BOOL_FLAGS = ['help', 'json', 'timeline', 'init', 'prefs', 'summary'];
 // 一次只能做一件（--state、--said、--back 跟著 --mark；--format 跟著 --init；--json、--project 是修飾）
-const MODES = ['mark', 'init', 'timeline', 'summary', 'prefs', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'tmp'];
+const MODES = ['mark', 'init', 'timeline', 'summary', 'prefs', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'section-chapters', 'tmp'];
 export function parseFlags(argv) {
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -832,6 +836,11 @@ async function cli() {
   const root = path.resolve(HERE, '..', '..', '..');
   // 子代理一次最多派幾個：不看專案
   if (flags.agents != null) { const r = saveAgentLimit(path.join(root, 'shared'), flags.agents); console.log(`✓ 子代理一次最多派 ${r.n} 個（寫進 shared/${SETTINGS_FILE}；之後工具印的派工那一行都照這個數字）`); return 0; }
+  if (flags['section-chapters'] != null) {
+    const { list } = saveSectionChapters(path.join(root, 'shared'), flags['section-chapters']);
+    console.log(list.length ? `✓ 資料夾名稱開頭是 ${list.join('、')} 的專案：講稿的 ### 也當章節（寫進 shared/${SETTINGS_FILE}）` : `✓ 關掉了：只有 ## 是章節（shared/${SETTINGS_FILE}）`);
+    return 0;
+  }
   // 暫存資料夾放哪：不看專案
   if (flags['tmp-image'] != null && flags.tmp == null) throw new Error('--tmp-image 要跟 --tmp <資料夾> 一起用');
   if (flags.tmp != null) {

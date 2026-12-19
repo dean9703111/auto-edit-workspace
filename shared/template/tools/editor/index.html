@@ -90,10 +90,10 @@
         <button id="btnEnd" class="icon ghost" data-tip="跳到結尾（End）" aria-label="跳到結尾">⏭</button>
       </div>
       <div class="tc-wrap">
-        <button id="tc" class="tc" data-tip="目前位置（分:秒，小字是格數）。點一下輸入時間或段號跳過去" aria-label="目前位置，點一下輸入時間跳過去">0:00</button>
+        <button id="tc" class="tc" data-tip="在完成影片裡的位置（剪掉的範圍不算；分:秒，小字是格數）。點一下輸入時間或段號跳過去" aria-label="目前位置，點一下輸入時間跳過去">0:00</button>
         <input id="tcInput" class="tc tc-input" hidden aria-label="跳到時間或段號" placeholder="1:23 或 x0410">
         <span class="tc-dur">／<span id="tcDur">0:00</span></span>
-        <span class="tc-out" data-tip="扣掉剪掉的範圍之後，在完成影片裡的位置與總長" hidden>完成影片 <b id="tcOut">0:00</b>／<span id="tcOutDur">—</span></span>
+        <span class="tc-out" data-tip="播放頭在剪掉的範圍裡：完成影片沒有這一段，播放時會跳過" hidden>✂ 剪掉的範圍</span>
         <span class="rate" id="rate" hidden></span>
       </div>
       <div class="now-bar" id="nowBar" aria-live="off"></div>

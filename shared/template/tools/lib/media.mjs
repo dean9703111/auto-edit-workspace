@@ -28,8 +28,9 @@ import { splitAtJoins, dB } from './edit.mjs';
 import { visibleLen, nearest, loadIcons } from './scenes.mjs';
 import { CANVAS } from './canvas.mjs';
 import { fitWin } from './screen-frame.mjs';
+import { fitAll, FIT } from './mark-fit.mjs';
 
-export const MEDIA_KEYS = ['id', 'type', 'src', 'from', 'to', 'duration', 'anchor', 'in', 'out', 'speed', 'hold', 'retime', 'redact', 'fit', 'pip', 'volume', 'enter', 'exit', 'kenburns', 'start', 'moves', 'marks', 'lens', 'sfx', 'sfxVolume', 'callouts', 'spot', 'steps', 'arrows', 'clicks', 'sfxExtra', 'stepsSide', 'side', 'wait', 'caption', 'switches', 'crop', 'note'];
+export const MEDIA_KEYS = ['id', 'type', 'src', 'from', 'to', 'duration', 'anchor', 'in', 'out', 'speed', 'hold', 'retime', 'redact', 'fit', 'pip', 'volume', 'enter', 'exit', 'kenburns', 'start', 'moves', 'marks', 'lens', 'sfx', 'sfxVolume', 'callouts', 'spot', 'steps', 'arrows', 'clicks', 'sfxExtra', 'stepsSide', 'side', 'wait', 'caption', 'switches', 'crop', 'badge', 'note'];
 export const MEDIA_DIRS = ['assets/screen/', 'assets/images/'];
 export const TRANSITIONS = ['cut', 'fade', 'slide', 'zoom', 'whip'];
 export const ENTER = { cut: 0, fade: 0.5, slide: 0.6, zoom: 0.5, whip: 0.3, tape: 0.6, tilt: 0.65 };
@@ -56,6 +57,8 @@ const MOVE = { dur: 1.5, durBig: 2.2, big: 2, warnZoom: 4, warnPixel: 2.5, max: 
 // 066 橫式先全景再推近（作者：「先全畫面，有需要再縮放，這樣比較容易理解」）：start（和段起點的硬推 moves[0]）段頭先停全景 hold 秒，
 // 再用一般運鏡的速度（MOVE.dur／durBig）推過去；推近要在第一個要鏡頭靜止的東西（callouts、arrows、lens、spot、第一個 moves）之前結束，
 // 推完在那一塊至少停 stay 秒。放不下先縮 hold（≥ holdMin）、再縮推的秒數（≥ durMin），還是放不下就不推（停在全景）＋⚠。直式照舊（第一格就在那一塊）
+// 107 運鏡要穩：放大不到 min 倍看不出變大、只看到晃 → 自動不推（停在全景）；同一段從一個放大的位置換到另一個，倍率差不到 ratio 倍 → ⚠ 合成一個框
+const STEADY = { min: 1.25, off: 60 };
 const OPEN = { hold: 1.2, holdMin: 0.5, durMin: 0.8, stay: 1 };
 // 055 錄影段檢查（specs/054 G11–G16、055 N8）的門檻
 // C10 直式第一格：上半資訊窗（y 240–900）沒被錄影蓋到的比例上限
@@ -242,7 +245,7 @@ export const MEDIA_FIELDS = [
   ['enter／exit', TRANSITIONS.map((x) => `"${x}"`).join('／') + '（enter 另有 "tape"／"tilt"）', '"fade"', '進場／出場；接在別的整張幕後面時 fade 自動變 cut；"whip"＝0.3 秒橫向甩進／甩出（有水平動態模糊）；"tape"＝圖片縮小貼在全幕背景上、紙膠帶貼兩角（只給圖片、fit "contain"、橫式）；"tilt"＝面板從透視斜躺擺平（錄影、圖片都可以，fit "contain"，直式也可以）'],
   ['start', '[x,y,w,h]', '—', `起始鏡位：橫式段頭先看全景 ${OPEN.hold} 秒，再推到這一塊（推完要在第一個說明卡、箭頭、放大鏡、聚光燈、moves 之前，放不下自動縮短，再不行就不推）；直式第一格就推在這一塊、沒有推的動作。框比畫面高時撐滿寬度、框的上緣對齊畫面上緣（裁掉左右空白）。有 start 的圖片不慢推；之後的 moves 從這裡推，"full" 拉回全景`],
   ['moves', '[{ "at", "to": [x,y,w,h] 或 "full", "dur" }]', '—', `運鏡：推近到框、"full" 拉回全景；dur 預設 1 秒。一段最多 ${MOVE.max} 次（直式 start 以外最多 ${MOVE.portraitMax} 次）。圖片沒寫 moves、start 時自動慢推（"kenburns": false 關掉）`],
-  ['marks', '[{ "at", "until", "box": [x,y,w,h], "path": [{ "at", "box", "dur" }] }]', '—', '紅框：實線 4px、描線進場；同時最多 2 個（callouts 的框也算）、停留 < 0.5s 的拿掉、最後一框多停 1s（碰到捲動、快轉、跳接就停在那之前）；until 不寫＝到段尾。at 建議綁講到的詞（#N@詞）。path＝錄影捲動時框跟著移（dur 預設 0.4 秒）'],
+  ['marks', '[{ "at", "until", "box": [x,y,w,h], "path": [{ "at", "box", "dur" }], "fit" }]', '—', '紅框：實線 4px、描線進場；框線壓到字、貼太緊會自動貼齊（不要就寫 "fit": false）；同時最多 2 個（callouts 的框也算）、停留 < 0.5s 的拿掉、最後一框多停 1s（碰到捲動、快轉、跳接就停在那之前）；until 不寫＝到段尾。at 建議綁講到的詞（#N@詞）。path＝錄影捲動時框跟著移（dur 預設 0.4 秒）'],
   ['lens', '[{ "at", "until", "box": [x,y,w,h], "zoom" }]', '—', '放大鏡：從框的位置彈出到畫面中央偏上，zoom 預設 2（1.2–4）；至少 1.2 秒，until 不寫＝at＋3 秒'],
   ['callouts', '[{ "at", "until", "box": [x,y,w,h], "text", "icon", "side", "quick" }]', '—', '標註：紅框＋引線＋說明卡（text 1–12 字、icon 選填）；side 不寫＝自動挑放得下的那邊；完整可讀 ≥ 1.2s（quick ≥ 0.8s）；期間不能有運鏡'],
   ['spot', '[{ "at", "until", "box": [x,y,w,h] }]', '—', '聚光燈：其他地方壓暗 35%，只留框的地方；至少 2 秒、一次一個、不和放大鏡同時'],
@@ -252,6 +255,7 @@ export const MEDIA_FIELDS = [
   ['switches', 'false', '自動', '錄影裡整個換畫面（例：送出指令後換到完成畫面）時，build 自動在那一格做 0.45 秒模糊疊化（換之前要停著，捲動、播影片不算；段頭段尾 0.6 秒內不做）；寫 false＝這段不做'],
   ['caption', '{ "text", "icon", "at" }', '—', '只給 enter "tape" 的圖片：截圖下方一行字（網址或一句說明，1–30 字、半形算半個）；icon 不寫＝link（"none" 不放），at 不寫＝截圖貼好就浮上來'],
   ['wait', '"在等什麼" 或 false', '—', `等待卡的說明：錄影快轉 ×${WAIT.speed} 以上、至少 ${WAIT.minLen} 秒、那幾秒沒人講話時，工具自動壓暗畫面、放等待卡（計時圈＋實際經過的時間＋快轉倍數）並配秒針接 ding。這裡寫在等什麼，1–2 行、用「｜」分行、每行 1–${WAIT.maxLen} 字（例 "AI 逐張辨識收據｜寫入 Excel"）；false＝不要等待卡也不要秒針`],
+  ['badge', 'false', '顯示', '這段先不顯示右上角的小節角標（104）：紅框、放大鏡、游標要點的東西就在右上角時用；下一段自動回來'],
   ['clicks', '["#21@安裝", "+3.2"]', '—', '錄影裡看得到游標按下的時間，一下配一顆 click 附加音效（不受 3 秒規則）；時間寫法同 at，要落在這段裡；"sfxExtra": false 會一起關掉'],
   ['sfx', '音效名稱或 null', '不配', '錄影段預設不配'],
   ['sfxVolume', '−60～+12（dB）', '0', '這段音效的音量（每一種段落都能寫）'],
@@ -512,6 +516,7 @@ export function checkMediaSeg(seg, { projectDir, probe = probeMedia, err, warn }
     if (!['contain', 'cover'].includes(seg.fit)) err(`fit 只能是 "contain"（整張看得到，放在字幕帶上方）或 "cover"（鋪滿畫面、多的裁掉），現在是 ${JSON.stringify(seg.fit)}`);
     else m.fit = seg.fit;
   }
+  if (seg.badge != null && seg.badge !== false) err(`badge 只能寫 false（這段先不顯示右上角的小節角標），現在是 ${JSON.stringify(seg.badge)} → 改成 false，或刪掉（＝照常顯示）`);
   if (seg.pip != null && typeof seg.pip !== 'boolean') err(`pip 只能寫 true（右下角子母畫面露臉；直式預設）或 false（整段不露臉；橫式預設），現在是 ${JSON.stringify(seg.pip)}`);
   if (seg.volume != null) {
     if (!isNum(seg.volume) || seg.volume < -60 || seg.volume > 12) err(`volume 要寫 null（靜音，預設）或 −60～+12 的 dB 數字（保留素材原聲），現在是 ${JSON.stringify(seg.volume)}`);
@@ -721,8 +726,12 @@ export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null,
   if (m.caption) mediaCaption(mc);
   Object.assign(mc, mediaMoves(mc));          // camAt、moving
   mc.marks = parseMarks(mc);
+  fitMarks(mc);
   mc.callouts = parseCallouts(mc);
+  shareMarks(mc);
+  keepMarks(mc);
   markRects(mc);
+  zoomCenter(mc);
   mediaLenses(mc);
   Object.assign(mc, mediaSteps(mc));          // stepList、capAt、capsule
   Object.assign(mc, annotationHelpers(mc));   // ov、camErr、cutWarn、lensAt、pipOn、scrBox、offScreen、markBoxes…
@@ -1030,9 +1039,13 @@ function mediaMoves({ m, seg, s, e, F, G, W, H, VX, VY, VW, VH, FX, FY, FW, FH, 
     }
   }
   // S0＝moves 出發的鏡位（推到起始鏡位之後）；橫式段頭是全景，開場推近（m.open）在下面迴圈後排
+  // 107 放大不到 STEADY.min 倍：不推（橫式；直式要裁掉左右空白，照舊）
+  const still = () => { m.still = (m.still || 0) + 1; };
+  if (land && m.start && !m.start.cropped && m.start.z < STEADY.min - 1e-6) { m.start = null; still(); }
   const S0 = m.start ? { z: m.start.z, x: m.start.x, y: m.start.y } : ID;
   let lead = m.start ? { cam: S0, box: m.start.box, src: 'start' } : null;   // 066 開場推近的目標
   m.cams = [];
+  let prevBox = m.start?.box ?? null;   // 107 上一個推近的位置框的是哪一塊
   let prev = S0, prevEnd = -Infinity;
   (seg.moves || []).forEach((mv, i) => {
     const what = `moves[${i}]`;
@@ -1054,6 +1067,7 @@ function mediaMoves({ m, seg, s, e, F, G, W, H, VX, VY, VW, VH, FX, FY, FW, FH, 
       const want = Math.min(FW / Wd, FH / Ht);
       if (want < 1) warn(`${what}.to 的框比畫面還大，推不近（已維持原大小）→ 框小一點，或寫 "full"${i === 0 && FW / Wd > 1 + 1e-3 ? (land ? '；要裁掉左右空白，改寫成 "start"（框比畫面高時撐滿寬度；橫式段頭先看全景再推過去）' : '；要一開始就裁掉左右空白，改寫成 "start"（框比畫面高時撐滿寬度）') : ''}`);
       else zoomWarn(`${what}.to`, want);
+      if (land && want >= 1 && to.z < STEADY.min - 1e-6) { if (prev === ID) { still(); return; } to = ID; }
     }
     const zoom = Math.max(prev.z, to.z), slow = zoom >= MOVE.big - 1e-6 ? MOVE.durBig : MOVE.dur;
     // 段一開始就推、推得很快（0.2 秒硬推）：其實是起始鏡位（055 Q2）→ 建議改寫成 start，不算在運鏡次數裡
@@ -1068,12 +1082,15 @@ function mediaMoves({ m, seg, s, e, F, G, W, H, VX, VY, VW, VH, FX, FY, FW, FH, 
       return;
     } else if (asStart) warn(`${what} 在段起點就推（${dur}s），其實是起始鏡位 → 改寫成 "start": [${mv.to.join(', ')}]、拿掉這個 moves（第一格就在那一塊，沒有推的動作）`);
     else if (dur < slow - 1e-6) warn(`${what} ${dur}s 太快（${r3(zoom)} 倍要 ≥ ${slow}s），看的人眼睛跟不上 → dur 改 ${slow}，或不寫用預設`);
-    if (prev !== ID && to !== ID && Math.max(prev.z, to.z) / Math.min(prev.z, to.z) > MOVE.ratio + 1e-6) warn(`${what} 從 ${r3(prev.z)} 倍直接換到 ${r3(to.z)} 倍，跳太大 → 先 "full" 拉回，或拆成兩段硬切`);
+    if (land && prev !== ID && to !== ID && prevBox && Math.max(prev.z, to.z) / Math.min(prev.z, to.z) <= MOVE.ratio + 1e-6) {
+      const a = prevBox, U = [Math.min(a[0], box[0]), Math.min(a[1], box[1]), Math.max(a[0] + a[2], box[0] + box[2]), Math.max(a[1] + a[3], box[1] + box[3])], one = [U[0], U[1], U[2] - U[0], U[3] - U[1]];
+      warn(`${what} 從一個推近的位置換到另一個（${r3(prev.z)} → ${r3(to.z)} 倍），畫面會晃 → ${camFor(one).z >= STEADY.min ? `兩塊合成一個框，只推一次："to": [${one.map(Math.round).join(', ')}]（${r3(camFor(one).z)} 倍）` : '兩塊離太遠，整段不要推近（拿掉 start、moves），用紅框指就好'}`);
+    } else if (prev !== ID && to !== ID && Math.max(prev.z, to.z) / Math.min(prev.z, to.z) > MOVE.ratio + 1e-6) warn(`${what} 從 ${r3(prev.z)} 倍直接換到 ${r3(to.z)} 倍，跳太大 → 先 "full" 拉回，或拆成兩段硬切`);
     if (at < prevEnd - 1e-6) { err(`${what}.at（${fmt(at)}）在上一個運鏡還沒結束（${fmt(prevEnd)}）時開始 → 往後挪，或把上一個的 dur 改短`); return; }
     if (at + dur > e + 1e-6) { warn(`${what} 在段尾之後才結束，dur 已縮成 ${r3(e - at)}s`); dur = r3(e - at); }
     if (dur < 0.2) return;
     m.cams.push({ i, t0: at, dur: r3(dur), from: prev, to, box, asStart });
-    prev = to; prevEnd = at + dur;
+    prev = to; prevEnd = at + dur; prevBox = to === ID ? null : box;
   });
   // 066 橫式開場推近：段頭停全景 hold 秒 → 推 dur 秒到起始鏡位（m.open，排在 m.cams 第一個，camAt／moving／紅框線寬都照它算）
   m.open = null;
@@ -1154,7 +1171,8 @@ function parseMarks({ seg, s, e, cues, stopSpans, keysOk, tAt, inSeg, boxOf, err
   const marks = [], loose = [];
   (seg.marks || []).forEach((mk, i) => {
     const what = `marks[${i}]`;
-    if (!keysOk(mk, what, ['at', 'until', 'box', 'path'])) return;
+    if (!keysOk(mk, what, ['at', 'until', 'box', 'path', 'fit'])) return;
+    if (mk.fit != null && typeof mk.fit !== 'boolean') { err(`${what}.fit 要是 true／false（false＝這一框不自動貼齊），現在是 ${JSON.stringify(mk.fit)}`); return; }
     const at = tAt(mk.at, `${what}.at`);
     if (at == null || !inSeg(at, `${what}.at`)) return;
     // 055 C15：at 寫秒數（"+秒"、"#N+秒"）、離句子開頭（或段起點）≥ 1 秒 → 建議綁講到的詞
@@ -1186,7 +1204,7 @@ function parseMarks({ seg, s, e, cues, stopSpans, keysOk, tAt, inSeg, boxOf, err
         path.push({ k, at: pa, box: pb, dur: r3(dur) });
       });
     }
-    marks.push({ i, at, until, box, path });
+    marks.push({ i, at, until, box, path, fit: mk.fit !== false });
   });
   if (marks.length) {
     // 段尾最後一框講完再多停 1s；碰到捲動、retime 快轉（> ×1.5）、跳接就停在那之前（055 D3：多停的那 1 秒常落在快轉裡，框停在空的地方）
@@ -1277,9 +1295,99 @@ function parseCallouts({ seg, e, icons, keysOk, tAt, inSeg, boxOf, err }) {
 }
 
 // validateMedia 的一節：同一時間的紅框數、紅框在畫面上的位置與全程查擋到（m.marks）
+// 107 紅框貼合（lib/mark-fit.mjs）：框線切到字、離內容太近的，自動貼齊（一邊最多移 FIT.move 畫面 px，只改這次產生的畫面，不改 plan.json）；
+// 要移更多、或旁邊擠到放不下一條線的只提醒。跟捲動的（path）和 "fit": false 的不動。m.fits＝貼齊了幾個，報告印一行
+function fitMarks({ m, marks, camAt, srcAt, warn }) {
+  const fits = [], list = marks.filter((mk) => mk.fit && !mk.path.length);
+  if (!list.length || !m.abs || !fs.existsSync(m.abs)) return;
+  const jobs = list.map((mk) => {
+    const a = Math.min(mk.at + MARK.draw, mk.until), b = Math.max(a, mk.until - MARK.out - 0.1), sa = srcAt(a), sb = srcAt(b);
+    return { file: m.abs, secs: sa == null ? [null] : sb - sa > 0.3 ? [sa, sb] : [sa], box: mk.box.map(Math.round), k: m.geo.kx * camAt(a).z };
+  });
+  const work = path.join(m.projectDir, 'work');
+  const out = fitAll(jobs, { cacheFile: fs.existsSync(work) ? path.join(work, '.jobs', 'mark-fit.json') : null });
+  list.forEach((mk, n) => {
+    const r = out[n];
+    if (!r?.box) { if (r?.cut.length && !r.C) warn(`marks[${mk.i}] 紅框${r.cut.join('、')}邊切過字，框裡沒有一整個東西 → 看 qc.mjs marks 的總表，重讀座標框整個；壓到的是滑鼠游標就寫 "fit": false`); return; }
+    const why = [r.cut.length ? `${r.cut.join('、')}邊壓到字` : '', r.tight.length ? `${r.tight.join('、')}邊貼太緊` : '', r.odd?.length ? `${r.odd.join('、')}邊留白不均` : ''].filter(Boolean).join('，');
+    if (r.moved <= FIT.move && !r.left.length) { mk.box = r.box; fits.push({ i: mk.i, why, box: r.box }); return; }
+    if (!r.cut.length) return;
+    warn(`marks[${mk.i}] 紅框${why} → 看 qc.mjs marks 的總表：${r.left.length ? '旁邊太擠、放不下框線，換成框整塊' : `框整個東西的話 "box": [${r.box.join(', ')}]`}；壓到的是滑鼠游標就寫 "fit": false`);
+  });
+  if (fits.length) m.fits = fits;
+}
+
+// 110 紅框一律留在看得到的範圍裡（作者：「必須要在螢幕可見的範圍內」；ppa-01-3 m0206 貼齊時往外推，上邊、左邊被裁掉）：
+// 111 說明卡和紅框框同一個東西：沿用原本的紅框，只加引線和卡片，不再畫第二個框（作者：「紅框沿用，但是標記「移除」這個概念」；ppa-01-2 m0309）。
+// 紅框在說明卡出現前就淡出（或中途消失）時沿用不了，提醒把 until 延過去。co.ref＝沿用的那個框（marks 或 path 的一步）、co.refI＝第幾個紅框
+const SAME = { iou: 0.8, near: 1 };
+function shareMarks({ marks, callouts, warn }) {
+  const same = (a, b) => { const A = xyxy(a), B = xyxy(b), n = inter(A, B); return n / (a[2] * a[3] + b[2] * b[3] - n) >= SAME.iou; };
+  for (const co of callouts) for (const mk of marks) {
+    const ref = mk.path.filter((p) => p.at + p.dur <= co.at + 1e-6).pop() || mk;
+    if (!same(ref.box, co.box) || mk.at > co.at + 1e-6 || mk.until < co.at - SAME.near || mk.path.some((p) => p.at + p.dur > co.at + 1e-6 && p.at < co.until)) continue;
+    if (mk.until >= co.until - 1e-6) { co.ref = ref; co.refI = mk.i; break; }
+    warn(`callouts[${co.i}]「${co.text}」和 marks[${mk.i}] 框同一個東西，紅框先消失、又再畫一個新的 → marks[${mk.i}] 的 until 延到和 callouts[${co.i}] 一樣，就會沿用原本的框、只加說明`);
+  }
+}
+
+// marks、path 每一步、callouts 的框，線離錄影邊 KEEP.gap 以上；超出的那一邊收進來（只改這次產生的畫面，不改 plan.json）。
+// 看的是框出現、鏡頭停下來那一刻；整個在外面的不收（markRects 會 ⚠）。收進來後壓到字、或框的東西有一截在畫面外的提醒。m.kept＝收了幾個
+const KEEP = { gap: 6, part: 22, min: 20 };
+function keepMarks({ m, marks, callouts, F, W, H, camAt, srcAt, toStage, warn }) {
+  const [x0, y0, x1, y1] = m.info.content || [0, 0, W, H], kept = [], again = [];
+  const keep = (box, t, off, name) => {
+    const cam = m.cams.find((c) => c.t0 < t + 1e-6 && c.t0 + c.dur > t + 1e-6), c = camAt(cam ? cam.t0 + cam.dur : t);
+    const full = xyxy(toScreen(toStage([x0, y0, x1 - x0, y1 - y0]), c)), b = xyxy(toScreen(toStage(box), c));
+    const V = F.screen.map((v, k) => (k < 2 ? Math.max(v, full[k]) : Math.min(v, full[k])));
+    if (Math.min(b[2], V[2]) - Math.max(b[0], V[0]) < KEEP.min || Math.min(b[3], V[3]) - Math.max(b[1], V[1]) < KEEP.min) return null;
+    const over = b.map((v, k) => Math.max(0, (k < 2 ? V[k] - v : v - V[k]) + off + KEEP.gap));
+    if (Math.max(...over) <= 0.5) return null;
+    const kx = m.geo.kx * c.z, ky = m.geo.ky * c.z;
+    const l = over[0] ? Math.ceil(box[0] + over[0] / kx) : box[0], u = over[1] ? Math.ceil(box[1] + over[1] / ky) : box[1];
+    const r = over[2] ? Math.floor(box[0] + box[2] - over[2] / kx) : box[0] + box[2], d = over[3] ? Math.floor(box[1] + box[3] - over[3] / ky) : box[1] + box[3];
+    if (r - l < 1 || d - u < 1) return null;
+    const out = b.map((v, k) => (k < 2 ? V[k] - v : v - V[k])), k = out.indexOf(Math.max(...out));
+    if (out[k] > KEEP.part) warn(`${name} 框的東西有一截在畫面外（${'左上右下'[k]}邊超出 ${Math.round(out[k])}px），紅框已經收進畫面裡、但框不到整個東西 → 調整 moves 或 crop 讓它整個露出來，或 box 改框看得到的那一塊`);
+    kept.push(name);
+    return { box: [l, u, r - l, d - u], sides: over.map((v, j) => (v > 0.5 ? '左上右下'[j] : '')).filter(Boolean), z: c.z };
+  };
+  const off = MARK.pad + MARK.sw / 2;
+  for (const mk of marks) {
+    const k = keep(mk.box, mk.at, off, `marks[${mk.i}]`);
+    if (k) { mk.box = k.box; if (mk.fit && !mk.path.length) again.push({ mk, k }); }
+    for (const p of mk.path) { const q = keep(p.box, p.at + p.dur, off, `marks[${mk.i}].path[${p.k}]`); if (q) p.box = q.box; }
+  }
+  for (const co of callouts) { if (co.ref) continue; const k = keep(co.box, co.at, CALLOUT.edge, `callouts[${co.i}]`); if (k) co.box = k.box; }
+  if (kept.length) m.kept = kept;
+  if (!again.length || !m.abs || !fs.existsSync(m.abs)) return;
+  const work = path.join(m.projectDir, 'work');
+  const res = fitAll(again.map(({ mk, k }) => ({ file: m.abs, secs: [srcAt(Math.min(mk.at + MARK.draw, mk.until))], box: mk.box.map(Math.round), k: m.geo.kx * k.z })), { cacheFile: fs.existsSync(work) ? path.join(work, '.jobs', 'mark-fit.json') : null });
+  again.forEach(({ mk, k }, n) => {
+    const hit = (res[n]?.cut || []).filter((s) => k.sides.includes(s));
+    if (hit.length) warn(`marks[${mk.i}] 要框的東西太靠近畫面邊，紅框收進畫面後${hit.join('、')}邊壓到字 → crop 往${hit.join('、')}多留一點（或調整 moves），讓框外面還有空間；壓到的是底色、游標就不用改`);
+  });
+}
+
+// 107 推近的那一塊有沒有置中：推近期間的紅框合起來占畫面一半寬以上、中心卻離畫面中心 > STEADY.off → 框偏了
+function zoomCenter({ m, marks, camAt, toStage, F, warn }) {
+  if (F.format === 'portrait') return;
+  for (const c of m.cams) {
+    if (!c.box || c.to.z < STEADY.min) continue;
+    const end = m.cams.find((x) => x.t0 > c.t0)?.t0 ?? Infinity;
+    const on = marks.filter((mk) => mk.at >= c.t0 + c.dur - 0.3 && mk.at < end).map((mk) => toScreen(toStage(mk.box), c.to));
+    if (!on.length) continue;
+    const l = Math.min(...on.map((r) => r[0])), r = Math.max(...on.map((x) => x[0] + x[2])), mid = F.win ? (F.screen[0] + F.screen[2]) / 2 : F.W / 2;
+    const off = Math.round((l + r) / 2 - mid);
+    if (r - l < F.W / 2 || Math.abs(off) <= STEADY.off) continue;
+    const dx = Math.round(off / c.to.z / m.geo.kx);
+    warn(`${c.open ? c.src : `moves[${c.i}]`} 推近後要看的東西偏${off < 0 ? '左' : '右'} ${Math.abs(off)}px，沒有左右置中 → 框改成 [${[c.box[0] + dx, ...c.box.slice(1)].map(Math.round).join(', ')}]`);
+  }
+}
+
 function markRects({ it, m, s, seamIn, F, marks, callouts, camAt, toStage, pipAt, err, warn }) {
   // 同一時間的紅框（marks＋callouts 的框）≤ 2
-  const frames = [...marks.map((x) => ({ at: x.at, until: x.until, co: false })), ...callouts.map((x) => ({ at: x.at, until: x.until, co: true }))];
+  const frames = [...marks.map((x) => ({ at: x.at, until: x.until, co: false })), ...callouts.filter((x) => !x.ref).map((x) => ({ at: x.at, until: x.until, co: true }))];
   const crowded = new Set();
   for (const a of frames) {
     const on = frames.filter((b) => b.at <= a.at + 1e-6 && b.until > a.at + 1e-6);
@@ -1295,16 +1403,16 @@ function markRects({ it, m, s, seamIn, F, marks, callouts, camAt, toStage, pipAt
     const rect = rectOf(mk.box);
     const told = new Set();
     const once = (key, text) => { if (!told.has(key)) { told.add(key); warn(text); } };
-    // 096 一部分在外面：寫出哪一邊、超出多少、box 要縮多少。那一邊的框線整條在外面（超出 > 半個線寬）才提醒；只壓到半條線的不算
+    // 096 一部分在外面：寫出哪一邊、超出多少、box 要縮多少。110 起算到線的外緣：線被裁掉一點就提醒（出現那一刻的 keepMarks 已經收好，會報的是之後運鏡推出去的）
     const cutOff = (name, when, over, where, cam) => {
-      const k = over.indexOf(Math.max(...over)), px = over[k], lim = (MARK.sw / 2) * cam.z;
-      if (px <= lim + 0.5) return;
+      const k = over.indexOf(Math.max(...over)), px = over[k];
+      if (px <= 0.5) return;
       const src = Math.ceil(px / cam.z / (k % 2 ? m.geo.ky : m.geo.kx));
       once(`${name}o`, `${name}${when} 的${['左', '上', '右', '下'][k]}邊超出${where} ${Math.round(px)}px，框線被裁掉、缺一邊 → box 的${k % 2 ? '高' : '寬'}縮 ${src}px${k < 2 ? `（${k ? 'y' : 'x'} 也加 ${src}）` : ''}讓整個框在${where}裡，或調整 moves`);
     };
     const check = (r, t, name, when = '', cut = true) => {
       const c0 = camAt(t);
-      const scr = toScreen(r, c0);
+      const scr = toScreen(r, c0), hw = (MARK.sw / 2 / c.z) * c0.z;
       const sb = [scr[0], scr[1], scr[0] + scr[2], scr[1] + scr[3]];
       if (F.pip && pipAt(t) && inter(sb, F.pip) > 0) once(`${name}p`, `${name}${when} 在畫面上會被右下角的子母畫面擋住 → 這段寫 "pip": false，或用 moves 把那一塊推到畫面中間`);
       else if (sb[3] > F.bottom) once(`${name}b`, `${name}${when} ${F.bottomWhy}（畫面 y > ${F.bottom}）→ 用 moves 把那一塊往上推，或換 fit`);
@@ -1313,9 +1421,9 @@ function markRects({ it, m, s, seamIn, F, marks, callouts, camAt, toStage, pipAt
       const S = F.win ? F.screen : null;
       if (S) {
         if (sb[2] <= S[0] || sb[0] >= S[2] || sb[3] <= S[1] || sb[1] >= S[3]) once(`${name}o`, `${name}${when} 整個跑到錄影框外（運鏡把它推出去了，紅框看不到）→ 調整 moves，或紅框的 until 提早到運鏡之前`);
-        else if (cut && (sb[0] < S[0] || sb[2] > S[2] || sb[1] < S[1] || sb[3] > S[3])) cutOff(name, when, [S[0] - sb[0], S[1] - sb[1], sb[2] - S[2], sb[3] - S[3]], '錄影框', c0);
+        else if (cut) cutOff(name, when, [S[0] - sb[0] + hw, S[1] - sb[1] + hw, sb[2] + hw - S[2], sb[3] + hw - S[3]], '錄影框', c0);
       } else if (sb[2] <= 0 || sb[0] >= F.W || sb[3] <= 0 || sb[1] >= F.H) once(`${name}o`, `${name}${when} 整個跑到畫面外（運鏡把它推出去了，紅框看不到）→ 調整 moves，或紅框的 until 提早到運鏡之前`);
-      else if (cut && (sb[0] < 0 || sb[2] > F.W || sb[1] < 0)) cutOff(name, when, [-sb[0], -sb[1], sb[2] - F.W, 0], '畫面', c0);
+      else if (cut) cutOff(name, when, [hw - sb[0], hw - sb[1], sb[2] + hw - F.W, 0], '畫面', c0);
     };
     // 096：出現那一刻運鏡還在走（紅框描 0.4 秒，鏡頭 0.3 秒後就停）→「一部分在外面」等鏡頭停了再判（EP2 m1302、m1801：停下來框就完整，以前照出現那一瞬間報）
     const moving = m.cams.find((c) => c.t0 < mk.at - 1e-6 && c.t0 + c.dur > mk.at + 1e-6);
@@ -1514,13 +1622,13 @@ function placeCallouts({ m, F, badge, callouts, capsule, camErr, scrBox, offScre
   for (const co of callouts) {
     const what = `callouts[${co.i}]`;
     if (camErr(what, co.at, co.until)) continue;
-    const bx = scrBox(co.box, co.at);
+    const bx = scrBox(co.ref ? co.ref.box : co.box, co.at);
     if (offScreen(bx)) { err(`${what}.box 在畫面外（fit "cover" 裁掉了）→ 改 fit "contain"，或框畫面上看得到的地方`); continue; }
     const j = lensAt(co.at, co.until);
     if (j >= 0) warn(`${what} 和放大鏡 lens[${m.lenses[j].i}] 同時出現，卡片會被壓暗 → 錯開時間`);
     cutWarn(what, co.at, co.until);
     if (F.pip && pipOn(co.at, co.until) && inter(bx, F.pip) > 0.3 * (bx[2] - bx[0]) * (bx[3] - bx[1])) warn(`${what} 的框被右下角的子母畫面擋住（卡片指的東西看不到）→ 這段寫 "pip": false，或先用 moves 把那一塊推到畫面中間`);
-    const e8 = CALLOUT.edge;
+    const e8 = co.ref ? MARK.pad + MARK.sw / 2 : CALLOUT.edge;
     const R = [bx[0] - e8, bx[1] - e8, bx[2] - bx[0] + 2 * e8, bx[3] - bx[1] + 2 * e8];
     const avoid = [...F.avoid];
     if (F.pip && pipOn(co.at, co.until)) avoid.push({ box: F.pip, why: F.pipWhy });
@@ -1762,12 +1870,13 @@ function badgeCollisions({ m, badge, capsule, markBoxes, warn }) {
     const hit = (b, a, name) => {
       if (told.has(name) || !hits(badge.box, b)) return;
       told.add(name);
-      warn(`${name}在 ${fmt(a)} 被右上角的小節角標（${where}）蓋住 → 用 moves 把那一塊推到畫面中間，或改指別的地方`);
+      warn(`${name}在 ${fmt(a)} 被右上角的小節角標（${where}）蓋住 → 用 moves 把那一塊推到畫面中間，或這一段寫 "badge": false（先不顯示角標）`);
     };
     if (capsule && hits(capsule.box, badge.box)) hit(capsule.box, capsule.from, 'STEP 膠囊（"stepsSide": "right"）');
     for (const co of m.callouts) hit(xyxy(co.R), co.at, `callouts[${co.i}] 的紅框`);
     for (const sp of m.spots) hit(xyxy(sp.hole), sp.at, `spot[${sp.i}] 的亮區`);
     for (const mk of m.marks) for (const b of markBoxes(mk, mk.at, mk.until)) hit(b, mk.at, `marks[${mk.i}] 的紅框`);
+    for (const L of m.lenses) hit(xyxy(L.R), L.la, `lens[${L.i}] 要放大的地方`);   // 104 放大鏡的框常常就是要點的按鈕
   }
 }
 
@@ -2107,10 +2216,12 @@ export function mediaJobs(it) {
 
 // 標註的焦點（§7）：ev＝[{ sel, at, until }]（完成影片秒）→ [{ sel, at, to }]，照時間排序
 // 後一個出現時，前面出現、還會留 ≥ 0.4 s 的壓暗到 0.5；同一刻一起出現的不互相壓暗；回均衡只對還在畫面上的做
+// keep（111）＝說明卡沿用的紅框：不被這張說明卡壓暗，之前被壓暗的跟著亮回來
 export function focusPlan(ev, end) {
   const E = [...ev].sort((a, b) => a.at - b.at), out = [], dimmed = new Set();
   for (let k = 1; k < E.length; k++) {
     for (let j = 0; j < k; j++) {
+      if (E[k].keep && E[j].sel === E[k].keep) { if (dimmed.delete(j)) out.push({ sel: E[j].sel, at: E[k].at, to: 1 }); continue; }
       if (dimmed.has(j) || E[j].at >= E[k].at - 1e-6 || E[j].until <= E[k].at + FOCUS.dur + 1e-6) continue;
       out.push({ sel: E[j].sel, at: E[k].at, to: FOCUS.dim }); dimmed.add(j);
     }
@@ -2204,7 +2315,7 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
     // 標註外面各包一層焦點容器（fo-…）：壓暗只動它的 opacity，不和標註自己的進出場補間打架
     for (const c of cos) {
       const [x, y, w, h] = c.R;
-      html.push(`      <g id="fo-mc-${id}-${c.k}"><rect id="mcb-${id}-${c.k}" class="mcbox" x="${x}" y="${y}" width="${w}" height="${h}" rx="${MARK.rx}" pathLength="1"/>`);
+      html.push(`      <g id="fo-mc-${id}-${c.k}">${c.ref ? '' : `<rect id="mcb-${id}-${c.k}" class="mcbox" x="${x}" y="${y}" width="${w}" height="${h}" rx="${MARK.rx}" pathLength="1"/>`}`);
       html.push(`      <g id="mcl-${id}-${c.k}" class="mclead"><path d="${c.lead.d}" pathLength="1"/><circle cx="${c.lead.dot[0]}" cy="${c.lead.dot[1]}" r="${CALLOUT.dot}"/></g></g>`);
     }
     for (const a of ars) html.push(`      <g id="fo-mar-${id}-${a.k}"><g id="mar-${id}-${a.k}" class="marrow"><polygon points="${a.body}"/></g></g>`);
@@ -2353,7 +2464,7 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
   if (ent === 'fade' && s + GROW.at < lim - 1e-6) v2.push(`M.grow('#mgr-${id}', ${sh(s + GROW.at)}, { from: ${m.pipShift ? JSON.stringify(pipRect(m.pipShift)) : `'${GROW.from}'`} });`);
   const fev = [
     ...m.marks.filter(vis).map((mk) => ({ sel: `#fo-${mk.id}`, at: mk.at, until: mk.until })),
-    ...cos.map((c) => ({ sel: `#fo-mc-${id}-${c.k}, #fo-mcc-${id}-${c.k}`, at: c.at, until: c.until })),
+    ...cos.map((c) => ({ sel: `#fo-mc-${id}-${c.k}, #fo-mcc-${id}-${c.k}`, at: c.at, until: c.until, keep: c.ref && `#fo-${m.marks.find((x) => x.i === c.refI).id}` })),
     ...ars.map((a) => ({ sel: `#fo-mar-${id}-${a.k}`, at: a.at, until: a.until })),
   ];
   for (const f of focusPlan(fev, it.end)) if (f.at < lim - 1e-6) v2.push(`M.dim('${f.sel}', ${sh(f.at)}, { to: ${f.to} });`);
@@ -2406,25 +2517,25 @@ export function mediaParts(it, { off = 0, lim = Infinity, base = '', nextTrack, 
   // --- 說明卡：紅框描線 → 引線 → 卡片滑入；退場三者一起淡出（quick：一起淡入）---
   const DRIFT = { right: [CALLOUT.drift, 0], left: [-CALLOUT.drift, 0], bottom: [0, CALLOUT.drift], top: [0, -CALLOUT.drift] };
   for (const c of cos) {
-    const b = `#mcb-${id}-${c.k}`, l = `#mcl-${id}-${c.k}`, cd = `#mcc-${id}-${c.k}`;
+    const b = c.ref ? '' : `#mcb-${id}-${c.k}, `, l = `#mcl-${id}-${c.k}`, cd = `#mcc-${id}-${c.k}`;
     // 上、下的卡靠 CSS translate:-50% 置中。GSAP 接手時把它換成 px，再用「四捨五入的寬度的一半」猜是不是 -50%：
     // 寬度帶小數（例 604.766）會猜錯，接著 x:0 就把置中蓋掉、卡片往右偏半個卡寬。所以這裡明講 xPercent，不讓它猜
     const mid = c.side === 'top' || c.side === 'bottom' ? 'xPercent: -50, ' : '';
     if (c.quick) {
       if (mid) tl.push(`tl.set('${cd}', { xPercent: -50, x: 0 }, ${sh(c.at)});`);
-      tl.push(`tl.set('${b}, ${l} path', { strokeDasharray: 'none' }, ${sh(c.at)});`);
-      tl.push(`tl.fromTo('${b}, ${l}, ${cd}', { opacity: 0 }, { opacity: 1, duration: ${CALLOUT.quick}, ease: 'power2.out' }, ${sh(c.at)});`);
+      tl.push(`tl.set('${b}${l} path', { strokeDasharray: 'none' }, ${sh(c.at)});`);
+      tl.push(`tl.fromTo('${b}${l}, ${cd}', { opacity: 0 }, { opacity: 1, duration: ${CALLOUT.quick}, ease: 'power2.out' }, ${sh(c.at)});`);
       tl.push(`tl.set('${l} circle', { opacity: 1 }, ${sh(c.at)});`);
     } else {
       const [dx, dy] = DRIFT[c.side];
-      tl.push(`tl.fromTo('${b}', { strokeDashoffset: 1 }, { strokeDashoffset: 0, autoRound: false, duration: ${MARK.draw}, ease: 'power2.inOut' }, ${sh(c.at)});`);
-      tl.push(`tl.set('${b}', { strokeDasharray: 'none' }, ${sh(c.at + MARK.draw)});`);
+      if (!c.ref) tl.push(`tl.fromTo('#mcb-${id}-${c.k}', { strokeDashoffset: 1 }, { strokeDashoffset: 0, autoRound: false, duration: ${MARK.draw}, ease: 'power2.inOut' }, ${sh(c.at)});`);
+      if (!c.ref) tl.push(`tl.set('#mcb-${id}-${c.k}', { strokeDasharray: 'none' }, ${sh(c.at + MARK.draw)});`);
       tl.push(`tl.set('${l} circle', { opacity: 1 }, ${sh(c.at + CALLOUT.lineAt)});`);
       tl.push(`tl.fromTo('${l} path', { strokeDashoffset: 1 }, { strokeDashoffset: 0, autoRound: false, duration: ${CALLOUT.lineDur}, ease: 'power1.inOut' }, ${sh(c.at + CALLOUT.lineAt)});`);
       tl.push(`tl.set('${l} path', { strokeDasharray: 'none' }, ${sh(c.at + CALLOUT.lineAt + CALLOUT.lineDur)});`);
       tl.push(`tl.fromTo('${cd}', { opacity: 0, ${mid}x: ${dx}, y: ${dy} }, { opacity: 1, ${mid}x: 0, y: 0, duration: ${CALLOUT.cardDur}, ease: 'power2.out' }, ${sh(c.at + CALLOUT.cardAt)});`);
     }
-    tl.push(`tl.fromTo('${b}, ${l}, ${cd}', { opacity: 1 }, { opacity: 0, duration: ${CALLOUT.out}, ease: 'sine.in', immediateRender: false }, ${sh(c.until - CALLOUT.out)});`);
+    tl.push(`tl.fromTo('${b}${l}, ${cd}', { opacity: 1 }, { opacity: 0, duration: ${CALLOUT.out}, ease: 'sine.in', immediateRender: false }, ${sh(c.until - CALLOUT.out)});`);
   }
 
   // --- 聚光燈 ---

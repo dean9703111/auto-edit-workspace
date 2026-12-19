@@ -6,6 +6,7 @@ import { normText, plainText } from '../time.mjs';
 import { readScript } from '../script-file.mjs';
 import { next, cmdLine } from '../say.mjs';
 import { probeMedia } from '../ff.mjs';
+import { sectionChaptersOn, sectionsAsChapters, chapterEdge, cardTitle } from '../section-chapters.mjs';
 import { scriptLines, alignSeq } from './align.mjs';
 import { r3, fmtC, posixRel, fmtT } from './util.mjs';
 import { mainClips, CUT, parseMargin, parseCutsMd, mainSource, aeSilence, silencesOf, readV1, chapterKeep, snapNg, mergeRanges, subtractRanges, scriptOrder, suggestOrder, orderCommand, aeCommand } from './cuts.mjs';
@@ -19,7 +20,9 @@ export const NGSCAN = { gap: 0.3, backChars: 3, tol: 2, minLen: 0.6, maxBack: 90
   edgeExtra: 2 };   // 055 D6 頭尾：講稿第一句之前、最後一句之後，逐字稿比講稿多 ≥ 2 字就算（試講、講完後的自言自語），標 edge、cuts.md 預設剪
 const pairsOf = (t) => { const cs = [...normText(t)], out = []; for (let i = 0; i + 1 < cs.length; i++) out.push(cs[i] + cs[i + 1]); return out; };
 
-// 講稿 → { lines（講解行）, chapters: [{ title, line（第幾行，0 起）}] }（## 是章節；### 是段落標題，不算）
+const chapterScript = (P, file) => { const md = readScript(file); return sectionChaptersOn(P.project) ? sectionsAsChapters(md) : md; };   // 106 這個專案的 ### 也是章節
+
+// 講稿 → { lines（講解行）, chapters: [{ title, line（第幾行，0 起）}] }（## 是章節；### 是段落標題，不算——除非 chapterScript 先換成 ##）
 // 一段一段丟給 scriptLines 算行數：``` 區塊與 <!-- --> 註解的狀態要跟整份一起看，所以遇到 ## 才切段
 export function scriptChapters(md) {
   const lines = scriptLines(md), chapters = [];
@@ -247,7 +250,8 @@ function outsideRows(A, live, ng) {
 }
 
 // 章節空檔表：每一章第一句的開口。第一句對不到錨點時，用後面第一個對到的行往回估（字數 × charSec），ng-snap 會再找實際開口
-export function chapterRows(sc, lineTime) {
+export function chapterRows(sc, lineTime, clips = null) {
+  if (clips) return chapterRows(sc, lineTime).map((c) => { const edge = chapterEdge(c, clips); return edge != null && !(Math.abs(c.t - edge) <= 2) ? { ...c, t: edge } : c; });   // 106 對得到旁白檔名的，以那支的開頭為準
   // 影片第一句就是章節開頭：不放章節轉場，也不留空檔（片頭不要靜音）
   return sc.chapters.filter((c) => c.line > 0).map((c) => {
     let i = c.line;
@@ -276,7 +280,7 @@ export function ngScan(P, { log = console.log, words = null } = {}) {
   const total = clips.length ? clips[clips.length - 1].end : null, last = words.length ? words[words.length - 1].end : 0;
   if (total && last < total * 0.8) log(`⚠ work/transcript.json 只到 ${fmtC(last)}，main.mp4 長 ${fmtC(total)}：可能是 rough.mp4 的逐字稿（剪乾淨步驟 7 會覆蓋）→ 重轉 main.mp4 的逐字稿再跑`);
   const scriptFile = path.join(P.project, '講稿.md');
-  const sc = fs.existsSync(scriptFile) ? scriptChapters(readScript(scriptFile)) : null;
+  const sc = fs.existsSync(scriptFile) ? scriptChapters(chapterScript(P, scriptFile)) : null;
   const r = ngScanRows(words, { lines: sc?.lines || null, bounds: clips.slice(1).map((c) => c.start) });
   if (sc) {
     const md = ['# ng-scan（media.mjs ng-scan 產生）：講稿每一行在 main.mp4 第一次（NG 以外）開口的秒數', '', '| 行 | 時間 | 講稿 |', '|---|---|---|',
@@ -306,11 +310,32 @@ export function ngScan(P, { log = console.log, words = null } = {}) {
     log('章節空檔表（照抄進 cuts.md；時間碼是這一章第一句的開口秒數，ng-snap 會再往後找實際開口點）：');
     log('| 章節 | 第一句 | 時間碼 |');
     log('|---|---|---|');
-    for (const c of chapterRows(sc, r.lineTime)) log(`| ${c.title} | ${c.first} | ${c.t != null ? fmtC(c.t) : '（找不到 → 聽 main.mp4 補）'} |`);
+    for (const c of chapterRows(sc, r.lineTime, sectionChaptersOn(P.project) ? clips : null)) log(`| ${c.title} | ${c.first} | ${c.t != null ? fmtC(c.t) : '（找不到 → 聽 main.mp4 補）'} |`);
   }
   log('');
   for (const l of next('照抄進 work/cuts.md（NG 表、章節空檔表、需要你決定），再跑 ng-snap', cmdLine('media.mjs', ['ng-snap', '--project', posixRel(P.project)]))) log(l);
   return { ...r, script: sc, clips, words };
+}
+
+// 同一章：標題一樣、第一句開頭一樣（表上常只寫前幾個字），或時間差不到 3 秒
+export function sameChapter(x, c) {
+  const a = normText(x.first), b = normText(c.first);
+  return normText(cardTitle(x.title)) === normText(c.title) || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) || (x.t != null && c.t != null && Math.abs(x.t - c.t) < 3);
+}
+
+// 106 cuts.md 的章節空檔表少了哪些 ###（舊的清單、開關打開之前列的）：照逐字稿補上，不改檔
+function addSectionRows(P, cm, log) {
+  const work = path.join(P.project, 'work'), tj = path.join(work, 'transcript-main.json'), script = path.join(P.project, '講稿.md');
+  if (!fs.existsSync(tj) || !fs.existsSync(script)) return;
+  let words;
+  try { const j = JSON.parse(fs.readFileSync(tj, 'utf8')); words = Array.isArray(j) ? j : j.words || []; } catch { return; }
+  const clips = mainClips(P, path.join(work, 'main.mp4')), sc = scriptChapters(chapterScript(P, script));
+  const r = ngScanRows(words, { lines: sc.lines, bounds: clips.slice(1).map((c) => c.start) });
+  const miss = chapterRows(sc, r.lineTime, clips).filter((c) => c.t != null && !cm.chapters.some((x) => sameChapter(x, c)));
+  if (!miss.length) return;
+  cm.chapters = [...cm.chapters, ...miss].sort((x, y) => x.t - y.t).map((c, i) => ({ ...c, row: i + 1 }));
+  cm.hasChapters = true;
+  log(`章節空檔表少了 ${miss.length} 個 ###，照逐字稿補上：${miss.map((c) => `${c.title}（${fmtC(c.t)}）`).join('、')}`);
 }
 
 export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1 = null, log = console.log } = {}) {
@@ -320,6 +345,8 @@ export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1
   if (!fs.existsSync(cutsFile)) throw new Error(`找不到 ${posixRel(cutsFile)} → 先跑 node shared/template/tools/media.mjs prep --project <專案> 列剪輯清單（停點 ① 的格式）`);
   const cm = parseCutsMd(fs.readFileSync(cutsFile, 'utf8'));
   if (cm.errors.length) throw new Error(cm.errors[0]);
+  const sectionsOn = sectionChaptersOn(P.project);
+  if (sectionsOn) addSectionRows(P, cm, log);
   if (!cm.hasNg && !cm.hasChapters) throw new Error('work/cuts.md 裡找不到 NG 表（表頭要有「時間碼」和「原因」）也找不到章節空檔表（表頭要有「章節」和「第一句」）→ 跑 media.mjs prep --again 重寫，或照 auto-edit-rough 的 references/ng-rules.md 補表再跑一次');
   const source = mainSource(P, src, { log });
   const info = probeMedia(source);
@@ -328,6 +355,8 @@ export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1
   if (!v1File) ({ file: v1File, cached } = aeSilence(P, source, { edit, margin, log }));
   const sil = silencesOf(readV1(v1File), fps);
   const warnings = [], notes = [];
+  const clips = mainClips(P, source);
+  if (sectionsOn) cm.chapters = cm.chapters.map((c) => ({ ...c, edge: chapterEdge(c, clips) }));
   const chs = chapterKeep(cm.chapters, sil, mSec);
   const snapped = snapNg(cm.ng, sil, CUT.ngWin, chs.filter((c) => !c.none).map((c) => [...c.sil, c.keep[0]]), info.duration ?? null);
   let cutOut = mergeRanges(snapped.filter((r) => !r.skip).map((r) => [r.a, r.b]));
@@ -345,8 +374,16 @@ export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1
       }
     }
   }
+  // 106 停頓不夠長的章節：初剪時補到 CUT.chPad 秒（media.mjs rough）。位置要可靠才補：從某支的開頭開始，或開口點和表上的時間對得上
+  if (sectionsOn) for (const c of chs) {
+    const at = c.none ? c.edge ?? null : c.edge != null || Math.abs(c.onset - c.t) <= CUT.late ? c.keep[1] : null;
+    const has = c.none || c.dropped ? 0.2 : r3(c.keep[1] - c.keep[0] + 2 * mSec);
+    if (at == null || CUT.chPad - has < 0.1 || chs.some((x) => x !== c && x.pad && Math.abs(x.pad.at - at) < 1)) continue;   // 同一個地方只補一次
+    c.pad = { at: r3(at), dur: r3(CUT.chPad - has), from: r3(Math.min(c.t, at)) };
+    c.conflict = null;
+    notes.push(`章節 ${c.row}「${c.title}」前面的停頓約 ${has.toFixed(2)}s，初剪會自動補到 ${CUT.chPad}s`);
+  }
   // 邊錄邊講的螢幕錄影：整段保留（停頓時畫面常在操作），只剪 NG
-  const clips = mainClips(P, source);
   const scrClips = clips.filter((c) => c.kind === 'screen');
   const scrKeep = scrClips.flatMap((c) => subtractRanges([c.start, c.end], cutOut));
   const addIn = mergeRanges([...chs.filter((c) => c.keep && !c.dropped).map((c) => c.keep), ...scrKeep]);
@@ -374,14 +411,15 @@ export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1
     log('  章  第一句（表上 → 開口）   原始停頓   保留（原片）              剪完空檔');
     for (const c of chs) {
       if (c.none) {
-        log(`  ${String(c.row).padEnd(3)} ${fmtC(c.t)} → —              —          —                        —`);
+        log(`  ${String(c.row).padEnd(3)} ${fmtC(c.t)} → —              —          —                        ${c.pad ? `補到 ${CUT.chPad}s` : '—'}`);
+        if (c.pad) continue;
         warnings.push(`⚠ 章節 ${c.row}「${c.title}」第一句 ${fmtC(c.t)} 不在停頓裡、之後 ${CUT.ahead.toFixed(0)} 秒內也找不到停頓，不保留 → 播 ${srcRel} 的 ${fmtT(Math.max(0, c.t - 1))}–${fmtT(c.t + CUT.ahead)} 找那一句真正開口的時間，改 cuts.md 章節空檔表的時間碼再跑一次`);
         continue;
       }
       if (c.early) notes.push(`章節 ${c.row} 時間碼比開口早 ${c.early.toFixed(2)}s，已改用開口 ${fmtC(c.onset)}`);
       const keep = c.dropped ? '—' : `${fmtC(c.keep[0])}–${fmtC(c.keep[1])}${c.short ? '（整段）' : ''}`;
       log(`  ${String(c.row).padEnd(3)} ${`${fmtC(c.t)} → ${fmtC(c.onset)}`.padEnd(22)} ${`${c.pause.toFixed(2)}s`.padEnd(9)} ${keep.padEnd(24)} ${c.dropped ? '—' : `${c.gapAfter.toFixed(2)}s${c.short ? ' ⚠' : ''}`}`);
-      if (c.short) warnings.push(`⚠ 章節 ${c.row}「${c.title}」原始停頓只有 ${c.pause.toFixed(2)}s（< ${CUT.chKeep.toFixed(1)}s），剪完只剩 ${c.pause.toFixed(2)}s，章節會壓到人聲 → 可以接受就照下面的指令剪（build 會從那一句起點蓋章節並提醒）；不行就請作者補錄停頓`);
+      if (c.short && !c.pad && !(sectionsOn && c.pause >= CUT.chPad)) warnings.push(`⚠ 章節 ${c.row}「${c.title}」原始停頓只有 ${c.pause.toFixed(2)}s（< ${CUT.chKeep.toFixed(1)}s），剪完只剩 ${c.pause.toFixed(2)}s，章節會壓到人聲 → 可以接受就照下面的指令剪（build 會從那一句起點蓋章節並提醒）；不行就請作者補錄停頓`);
       if (c.conflict) warnings.push(c.conflict);
     }
   }
@@ -417,5 +455,5 @@ export function ngSnap(P, { edit = CUT.edit, margin = CUT.margin, src = null, v1
   ];
   for (const l of ['', '1. 先看會剪掉多少：', commands[0], '2. 沒問題就輸出初剪：', commands[1], '3. 再存剪接點（只寫 JSON，不轉檔）：', commands[2],
     `→ 然後跑 node shared/template/tools/media.mjs verify-rough --project ${posixRel(P.project)}（檢查初剪有沒有黑畫面），再跑 node shared/template/tools/media.mjs cutpoints --project ${posixRel(P.project)}`]) log(l);
-  return { cutOut, addIn, rows: snapped, chapters: chs, commands, warnings, notes, fps, v1: v1File, src: source };
+  return { cutOut, addIn, pads: chs.filter((c) => c.pad).map((c) => c.pad).sort((a, b) => a.at - b.at), rows: snapped, chapters: chs, commands, warnings, notes, fps, v1: v1File, src: source };
 }

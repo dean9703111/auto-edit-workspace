@@ -1,6 +1,6 @@
 {
  "meta": {
-  "hash": "9b00a9da9d94b41d"
+  "hash": "f6785a893ae3b3b9"
  },
  "value": {
   "items": [
@@ -1172,8 +1172,8 @@
     "lower": false,
     "z": 30,
     "start": 102.687,
-    "end": 108.3,
-    "planEnd": 108.3,
+    "end": 108.333,
+    "planEnd": 108.327,
     "rough0": [
      102.687,
      108.327
@@ -1182,7 +1182,7 @@
     "fadeOut": true,
     "exitFade": true,
     "notes": [],
-    "D": 5.613,
+    "D": 5.646,
     "txIn": "swap",
     "prev": "fullscreen",
     "txOut": "fade",
@@ -1190,7 +1190,7 @@
     "pipPieces": [
      {
       "s": 102.687,
-      "e": 108.3,
+      "e": 108.333,
       "ms": 102.687,
       "enter": "none",
       "exitDur": 0,
@@ -2390,8 +2390,8 @@
     "lower": false,
     "z": 30,
     "start": 102.687,
-    "end": 108.3,
-    "planEnd": 108.3,
+    "end": 108.333,
+    "planEnd": 108.327,
     "rough0": [
      102.687,
      108.327
@@ -2400,7 +2400,7 @@
     "fadeOut": true,
     "exitFade": true,
     "notes": [],
-    "D": 5.613,
+    "D": 5.646,
     "txIn": "swap",
     "prev": "fullscreen",
     "txOut": "fade",
@@ -2408,7 +2408,7 @@
     "pipPieces": [
      {
       "s": 102.687,
-      "e": 108.3,
+      "e": 108.333,
       "ms": 102.687,
       "enter": "none",
       "exitDur": 0,
@@ -2441,6 +2441,7 @@
   ],
   "errors": [],
   "warnings": [
+   "講稿有 2 章（##），扣掉一開頭的那一章要 1 張章節卡，plan.json 只有 0 張（01 章節轉場） → 少了：「影片大綱」（第一句 #32） → 在那一句前面加一段 { \"scene\": \"chapter\", \"at\": \"#N\", \"slots\": { \"num\", \"title\", \"sub\" } }（寫法見 USAGE.md 的 01 章節轉場）；這一集刻意不放章節卡就在第一層寫 \"chapterCards\": false",
    "[s0103 two-sides] 「兩側」大約會蓋到講者框 31%，臉的位置也蓋到 6% → 看 --storyboard 的截圖確認，擋到臉或手勢就換情境（例：12 關鍵詞條列、04 全畫面）",
    "文字對時：s0107 的 title「確保品質的四個檢核點」在 0:52.38 出現，「確保品質」0:53.02（#24）才講到 → from 寫 \"#24@確保品質\"（逐字稿裡找不到這個詞，講到的秒數用字數比例估）"
   ],
@@ -2487,21 +2488,26 @@
   "editActive": false,
   "tm": {
    "cuts": [],
+   "stretch": [],
    "keep": [
     [
      0,
-     108.3
+     108.333
     ]
    ],
-   "outDur": 108.3,
+   "outDur": 108.333,
    "identity": true,
    "map": "$fn",
    "joinsOut": [],
+   "stretchOut": [],
+   "rateAt": "$fn",
+   "flow": "$fn",
+   "unflow": "$fn",
    "unmapStart": "$fn",
    "unmapEnd": "$fn"
   },
-  "outDur": 108.3,
-  "roughDur": 108.3,
+  "outDur": 108.333,
+  "roughDur": 108.333,
   "cuesOut": {
    "$array": [
     {
@@ -5459,6 +5465,7 @@
   "uncovered": [],
   "spokenLen": 108.177,
   "chapters": [],
+  "chapterGaps": [],
   "blackout": [],
   "sfxBudget": {
    "count": {
@@ -5500,7 +5507,7 @@
    "voiceFade": 0.2
   },
   "portraitLayout": null,
-  "finalDur": 109.3,
+  "finalDur": 109.333,
   "chapterBadge": true,
   "badges": [],
   "theme": "light",

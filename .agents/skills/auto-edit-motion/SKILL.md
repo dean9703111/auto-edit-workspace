@@ -47,7 +47,7 @@ node shared/template/tools/build.mjs --project projects/<專案> --review
 **3. 手改模板動畫**（只有使用者要求模板做不到的改動才做）
 
 ```
-node shared/template/tools/audit.mjs --project projects/<專案> --only <段> --shots --sheet
+node shared/template/tools/audit.mjs --project projects/<專案> --only <段> --shots --sheet --fix-center
 ```
 
 直接改 `compositions/<模板>-<段>.html`（改過之後工具不會再覆寫，slots 也不再生效；要回到填資料就刪掉這個檔）。派工照 `references/worker-brief.md`。

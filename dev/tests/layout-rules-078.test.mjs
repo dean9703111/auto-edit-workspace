@@ -1,6 +1,6 @@
 // 078–081（minimax-ep1 作者勾的「加進程式」）：
 //   078 上下置中扣掉上方的背景元素：kit/scene.css 把有全畫面底的橫式動畫整組往下 42 px（垂直平衡的量法在 audit.test.mjs）
-//   079 有空位、字偏小：內容設計動畫完成態蓋不到主內容區一半、最大的字 < 56px → ⚠ design-roomy
+//   079 有空位、字偏小：內容設計動畫完成態蓋不到主內容區一半、最大的字 < 96px → ⚠ design-roomy；105 橫式內容設計動畫的字 < 60px → ⚠ font
 //   081 網址要完整一行、畫面上 ≥ 40px → ⚠ url
 //   080 片尾配樂只播的那一段比整首小聲就補回來（lib/music.mjs partBoostDb）
 import { test } from 'node:test';
@@ -28,14 +28,26 @@ test('078 共用樣式：有全畫面底的橫式動畫整組往下 42 px；直�
   assert.equal(R.DESIGN.PIP[1] - R.VBAL_Y[0], R.VBAL_Y[1] - R.DESIGN.PIP[3]);
 });
 
-test('079 有空位、字偏小：蓋不到主內容區一半而且最大的字 < 56px 才提醒；字夠大、或已經用滿不提醒；只看完成態', () => {
+test('105 字太小：橫式內容設計動畫的字至少 60px；網址、模板段照原本的門檻', () => {
+  const js = (els, seg = { layout: 'fullscreen', design: true }) => R.judgeSample({ host: { start: 10 }, els }, { item: { id: 'd01', type: 'custom', label: 'x', start: 10, end: 18, D: 8, seg }, t: 17.4, kind: 'done', layout: seg.layout, speakerBox: null, pip: null });
+  const at = (fontSize, txt = '標籤') => [el(0, { rect: [200, 300, 700, 380], text: true, textRect: [200, 300, 700, 380], fontSize, txt })];
+  const f = rule(js(at(44)), 'font');
+  assert.equal(f.length, 1);
+  assert.match(f[0].msg, /^字太小：.*44px（< 60px）/);
+  assert.match(f[0].fix, /標籤字 72px、最小 60px/);
+  assert.deepEqual(rule(js(at(60)), 'font'), []);
+  assert.deepEqual(rule(js(at(44, 'deanlin.net')), 'font'), [], '網址另外看 40px');
+  assert.deepEqual(rule(js(at(44), { layout: 'fullscreen' }), 'font'), [], '模板的字級是模板定的');
+});
+
+test('079 有空位、字偏小：蓋不到主內容區一半而且最大的字 < 96px 才提醒；字夠大、或已經用滿不提醒；只看完成態', () => {
   // 一張 760×420 的卡（主內容區 1180×708 的四成左右：過了「畫面太空」的 30%、不到一半）＋一行 40px 的字
   const small = [el(0, { rect: [200, 300, 960, 720], painted: true, box: true }), el(1, { rect: [220, 320, 520, 370], text: true, textRect: [220, 320, 520, 370], fontSize: 40, txt: '小字' })];
   const f = rule(lay(small), 'design-roomy');
   assert.equal(f.length, 1);
-  assert.match(f[0].msg, /^有空位、字偏小：完成態的內容只蓋到主內容區的 \d+%（< 50%），最大的字 40px（< 56px）/);
-  assert.match(f[0].fix, /字和圖示一起放大 1\.2–1\.5 倍（主要文字 ≥ 56px）/);
-  const bigText = [small[0], { ...small[1], fontSize: 64 }];
+  assert.match(f[0].msg, /^有空位、字偏小：完成態的內容只蓋到主內容區的 \d+%（< 50%），最大的字 40px（< 96px）/);
+  assert.match(f[0].fix, /字和圖示一起放大 1\.2–1\.5 倍（主要文字 ≥ 96px）/);
+  const bigText = [small[0], { ...small[1], fontSize: 120 }];
   assert.deepEqual(rule(lay(bigText), 'design-roomy'), []);
   const full = [el(0, { rect: [120, 192, 1300, 900], painted: true, box: true }), small[1]];
   assert.deepEqual(rule(lay(full), 'design-roomy'), []);

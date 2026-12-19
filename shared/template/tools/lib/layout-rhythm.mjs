@@ -2,6 +2,7 @@
 //   1. 開頭 INTRO 秒以字卡為主（講者滿版露臉，卡疊在講者上），讓觀眾先認識講者
 //   2. 半螢幕一次連續至少 HALF 秒
 //   3. 子母畫面（講者縮成小視窗，含中間的全幕）一次連續至少 PIP 秒
+// 作者 2026-12-18 加的一條（103）：講者滿版、半螢幕、子母畫面、全螢幕（沒有小視窗的錄影、動畫）每一種一次至少連續 STAY 秒，不能閃一下就換（stayFindings）
 // 這份是純函式：--check（lib/plan.mjs）、--outline、--map（lib/flow.mjs、lib/semantic-map.mjs）都用它，數字只有這一份。
 //
 //   modeOfHead(head)                      → 規格那一條第一行（.spec.md）是哪一種版面：card｜half｜pip｜full｜null
@@ -9,10 +10,11 @@
 //   layoutRuns(segs)                      → 連續同一種版面的區塊 [{ mode, start, end, ids }]（segs＝[{ id, start, end, mode }]，mode 是 null 的不算）
 //   layoutFindings(segs, { voice })       → 違反三條規則的地方 [{ rule, ids, start, end, secs, msg, fix }]；voice＝只有聲音的區間（那裡本來就沒有講者，不算）
 //                                           秒數比較留 TOL 秒容差；segs 帶了 from／to（大綱的句號）時，fix 寫可以照抄的改法（延哪一段的 to、併哪幾段）
+//   stayFindings(segs, { total, voice }) → 停不到 STAY 秒就換的地方（同上的格式，rule 'stay'）；segs 多帶 win（這一段有沒有講者小視窗，不帶＝有）；沒有段蓋住的空檔算講者滿版
 //   planLayout(rows, { startOf, secsOf, modesOf }) → 每一行地圖該用哪一種版面 [{ mode, merge }]（照三條規則排；merge＝這一行沒有全畫面模板，併進前一段）
 //   layoutPlanLine(rows, plan, { startOf, secsOf })  → 「0:00–0:31 字卡｜0:31–1:25 子母畫面（#15–#38）｜…」
 
-export const RHYTHM = { intro: 30, half: 15, pip: 45, join: 1, absorb: 10 };
+export const RHYTHM = { intro: 30, half: 15, pip: 45, stay: 10, join: 1, absorb: 10 };
 // 連續秒數差這麼一點不報（032 實跑：子母畫面 44.9 秒被 ✖，改大綱只為了湊 0.1 秒）
 export const TOL = 0.5;
 export const MODE_ZH = { card: '字卡', half: '半螢幕', pip: '子母畫面' };
@@ -70,6 +72,34 @@ export function layoutFindings(segs, { voice = [], R = RHYTHM } = {}) {
         : `把這一段拉長到 ≥ ${need} 秒（併進前後一行），或改成疊在講者上的字卡` });
   }
   return out;
+}
+
+// 103：每一種畫面一次至少停 STAY 秒。和上面的區塊不一樣的地方：兩段中間露出講者的空檔也算一種（講者滿版），沒有小視窗的錄影、動畫和有小視窗的分開算
+//   章節幕（mode 是 null）不算一種，前後各算各的；只有聲音的區間沒有講者，跳過；最後 join 秒內的空檔是片尾收尾，併進最後一種
+const STAY_ZH = { speaker: '講者滿版', half: '半螢幕', pip: '子母畫面', full: '全螢幕' };
+export function stayFindings(segs, { total, voice = [], R = RHYTHM } = {}) {
+  const runs = [], list = [...segs].filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
+  const add = (state, start, end, id) => {
+    const last = runs[runs.length - 1];
+    if (last && last.state === state) { last.end = end; if (id) last.ids.push(id); } else runs.push({ state, start, end, ids: id ? [id] : [] });
+  };
+  let t = 0;
+  for (const s of list) {
+    if (s.start > t + 0.05) { add('speaker', t, s.start); t = s.start; }
+    if (s.end <= t) continue;
+    add(!s.mode ? null : s.mode === 'card' ? 'speaker' : s.mode === 'half' ? 'half' : s.win === false ? 'full' : 'pip', t, s.end, s.id);
+    t = s.end;
+  }
+  if (total > t + R.join) add('speaker', t, total);
+  return runs.filter((r) => r.state && r.end - r.start < R.stay - TOL && !inVoice(r.start, r.end, voice) && runs.length > 1).map((r) => {
+    const k = runs.indexOf(r), prev = runs[k - 1]?.ids.slice(-1)[0], next = runs[k + 1]?.ids[0], secs = r1(r.end - r.start);
+    const gap = r.state === 'speaker' && !r.ids.length;
+    return { rule: 'stay', ids: r.ids, start: r.start, end: r.end, secs,
+      msg: `${STAY_ZH[r.state]}只停 ${secs} 秒（${gap ? `${[prev, next].filter(Boolean).join(' 和 ')} 中間的空檔` : r.ids.join('、')}，${fmt(r.start)}–${fmt(r.end)}），每一種畫面至少要 ${R.stay} 秒：畫面會跳來跳去`,
+      fix: gap ? `${prev ? `把 ${prev} 的 to 往後延` : ''}${prev && next ? '、' : ''}${next ? `把 ${next} 的 from 提早` : ''}，中間接起來不留空檔（接的地方不要先出現空卡）`
+        : r.state === 'full' ? `錄影、圖片加 "pip": true 接上前後的子母畫面（小視窗擋到重點就不要加），或拉長到 ≥ ${R.stay} 秒`
+          : `拉長到 ≥ ${R.stay} 秒，或換成和前後一樣的畫面接在一起` };
+  });
 }
 
 // 不夠長的區塊：往後（或往前）併最少幾段就夠長，寫成照抄就能改的一句（大綱的 from／to 是句號；沒帶就回 ''，用通用的說法）

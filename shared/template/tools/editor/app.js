@@ -168,6 +168,16 @@ app.endQuoteShown = () => { const q = endParse(); return q.lines.join(q.manual ?
 // 完成影片預覽直接改金句框（preview.js applyEnding）：位置、字級；字和上次 build 的不一樣就先換成整段（文字動畫要更新預覽才照新的字排）
 app.endLive = () => (app.endView ? { box: endBox(), lines: endLines(), built: app.server?.end?.ending?.quote || [] } : null);
 app.endAt = () => app.dur + app.endDur;   // 時間軸的結尾（含片尾卡）
+// 101 內部一律記 rough.mp4 秒數；畫面上寫的、使用者打的時間一律是完成影片的時間（扣掉剪掉的範圍，補錄變長變短也算），剪了馬上跟著變
+const filmT = (t) => outOf(t, timing(app.edit));
+const roughT = (o) => roughOf(o, timing(app.edit));
+const roughEndT = (o) => r3(roughT(Math.max(0, o - 0.0005)) + 0.0005);   // 結束時間剛好在剪接處：停在剪掉的範圍前面，不跨過去
+const fmtAt = (t, d = 1) => fmt(filmT(t), d);
+const fmtFineAt = (t) => fmtFine(filmT(t));
+const filmLen = (a, b) => fmtSec(filmT(b) - filmT(a));
+const spanAt = (a, b) => (app.edit.cuts.some(([x, y]) => a >= x - 1e-6 && b <= y + 1e-6) ? `${fmtAt(a)}，整段剪掉了` : `${fmtAt(a)} – ${fmtAt(b)}`);
+const spanFineAt = (a, b) => `${fmtFineAt(a)} – ${fmtFineAt(b)}`;
+const cutAtText = ([a, b]) => `${fmtAt(a)} 剪掉 ${fmtSec(b - a)}`;   // 剪掉的範圍在完成影片裡只是一個點
 app.isSelected = (kind, id) => app.selection?.kind === kind && app.selection.id === id;
 app.headTail = () => {
   const c = app.edit.cuts;
@@ -333,7 +343,7 @@ function redo() { historyQueue = historyQueue.then(() => stepHistory(() => app.r
 function recompute() {
   app.ver++;
   app.points = joinPoints(app.edit, app.cutpoints, app.dur);
-  app.outDur = Math.max(0, app.dur - cutTotal(app.edit.cuts));
+  app.outDur = Math.max(0, filmT(app.dur));   // 剪掉的、補錄變長變短的都算
   // 主軌片段：0、結尾、分割點、剪掉範圍的邊緣隔開
   const bs = [...new Set([0, app.dur, ...app.splits, ...app.edit.cuts.flat()].map(r3))].filter((t) => t >= 0 && t <= app.dur).sort((a, b) => a - b);
   app.pieces = [];
@@ -468,7 +478,7 @@ function changed({ inspector = false } = {}) {
   updateLookCss();
   applyCapPreview();
   if (app.selection && !selectionExists(app.selection)) app.selection = null;
-  renderHeader(); renderTimes(); renderStatus(); renderHeads(); renderCapButtons();
+  renderHeader(); renderTimes(); renderStatus(); renderHeads(); renderCapButtons(); renderChapterSel();
   if (inspector && !typingInInspector()) renderInspector();
   renderSideSoon();
   timeline.invalidate();
@@ -525,7 +535,7 @@ function restoreCut(i) {
   if (!c) return;
   mutate(() => { app.edit.cuts.splice(i, 1); });
   app.select(null);
-  toast(`已恢復 ${fmt(c[0])}–${fmt(c[1])}`);
+  toast(`已恢復 ${spanAt(c[0], c[1])}`);
 }
 // 主軌能不能在 t 切開（不能的原因：按 B 時跳提示，右鍵選單那一項灰掉）
 function splitMainWhy(t = app.t) {
@@ -587,7 +597,7 @@ function splitCue() {
   if (doSrtOp({ op: 'split', n: info.cue.n, at: info.at, pos })) {
     const c = app.cues[app.cues.findIndex((q) => q.n === info.cue.n)];
     app.select({ kind: 'cue', id: c.n }, { lane: 'cap' });
-    toast(`已把第 ${info.cue.n} 句在 ${fmt(info.at, 1)} 切成兩句`, 'ok', 3000);
+    toast(`已把第 ${info.cue.n} 句在 ${fmtAt(info.at)} 切成兩句`, 'ok', 3000);
   }
 }
 function mergeCue(c = selectedCue()) {
@@ -742,7 +752,7 @@ function addOwnSfx(t, name) {
   if (!mutate(() => { app.edit.sfx.push(ownSfx(at, name)); })) return;
   app.select({ kind: 'usfx', id: app.edit.sfx.findIndex((x) => x.sound === name && x.at === at) }, { lane: 'sfx' });
   playSound(name);
-  toast(`已在 ${fmt(at, 1)} 加一顆「${soundZh(name)}」：左右拖改時間、上下拖調音量，Delete 移除`, 'ok', 4000);
+  toast(`已在 ${fmtAt(at)} 加一顆「${soundZh(name)}」：左右拖改時間、上下拖調音量，Delete 移除`, 'ok', 4000);
 }
 // 改自己加的那一顆（換一顆、改時間、調音量）：改完照時間重排，選取跟著那一顆走
 function setOwnSfx(i, patch, opts = {}) {
@@ -775,7 +785,7 @@ function removeOwnSfx(i) {
   if (!x) return;
   mutate(() => { app.edit.sfx.splice(i, 1); });
   app.select(null);
-  toast(`已移除 ${fmt(x.at, 1)} 的「${soundZh(x.sound)}」（⌘／Ctrl＋Z 可以復原）`, 'ok', 3000);
+  toast(`已移除 ${fmtAt(x.at)} 的「${soundZh(x.sound)}」（⌘／Ctrl＋Z 可以復原）`, 'ok', 3000);
 }
 
 // ---------- 播放 ----------
@@ -861,10 +871,10 @@ let chapterKey = '';
 function renderChapterSel() {
   const sel = $('#chapterSel');
   if (!sel) return;
-  const list = roughStage() ? [] : chapterList(), key = JSON.stringify(list);
+  const list = roughStage() ? [] : chapterList().map((c) => ({ ...c, at: filmT(c.t) })), key = JSON.stringify(list);
   if (key !== chapterKey) {
     chapterKey = key;
-    sel.innerHTML = list.map((c, i) => `<option value="${i}">${esc(c.label)}（${mmssOf(c.t)}）</option>`).join('');
+    sel.innerHTML = list.map((c, i) => `<option value="${i}">${esc(c.label)}（${mmssOf(c.at)}）</option>`).join('');
     sel._list = list;
     sel.dataset.at = '';
   }
@@ -1800,14 +1810,9 @@ function tcHtml(t) {
 }
 let tcShown = '';
 function renderTimes() {
-  if (document.activeElement !== $('#tcInput')) { const h = tcHtml(app.t); if (h !== tcShown) { tcShown = h; $('#tc').innerHTML = h; } }
-  $('#tcDur').textContent = fmt(app.endAt(), 0);   // 076 含片尾卡那幾秒
-  const anyCut = app.edit.cuts.length > 0;
-  $('.tc-out').hidden = !anyCut;   // 沒剪掉東西時兩個時間一樣，不用印兩次
-  if (anyCut) {
-    $('#tcOut').textContent = cutIndexAt(app.t, app.edit.cuts) >= 0 ? '（剪掉）' : fmt(outOf(app.t, timing(app.edit)), 0);
-    $('#tcOutDur').textContent = fmt(app.outDur + app.endDur, 0);
-  }
+  if (document.activeElement !== $('#tcInput')) { const h = tcHtml(filmT(app.t)); if (h !== tcShown) { tcShown = h; $('#tc').innerHTML = h; } }
+  $('#tcDur').textContent = fmt(app.outDur + app.endDur, 0);   // 076 含片尾卡那幾秒
+  $('.tc-out').hidden = cutIndexAt(app.t, app.edit.cuts) < 0;
   renderNow();
 }
 function renderPlay() { const p = engine().playing || !!app.shuttle; const b = $('#btnPlay'); b.textContent = p ? '❚❚' : '▶'; b.setAttribute('aria-label', p ? '暫停' : '播放'); }
@@ -2301,7 +2306,7 @@ function bedTip() {
   if (B.kind === 'off') return '這一集設定成不配背景音樂';
   if (B.kind !== 'on') return `背景音樂「${B.music}」\n${B.kind === 'short' ? '影片太短，沒有鋪' : '位置等檢查報告出來才畫得出來'}\n點一下調音量`;
   const vol = app.trackMuted('bed') ? '　靜音（完成影片不放）' : app.bedVol ? `　${fmtDb(app.bedVol)}` : '　0 dB（原本的音量）';
-  return `背景音樂「${B.music}」${vol}　${fmt(B.start, 0)} – ${fmt(B.end, 0)}\n淡入 ${B.fadeIn} 秒、淡出 ${B.fadeOut} 秒${B.ducked ? '；講話時壓低（暗的地方）' : '；這一集有剪段，整段固定音量'}\n點一下調音量（右邊「整支 → 聲音」）`;
+  return `背景音樂「${B.music}」${vol}　${fmtAt(B.start, 0)} – ${fmtAt(B.end, 0)}\n淡入 ${B.fadeIn} 秒、淡出 ${B.fadeOut} 秒${B.ducked ? '；講話時壓低（暗的地方）' : '；這一集有剪段，整段固定音量'}\n點一下調音量（右邊「整支 → 聲音」）`;
 }
 
 // 077 片尾卡的屬性：金句的文字動畫用下拉選單選（常見的幾種；選了存進這一集 plan.json 的 ending.motion，快速試聽馬上照新的示意，完成影片預覽要更新預覽）。
@@ -2377,11 +2382,11 @@ function placeEndDrag() {
 function outroTip() {
   const O = app.outroView;
   if (!O) return '沒有片尾配樂';
-  const cuts = timing(app.edit), a = roughOf(O.outStart, cuts), len = O.outEnd - O.outStart;
+  const len = O.outEnd - O.outStart;
   let card = Math.max(0, Math.min(app.endDur, O.outEnd - app.outDur));   // 有幾秒落在片尾卡（影片長度取到格，差不到 0.1 秒就當整張片尾卡）
   if (app.endDur - card < 0.1) card = app.endDur;
   const rel = O.relDb == null ? '' : `，設定上比人聲${O.relDb < 0 ? '小' : '大'} ${Math.abs(O.relDb).toFixed(1)} dB`;
-  return `片尾配樂「${O.music}」　${fmt(a, 0)} 起播 ${fmtSec(len)}${card > 0.05 ? `（最後 ${fmtSec(Math.min(card, len))}在片尾卡）` : ''}\n淡入 ${O.fadeIn} 秒、淡出 ${O.fadeOut} 秒${rel}${O.auto ? '；沒指定起播句，只播片尾最後 30 秒' : ''}\n要換曲子、改從哪一句起播、調音量：跟 AI 說（例：「片尾配樂從 #457 起播」「這集片尾不要配樂」）`;
+  return `片尾配樂「${O.music}」　${fmt(O.outStart, 0)} 起播 ${fmtSec(len)}${card > 0.05 ? `（最後 ${fmtSec(Math.min(card, len))}在片尾卡）` : ''}\n淡入 ${O.fadeIn} 秒、淡出 ${O.fadeOut} 秒${rel}${O.auto ? '；沒指定起播句，只播片尾最後 30 秒' : ''}\n要換曲子、改從哪一句起播、調音量：跟 AI 說（例：「片尾配樂從 #457 起播」「這集片尾不要配樂」）`;
 }
 function endingTip() {
   const E = app.endView;
@@ -2559,13 +2564,13 @@ function renderInspector() {
     kind = type === 'custom' ? customKind(sc) : (TYPE_ZH[type] || '段落'); chip = `var(--c-${type})`; title = it?.title || s.id;
     kind = `${kind}　${it ? `${fmt(outOf(it.start, timing(app.edit)), 0)}–${fmt(outOf(it.end, timing(app.edit)), 0)}　` : ''}${s.id}`;
     body = type === 'media' ? inspMedia(it, sc) : inspItem(it, sc);
-  } else if (s.kind === 'cut') { kind = '剪掉的範圍'; title = rangeTitle(...app.edit.cuts[s.id]); body = inspCut(s.id); }
+  } else if (s.kind === 'cut') { kind = '剪掉的範圍'; title = cutAtText(app.edit.cuts[s.id]); body = inspCut(s.id); }
   else if (s.kind === 'piece') { const p = app.pieces.find((q) => q.key === s.id); kind = '主軌片段'; title = rangeTitle(p.a, p.b); body = inspRange(p.a, p.b, true); }
   else if (s.kind === 'range') { kind = '選取範圍'; title = rangeTitle(app.sel.a, app.sel.b); body = inspRange(app.sel.a, app.sel.b, false); }
-  else if (s.kind === 'join') { const p = app.points.find((q) => Math.abs(q.at - s.id) < 1e-6); kind = '剪接點（轉場）'; title = `${fmt(p.at, 1)}　${KIND_ZH[p.kind]}`; body = inspJoin(p); }
+  else if (s.kind === 'join') { const p = app.points.find((q) => Math.abs(q.at - s.id) < 1e-6); kind = '剪接點（轉場）'; title = `${fmtAt(p.at)}　${KIND_ZH[p.kind]}`; body = inspJoin(p); }
   else if (s.kind === 'gain') { const g = app.edit.gains[s.id]; kind = '人聲範圍音量'; title = rangeTitle(g.from, g.to); body = inspGain(s.id); }
   else if (s.kind === 'sfx') { const it = app.itemsView.find((x) => x.id === s.id); kind = `音效　${s.id}`; title = it?.title || s.id; body = inspSfxOnly(it, sceneById(s.id)); }
-  else if (s.kind === 'usfx') { const x = app.edit.sfx[s.id]; kind = '自己加的音效'; title = `${soundZh(x.sound)}　${fmt(x.at, 1)}`; body = inspOwnSfx(s.id); }
+  else if (s.kind === 'usfx') { const x = app.edit.sfx[s.id]; kind = '自己加的音效'; title = `${soundZh(x.sound)}　${fmtAt(x.at)}`; body = inspOwnSfx(s.id); }
   else if (s.kind === 'ending') { kind = '片尾卡'; title = app.endView ? `影片講完後接 ${fmtSec(app.endView.dur)}` : '這一集沒有片尾卡'; body = inspEnding(); }
   else if (s.kind === 'gap') { const g = gapInfo(s.id); kind = '沒有字卡的講解'; title = rangeTitle(g.start, g.end); body = `<section class="ip-sec"><p class="ip-note">這段只有講者，沒有字卡或動畫。想加畫面就寫進修改單；留給講者不用管。</p><div class="ip-btns"><button class="small" data-act="gapReq">✎ 這裡想加畫面</button></div></section>`; }
   $('#inspKind').innerHTML = `${chip ? `<span class="chip" style="background:${chip}"></span>` : ''}${esc(kind)}`;
@@ -2576,7 +2581,7 @@ function renderInspector() {
   box.innerHTML = body;
   box.scrollTop = keep;
 }
-const rangeTitle = (a, b) => `${fmt(a, 1)} – ${fmt(b, 1)}（${fmtSec(b - a)}）`;
+const rangeTitle = (a, b) => `${spanAt(a, b)}（${filmLen(a, b)}）`;
 function inspWhole() {
   const e = app.edit;
   const pk = voicePeakMax();
@@ -2602,7 +2607,7 @@ function inspWhole() {
     <div class="ip-btns"><button class="small" data-act="bulk" data-v="none">全部無</button><button class="small" data-act="bulk" data-v="dip">全部過黑</button><button class="small" data-act="bulk" data-v="alt" data-tip="第 2、4、6… 個剪接點放大：講解跳接時一近一遠">交替放大</button></div>
     <p class="ip-note">點主軌上緣的菱形可以單獨設定：空心＝無、白＝過黑、黃＝放大。</p>`)}
   ${foldSec('cuts', `剪掉的範圍：${e.cuts.length ? `${e.cuts.length} 段，共 ${fmtSec(cutTotal(e.cuts))}` : '沒有'}`, `
-    <ol class="cut-list">${e.cuts.length ? e.cuts.map(([a, b], i) => `<li data-i="${i}"><span class="rng" data-act="gocut" data-i="${i}">${fmt(a, 1)} – ${fmt(b, 1)}</span><span class="dim">${fmtSec(b - a)}</span><button class="small ghost" data-act="restore" data-i="${i}">恢復</button></li>`).join('') : '<li class="empty">還沒有剪掉任何範圍</li>'}</ol>`)}
+    <ol class="cut-list">${e.cuts.length ? e.cuts.map(([a, b], i) => `<li data-i="${i}"><span class="rng" data-act="gocut" data-i="${i}">${fmtAt(a)}</span><span class="dim">剪掉 ${fmtSec(b - a)}</span><button class="small ghost" data-act="restore" data-i="${i}">恢復</button></li>`).join('') : '<li class="empty">還沒有剪掉任何範圍</li>'}</ol>`)}
   ${foldSec('caps', `字幕：${app.cues.length} 句${longCaps ? `，${longCaps} 句太長` : ''}｜${describeCaptionStyle(capEff())}${markedCount() ? `｜重點 ${markedCount()} 則` : ''}`, `
     <div class="ip-row"><span class="k">句數</span><span class="v">${app.cues.length} 句${longCaps ? `，<span class="warn-ink">${longCaps} 句超過 ${capMax()} 字</span>` : ''}</span></div>
     <div class="ip-row"><span class="k">重點字幕</span><span class="v">${markedCount() ? markSummary() : '還沒標'}</span></div>
@@ -2620,8 +2625,8 @@ function inspCue(c) {
     <div class="field"><div class="fl"><span>文字</span><span class="cnt ${len > capMax() ? 'warn' : ''}" id="capCnt">${len > capMax() ? '⚠ ' : ''}${len} 字${len > capMax() ? `（建議 ≤ ${capMax()}）` : ''}</span></div>
       <textarea id="capText" class="cap" rows="2" data-n="${c.n}">${esc(c.text)}</textarea>
       <div class="hint">直接打字就會改，自動存。分割＝在播放頭的時間、文字游標的位置切成兩句。</div></div>
-    <div class="ip-row"><label>開始</label><input class="tcv" aria-label="這句開始的時間" data-f="capStart" value="${fmtTC(c.start)}" data-tip="時:分:秒:格，或直接打秒數"></div>
-    <div class="ip-row"><label>結束</label><input class="tcv" aria-label="這句結束的時間" data-f="capEnd" value="${fmtTC(c.end)}" data-tip="時:分:秒:格，或直接打秒數"></div>
+    <div class="ip-row"><label>開始</label><input class="tcv" aria-label="這句開始的時間" data-f="capStart" value="${fmtTC(filmT(c.start))}" data-tip="時:分:秒:格，或直接打秒數"></div>
+    <div class="ip-row"><label>結束</label><input class="tcv" aria-label="這句結束的時間" data-f="capEnd" value="${fmtTC(filmT(c.end))}" data-tip="時:分:秒:格，或直接打秒數"></div>
     <div class="ip-row"><span class="k">長度</span><span class="v">${fmtSec(c.end - c.start)}</span></div>
     <div class="ip-btns">
       ${btn('capSplit', '✂ 分割（B）', sp)}${btn('capMerge', '與下一句合併', mg)}<button class="small danger" data-act="capDel">刪除</button>
@@ -2641,7 +2646,7 @@ function sfxSection(it, sc) {
   const mem = sfxMem(sc.id);
   const moved = marks.filter((m) => m.key && adjOf(app.edit, m.key));   // 065 拖過、裁過的
   return `<section class="ip-sec"><h3>音效</h3>
-    ${marks.length ? `<div class="chips">${marks.map((m) => `<span class="chip-t">${m.main ? '主' : '附加'}・${esc(m.name)}${m.muted ? '（靜音）' : ''} ${fmt(m.at, 1)}${moved.includes(m) ? '（拖過）' : ''}</span>`).join('')}</div>` : `<p class="ip-note">${app.reportReady ? '這段沒有音效' : '音效位置要等檢查報告'}</p>`}
+    ${marks.length ? `<div class="chips">${marks.map((m) => `<span class="chip-t">${m.main ? '主' : '附加'}・${esc(m.name)}${m.muted ? '（靜音）' : ''} ${fmtAt(m.at)}${moved.includes(m) ? '（拖過）' : ''}</span>`).join('')}</div>` : `<p class="ip-note">${app.reportReady ? '這段沒有音效' : '音效位置要等檢查報告'}</p>`}
     ${moved.length ? `<div class="ip-btns"><button class="small ghost" data-act="sfxAdjReset" data-tip="拿掉你拖過、裁過的，回到 AI 原本放的位置和長度">還原位置和長度（${moved.length} 顆）</button></div>` : ''}
     <div class="ip-btns"><button class="small toggle${muted ? ' on' : ''}" data-act="sfxMute" aria-pressed="${muted}">${!muted ? '靜音主音效' : mem || savedSceneById(sc.id)?.sfx !== null ? '主音效已靜音（按一下還原）' : 'AI 設定這段不放主音效（按一下加回預設音效）'}</button></div>
     <div class="ip-btns"><button class="small${soundsWhy() ? ' is-disabled' : ''}" data-act="sfxSwap" data-why="${esc(soundsWhy())}" data-tip="換這段的主音效（可以先試聽），落點不變">換一顆音效…</button><button class="small ghost${same(sc.sfx, sfxOrig(sc.id)) ? ' is-disabled' : ''}" data-act="sfxRestore" data-why="現在就是原本的音效">還原成原本的</button></div>
@@ -2655,7 +2660,7 @@ function inspOwnSfx(i) {
   const x = app.edit.sfx[i], db = x.db || 0;
   return `<section class="ip-sec">
     <div class="ip-row"><span class="k">音效</span><span class="v">${esc(soundZh(x.sound))}　<span class="dim">${esc(x.sound)}</span></span></div>
-    <div class="ip-row"><label>時間</label><input class="tcv" aria-label="這顆音效的時間" data-f="ownAt" value="${fmtTC(x.at)}" data-tip="那一刻聽到這顆音效。時:分:秒:格，或直接打秒數"></div>
+    <div class="ip-row"><label>時間</label><input class="tcv" aria-label="這顆音效的時間" data-f="ownAt" value="${fmtTC(filmT(x.at))}" data-tip="那一刻聽到這顆音效。時:分:秒:格，或直接打秒數"></div>
     ${sliderRow('音量', 'ownDb', db, { out: fmtDb(db), tip: '這一顆比預設再大聲或小聲多少（疊在整支的音效音量上）' })}
     ${x.trimIn || x.trimOut ? `<div class="ip-row"><span class="k">裁剪</span><span class="v">${x.trimIn ? `開頭裁 ${fmtSec(x.trimIn)}` : ''}${x.trimIn && x.trimOut ? '、' : ''}${x.trimOut ? `結尾裁 ${fmtSec(x.trimOut)}` : ''}　<button class="small ghost" data-act="ownTrimReset">不裁</button></span></div>` : ''}
     <div class="ip-btns"><button class="small${soundsWhy() ? ' is-disabled' : ''}" data-act="ownSwap" data-why="${esc(soundsWhy())}">換一顆音效…</button><button class="small ghost" data-act="ownPlay">▶ 試聽</button><button class="small danger" data-act="ownDel">移除（Delete）</button></div>
@@ -2813,8 +2818,8 @@ function inspMedia(it, sc) {
     <div class="ip-btns"><button class="small ghost" data-act="playItem">▶ 播這段</button><button class="small ghost" data-act="rqOpen" data-tip="換錄影、加標註、推近、改成動畫：寫進右側修改單給 AI">✎ 寫進修改單</button></div>
   </section>
   <section class="ip-sec"><h3>時間（拖時間軸上的左右邊緣也可以）</h3>
-    <div class="ip-row"><span class="k">起點</span><span class="v"><span class="tcv">${it ? fmt(it.start, 1) : ''}</span>　<span class="dim">${esc(refZh(sc.from))}</span></span></div>
-    <div class="ip-row"><span class="k">終點</span><span class="v"><span class="tcv">${it ? fmt(it.end, 1) : ''}</span>　<span class="dim">${esc(sc.to != null ? refZh(sc.to) : sc.duration != null ? `${sc.duration} 秒後` : '—')}</span></span></div>
+    <div class="ip-row"><span class="k">起點</span><span class="v"><span class="tcv">${it ? fmtAt(it.start) : ''}</span>　<span class="dim">${esc(refZh(sc.from))}</span></span></div>
+    <div class="ip-row"><span class="k">終點</span><span class="v"><span class="tcv">${it ? fmtAt(it.end) : ''}</span>　<span class="dim">${esc(sc.to != null ? refZh(sc.to) : sc.duration != null ? `${sc.duration} 秒後` : '—')}</span></span></div>
     <div class="ip-row"><span class="k">長度</span><span class="v">${len != null ? fmtSec(len) : '—'}</span></div>
     ${isImg ? '' : `<div class="ip-row"><label for="mIn">素材入點</label><span class="v">${sc.retime || sc.hold != null || sc.out != null ? `${r2(srcIn)} 秒` : `<input id="mIn" type="number" data-f="mediaIn" min="0" step="0.1" value="${r2(sc.in || 0)}" style="width:90px"> 秒`}<span class="dim">　速度 ${esc(speedNote)}</span></span></div>
     ${used != null && srcDur ? `<p class="${used > srcDur + 0.05 ? 'ip-err' : 'ip-note'}">用到素材 ${r2(srcIn)}–${r2(used)} 秒（素材共 ${r2(srcDur)} 秒）${used > srcDur + 0.05 ? ' ✖ 超過素材長度' : ''}</p>` : ''}`}
@@ -2945,9 +2950,9 @@ function inspCut(i) {
 }
 function inspRange(a, b, piece) {
   return `<section class="ip-sec">
-    <div class="ip-row"><span class="k">入點</span><span class="v tcv">${fmtFine(a)}</span></div>
-    <div class="ip-row"><span class="k">出點</span><span class="v tcv">${fmtFine(b)}</span></div>
-    <div class="ip-row"><span class="k">長度</span><span class="v">${fmtSec(b - a)}</span></div>
+    <div class="ip-row"><span class="k">入點</span><span class="v tcv">${fmtFineAt(a)}</span></div>
+    <div class="ip-row"><span class="k">出點</span><span class="v tcv">${fmtFineAt(b)}</span></div>
+    <div class="ip-row"><span class="k">長度</span><span class="v">${filmLen(a, b)}</span></div>
     <div class="ip-btns"><button class="small danger" data-act="cutSel">✂ 剪掉這段（Delete）</button><button class="small ghost" data-act="playSel">▶ 播放</button></div>
     <div class="ip-btns"><button class="small" data-act="gainSel" data-tip="在這個範圍加一條人聲音量線，可以單獨調大聲或小聲">調整這段人聲音量</button><button class="small" data-act="retakeSel" data-tip="這段裡的字幕用麥克風重念：到補錄台錄、試聽比較，可以再取代原本的聲音">🎙 補錄這段的字幕</button><button class="small" data-act="markSel" data-tip="先標記這段的字幕講錯，之後在補錄台匯出 txt">🔖 標記講錯</button></div>
     ${piece ? '<p class="ip-note">這段是用分割（B）切出來的。剪掉之後播放會直接跳過。</p>' : '<p class="ip-note">按 I／O 可以用播放頭設入點、出點。</p>'}
@@ -3095,10 +3100,10 @@ function onInspChange(e) {
   } else if (f === 'capStart' || f === 'capEnd') {
     const t = parseTC(el.value);
     if (t == null) { toast('看不懂這個時間：寫成 00:00:12:05 或 12.2', 'warn'); renderInspector(); return; }
-    setCue(s.id, f === 'capStart' ? { start: r3(t) } : { end: r3(t) });
+    setCue(s.id, f === 'capStart' ? { start: r3(roughT(t)) } : { end: roughEndT(t) });
     renderInspector();
   } else if (f === 'ownAt') {
-    const t = parseTC(el.value);
+    const o = parseTC(el.value), t = o == null ? null : roughT(o);
     if (t == null || t > app.dur) { toast(t == null ? '看不懂這個時間：寫成 00:00:12:05 或 12.2' : '超過影片長度了', 'warn'); renderInspector(); return; }
     setOwnSfx(s.id, { at: t });
     renderInspector();
@@ -3290,19 +3295,19 @@ const MOOD_ZH = { quote: '金句', turn: '反轉', pain: '痛點', win: '解法'
 app.tlTip = (h) => {
   const lk = app.trackLocked(h.lane) ? '\n這條軌已鎖定' : '';
   switch (h.kind) {
-    case 'item': return `${h.item.title || h.item.id}\n${h.item.type === 'custom' ? customKind(sceneById(h.item.id)) : TYPE_ZH[h.item.type] || ''}　${fmt(h.item.start, 1)} – ${fmt(h.item.end, 1)}　${h.item.id}${tipMotion(h.item)}${app.authorFlags?.has(h.item.id) ? '\n⚠ 有事情要看（「檢查」分頁）' : ''}\n點一下看這段能改什麼`;
-    case 'noCard': return `這裡只有講者，沒有字卡\n${fmt(h.span[0], 1)} – ${fmt(h.span[1], 1)}\n點一下可以寫進修改單：這裡想加畫面`;
-    case 'media': return `${h.item.srcName}　${h.item.id}\n${fmt(h.item.start, 1)} – ${fmt(h.item.end, 1)}（${fmtSec(h.item.end - h.item.start)}）${tipMotion(h.item)}\n拖中間移動、拖兩邊裁剪${lk}`;
+    case 'item': return `${h.item.title || h.item.id}\n${h.item.type === 'custom' ? customKind(sceneById(h.item.id)) : TYPE_ZH[h.item.type] || ''}　${spanAt(h.item.start, h.item.end)}　${h.item.id}${tipMotion(h.item)}${app.authorFlags?.has(h.item.id) ? '\n⚠ 有事情要看（「檢查」分頁）' : ''}\n點一下看這段能改什麼`;
+    case 'noCard': return `這裡只有講者，沒有字卡\n${spanAt(h.span[0], h.span[1])}\n點一下可以寫進修改單：這裡想加畫面`;
+    case 'media': return `${h.item.srcName}　${h.item.id}\n${spanAt(h.item.start, h.item.end)}（${filmLen(h.item.start, h.item.end)}）${tipMotion(h.item)}\n拖中間移動、拖兩邊裁剪${lk}`;
     case 'mediaL': return `拖曳裁剪起點（素材內容不跑）${lk}`;
     case 'mediaR': return `拖曳裁剪終點${lk}`;
     case 'mediaVol': return `原聲音量 ${h.item.volume == null ? '靜音' : fmtDb(h.item.volume)}：上下拖${lk}`;
     case 'head': return `拖進來裁掉片頭${lk}`;
     case 'tail': return `拖進來裁掉片尾${lk}`;
     case 'cutEdge': return `拖曳調整剪掉的範圍${lk}`;
-    case 'cut': { const [a, b] = app.edit.cuts[h.cutIndex]; return `剪掉 ${fmt(a, 1)} – ${fmt(b, 1)}（${fmtSec(b - a)}）\n點選後按 Delete 恢復`; }
-    case 'join': { const j = joinFor(app.edit, h.point); return `剪接點 ${fmt(h.point.at, 1)}（${KIND_ZH[h.point.kind]}）\n轉場：${(JOIN_TYPES.find(([v]) => v === (j?.type || 'none')) || [])[1]}　點一下更改`; }
-    case 'piece': return `主軌片段 ${fmt(h.piece.a, 1)} – ${fmt(h.piece.b, 1)}\n點選後按 Delete 剪掉；拖曳選範圍${app.voiceOnly.some(([a, b]) => h.t >= a && h.t <= b) ? '\n這裡只有聲音（沒有講者畫面）' : ''}`;
-    case 'cue': return `第 ${h.cue.n} 句　${h.cue.text}\n${fmt(h.cue.start, 1)} – ${fmt(h.cue.end, 1)}　${visibleLen(h.cue.text)} 字${app.isMark(h.cue.n) ? '　重點字幕' : app.hasWords(h.cue.n) ? `　重點：${app.wordsOf(h.cue.n).join('、')}` : ''}\n雙擊直接改字`;
+    case 'cut': { return `在 ${cutAtText(app.edit.cuts[h.cutIndex])}\n點選後按 Delete 恢復`; }
+    case 'join': { const j = joinFor(app.edit, h.point); return `剪接點 ${fmtAt(h.point.at)}（${KIND_ZH[h.point.kind]}）\n轉場：${(JOIN_TYPES.find(([v]) => v === (j?.type || 'none')) || [])[1]}　點一下更改`; }
+    case 'piece': return `主軌片段 ${spanAt(h.piece.a, h.piece.b)}\n點選後按 Delete 剪掉；拖曳選範圍${app.voiceOnly.some(([a, b]) => h.t >= a && h.t <= b) ? '\n這裡只有聲音（沒有講者畫面）' : ''}`;
+    case 'cue': return `第 ${h.cue.n} 句　${h.cue.text}\n${spanAt(h.cue.start, h.cue.end)}　${visibleLen(h.cue.text)} 字${app.isMark(h.cue.n) ? '　重點字幕' : app.hasWords(h.cue.n) ? `　重點：${app.wordsOf(h.cue.n).join('、')}` : ''}\n雙擊直接改字`;
     case 'capEdge': return `拖曳調整第 ${h.cue.n} 句的${h.edge ? '結束' : '開始'}時間${lk}`;
     case 'gap': return `空檔 ${fmtSec(h.gap.hi - h.gap.lo)}：雙擊新增一句字幕`;
     case 'gainVol': return `這段人聲 ${fmtDb(app.edit.gains[h.gain].db)}：上下拖${lk}`;
@@ -3314,7 +3319,7 @@ app.tlTip = (h) => {
     case 'ending': return endingTip();
     case 'mood': return `情緒點：${h.mood.zh}${h.mood.sfx ? `　音效「${h.mood.sfx}」` : h.mood.off ? '（不出聲）' : `（讓位給更強的音效${h.mood.dropped ? `，原本是 ${h.mood.dropped}` : ''}）`}${h.mood.zoom ? '　講者推近' : ''}\n要改：分鏡表的「情緒點」勾選表，或跟 AI 說（寫進修改單）`;
     case 'sfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `${h.sfx.segId} 的${h.sfx.main ? '主' : '附加'}音效「${h.sfx.name}」${h.sfx.muted ? '（靜音）' : h.sfx.db != null ? ` ${fmtDb(r2(h.sfx.db))}` : ''}${sfxAdjTip(h.sfx)}\n${h.sfx.key ? '左右拖改時間、拖兩端裁剪、' : ''}上下拖調這段音量、雙擊靜音；按右鍵換一顆${lk}`;
-    case 'usfx': { if (h.edge != null) return sfxEdgeTip(h) + lk; const x = app.edit.sfx[h.sfx.user]; return `自己加的音效「${soundZh(x.sound)}」　${fmt(x.at, 1)}　${fmtDb(x.db || 0)}${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪、上下拖調音量；Delete 移除、按右鍵換一顆${lk}`; }
+    case 'usfx': { if (h.edge != null) return sfxEdgeTip(h) + lk; const x = app.edit.sfx[h.sfx.user]; return `自己加的音效「${soundZh(x.sound)}」　${fmtAt(x.at)}　${fmtDb(x.db || 0)}${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪、上下拖調音量；Delete 移除、按右鍵換一顆${lk}`; }
     case 'msfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `情緒點「${h.sfx.moodZh}」的音效「${h.sfx.name}」${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪；不要這顆：分鏡表的「情緒點」勾選表，或跟 AI 說${lk}`;
     default: return null;
   }
@@ -3347,7 +3352,7 @@ function dragRange(t0, e0) {
     move(t, y, e) {
       const s = snapT(t, e, { exclude: [] }).t;
       app.setSelection(Math.min(s0, s), Math.max(s0, s), { live: true });
-      return `${fmtFine(app.sel.a)} – ${fmtFine(app.sel.b)}（${fmtSec(app.sel.b - app.sel.a)}）`;
+      return `${spanFineAt(app.sel.a, app.sel.b)}（${filmLen(app.sel.a, app.sel.b)}）`;
     },
     up(moved) { if (moved) { app.setSelection(app.sel.a, app.sel.b); renderCapButtons(); } },
   };
@@ -3410,7 +3415,7 @@ function dragMedia(h, e0) {
       const edgeT = mode === 'R' ? ne - 1 / app.fps : ns;
       app.seek(edgeT);
       const d = (ne - ns) - (e0t - s0);
-      const lab = mode === 'L' ? `起點 ${fmtFine(ns)}${fromRef ? `（第 ${parseRef(fromRef).n} 句）` : ''}` : mode === 'R' ? `終點 ${fmtFine(ne)}${toRef ? `（第 ${parseRef(toRef).n} 句）` : ''}` : `${fmtFine(ns)} – ${fmtFine(ne)}${fromRef ? `（第 ${parseRef(fromRef).n} 句）` : toRef ? `（第 ${parseRef(toRef).n} 句）` : ''}`;
+      const lab = mode === 'L' ? `起點 ${fmtFineAt(ns)}${fromRef ? `（第 ${parseRef(fromRef).n} 句）` : ''}` : mode === 'R' ? `終點 ${fmtFineAt(ne)}${toRef ? `（第 ${parseRef(toRef).n} 句）` : ''}` : `${spanFineAt(ns, ne)}${fromRef ? `（第 ${parseRef(fromRef).n} 句）` : toRef ? `（第 ${parseRef(toRef).n} 句）` : ''}`;
       return `${lab}\n長度 ${fmtSec(ne - ns)}${Math.abs(d) > 0.004 ? `（${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(2)} 秒）` : ''}${mode === 'L' && !isImg && srcFrom != null ? `\n素材從 ${r2(srcFrom)} 秒開始` : ''}`;
     },
     up(moved) { app.gestureEnd(moved); },
@@ -3447,7 +3452,7 @@ function dragHeadTail(which) {
         app.edit.cuts[idx][1] = Math.max(nt, app.edit.cuts[idx][0] + 1 / app.fps);
         recompute();
         app.seek(nt);
-        return `片頭裁到 ${fmtFine(nt)}（剪掉 ${fmtSec(nt)}）`;
+        return `片頭剪掉 ${fmtSec(nt)}（完成影片剩 ${fmt(app.outDur + app.endDur, 0)}）`;
       }
       const head = app.headTail().head;
       const nt = frameSnap(clamp(r.t, head + minLeft, app.dur - 1 / app.fps));
@@ -3456,7 +3461,7 @@ function dragHeadTail(which) {
       app.edit.cuts[idx][0] = Math.min(nt, app.edit.cuts[idx][1] - 1 / app.fps);
       recompute();
       app.seek(Math.max(0, nt - 1 / app.fps));
-      return `片尾裁到 ${fmtFine(nt)}（剪掉 ${fmtSec(app.dur - nt)}）`;
+      return `片尾剪掉 ${fmtSec(app.dur - nt)}（完成影片剩 ${fmt(app.outDur + app.endDur, 0)}）`;
     },
     up(moved) { app.gestureEnd(moved); if (moved) app.select({ kind: 'cut', id: which === 'head' ? 0 : app.edit.cuts.length - 1 }, { lane: 'main' }); },
   };
@@ -3475,7 +3480,7 @@ function dragCutEdge(i, edge) {
       else c[1] = Math.max(nt, c[0] + min);
       recompute();
       app.seek(edge === 0 ? Math.max(0, c[0] - min) : c[1]);
-      return `剪掉 ${fmtFine(c[0])} – ${fmtFine(c[1])}（${fmtSec(c[1] - c[0])}）`;
+      return `在 ${fmtFineAt(c[0])} 剪掉 ${fmtSec(c[1] - c[0])}`;
     },
     up(moved) { app.gestureEnd(moved); },
   };
@@ -3501,7 +3506,7 @@ function dragCapEdge(cue, edge) {
       recompute();
       app.seek(edge === 0 ? v : Math.max(0, v - 1 / app.fps));
       const cc = app.cues[k];
-      return `第 ${n} 句 ${fmtFine(cc.start)} – ${fmtFine(cc.end)}（${fmtSec(cc.end - cc.start)}）`;
+      return `第 ${n} 句 ${spanFineAt(cc.start, cc.end)}（${filmLen(cc.start, cc.end)}）`;
     },
     up(moved) { app.gestureEnd(moved); },
   };
@@ -3545,7 +3550,7 @@ function dragGainEdge(i, edge) {
       const v = frameSnap(r.t);
       if (edge === 0) g.from = clamp(v, prev ? prev.to : 0, g.to - 0.1); else g.to = clamp(v, g.from + 0.1, next ? next.from : app.dur);
       recompute();
-      return `${fmtFine(g.from)} – ${fmtFine(g.to)}（${fmtSec(g.to - g.from)}）`;
+      return `${spanFineAt(g.from, g.to)}（${filmLen(g.from, g.to)}）`;
     },
     up(moved) { app.gestureEnd(moved); },
   };
@@ -3586,7 +3591,7 @@ function dragOwnSfx(h) {
       if (axis === 'time') { const v = frameSnap(snapT(at0 + (t - h.t), e, { exclude: [at0], play: true }).t); out = v < 0 || v > app.dur; x.at = clamp(v, 0, app.dur); }
       else { const v = clamp(Math.round((db0 + (h.y - y) / 2) * 2) / 2, -60, 12); if (v) x.db = v; else delete x.db; }
       recompute();
-      return axis === 'time' ? `${soundZh(x.sound)} ${fmtFine(x.at)}${cutIndexAt(x.at, app.edit.cuts) >= 0 ? '\n這裡是剪掉的範圍：不會出聲' : ''}${out ? '\n不能拖出影片' : ''}` : `${soundZh(x.sound)} ${fmtDb(x.db || 0)}`;
+      return axis === 'time' ? `${soundZh(x.sound)} ${fmtFineAt(x.at)}${cutIndexAt(x.at, app.edit.cuts) >= 0 ? '\n這裡是剪掉的範圍：不會出聲' : ''}${out ? '\n不能拖出影片' : ''}` : `${soundZh(x.sound)} ${fmtDb(x.db || 0)}`;
     },
     // 放開：照時間重排之後，選取跟著這一顆走（沒拖動＝還原，順序沒變）
     up(moved) { app.gestureEnd(moved); const i = app.edit.sfx.indexOf(x); if (moved) app.select({ kind: 'usfx', id: i >= 0 ? i : h.sfx.user }, { lane: 'sfx' }); },
@@ -3600,7 +3605,7 @@ function sfxRange(m) {
   if (!it) return { lo: 0, hi: Math.max(0, app.dur - 1 / app.fps), it: null };
   return { lo: Math.min(it.start, m.at), hi: Math.max((it.vend ?? it.end) - 1 / app.fps, m.at), it };
 }
-const outWhy = (it) => (it ? `\n不能拖出 ${it.id}（${fmt(it.start, 1)}–${fmt(it.vend ?? it.end, 1)}）：這顆音效跟著這一段` : '\n不能拖出影片');
+const outWhy = (it) => (it ? `\n不能拖出 ${it.id}（${spanAt(it.start, it.vend ?? it.end)}）：這顆音效跟著這一段` : '\n不能拖出影片');
 // 吸附（字幕邊界、段落邊界、剪接點、播放頭；拖音效時播放頭不跟著跑，所以也算）：那一刻聽到的地方（峰值，沒被裁掉時）、方塊的頭、方塊的尾，哪個離吸附點近吸哪個
 function snapSfx(s, { ti, peak, dur }, e) {
   let best = null;
@@ -3622,7 +3627,7 @@ function sfxMover(h) {
     const sh = r3(sh0 + s - at0);
     setAdj(app.edit, key, { shift: sh });
     recompute();
-    return `${soundZh(m.name)}　${fmtFine(s)} 開始響　${Math.abs(sh) < 0.005 ? '在 AI 原本的位置' : `比原本${sh > 0 ? '晚' : '早'} ${Math.abs(sh).toFixed(2)} 秒`}${cutIndexAt(s, app.edit.cuts) >= 0 ? '\n這裡是剪掉的範圍：完成影片會在接點上響' : ''}${why}`;
+    return `${soundZh(m.name)}　${fmtFineAt(s)} 開始響　${Math.abs(sh) < 0.005 ? '在 AI 原本的位置' : `比原本${sh > 0 ? '晚' : '早'} ${Math.abs(sh).toFixed(2)} 秒`}${cutIndexAt(s, app.edit.cuts) >= 0 ? '\n這裡是剪掉的範圍：完成影片會在接點上響' : ''}${why}`;
   };
 }
 // 情緒點的音效：只能左右拖（音量跟著整支的音效音量）
@@ -3732,7 +3737,7 @@ function ctxMenu(h, { range = false } = {}) {
   const splitHere = { label: '在這裡分割', key: 'B', off: lockWhy('main') || splitMainWhy(app.t), run: () => splitMain(app.t) };
   if (range) {
     const { a, b } = app.sel;
-    return { head: `選取範圍　${fmt(a, 1)} – ${fmt(b, 1)}`, items: [
+    return { head: `選取範圍　${spanAt(a, b)}`, items: [
       { label: '剪掉這段', key: 'Delete', danger: true, off: lockWhy('main') || cutWhy(a, b), run: () => cutRange(a, b) },
       { label: '調整這段人聲音量', off: lockWhy('voice') || gainWhy(a, b), run: addGainForSelection },
       play(a, b),
@@ -3780,11 +3785,11 @@ function ctxMenu(h, { range = false } = {}) {
         { label: '拿掉這一段（寫進修改單）', run: () => askInRequests(it.id, { note: '拿掉這一段' }) },
       ] };
     }
-    case 'join': { const p = h.point; return { head: `剪接點　${fmt(p.at, 1)}`, items: [{ group: '接點轉場' }, ...joinItems(p), { sep: true }, play(p.at - 2, p.end + 2, '▶ 試看這個接點')] }; }
+    case 'join': { const p = h.point; return { head: `剪接點　${fmtAt(p.at)}`, items: [{ group: '接點轉場' }, ...joinItems(p), { sep: true }, play(p.at - 2, p.end + 2, '▶ 試看這個接點')] }; }
     case 'cut': case 'cutEdge': {
       const i = h.cutIndex ?? h.cut.i, [a, b] = app.edit.cuts[i];
       const p = app.points.find((q) => q.kind === 'cut' && Math.abs(q.at - a) < 1e-6);
-      return { head: `剪掉的範圍　${fmt(a, 1)} – ${fmt(b, 1)}`, items: [
+      return { head: `剪掉的範圍　${cutAtText([a, b])}`, items: [
         { label: '恢復這一段', key: 'Delete', off: lockWhy('main'), run: () => restoreCut(i) },
         { label: '接點轉場', sub: p ? joinItems(p) : [], off: p ? '' : '片頭、片尾的裁剪不算剪接點，沒有轉場' },
         play(a - 2, b + 2, '▶ 試聽接點'),
@@ -3792,7 +3797,7 @@ function ctxMenu(h, { range = false } = {}) {
     }
     case 'piece': {
       const p = h.piece;
-      return { head: `主軌片段　${fmt(p.a, 1)} – ${fmt(p.b, 1)}`, items: [
+      return { head: `主軌片段　${spanAt(p.a, p.b)}`, items: [
         splitHere,
         { label: '剪掉這一段', key: 'Delete', danger: true, off: lockWhy('main') || cutWhy(p.a, p.b), run: () => cutRange(p.a, p.b) },
         { label: '調整這段人聲音量', off: lockWhy('voice') || gainWhy(p.a, p.b), run: addGainForSelection },
@@ -3802,7 +3807,7 @@ function ctxMenu(h, { range = false } = {}) {
     }
     case 'gainVol': case 'gainEdge': case 'gainBody': {
       const g = app.edit.gains[h.gain], lk = lockWhy('voice');
-      return { head: `人聲範圍音量　${fmt(g.from, 1)} – ${fmt(g.to, 1)}`, items: [
+      return { head: `人聲範圍音量　${spanAt(g.from, g.to)}`, items: [
         { label: '調整這段人聲音量', hint: fmtDb(g.db), off: lk, run: () => focusInsp('[data-f="gainDb"]') },
         { label: '清掉這段的調整', key: 'Delete', off: lk, run: deleteSelection },
         play(g.from, g.to),
@@ -4163,9 +4168,9 @@ $('#tlHeads').addEventListener('change', (e) => {
   e.target.blur();
 });
 // 時間碼
-$('#tc').addEventListener('click', () => { const i = $('#tcInput'); i.hidden = false; $('#tc').hidden = true; i.value = fmtTC(app.t); i.focus(); i.select(); });
+$('#tc').addEventListener('click', () => { const i = $('#tcInput'); i.hidden = false; $('#tc').hidden = true; i.value = fmtTC(filmT(app.t)); i.focus(); i.select(); });
 $('#tcInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { const seg = app.itemsView.find((x) => x.id.toLowerCase() === e.target.value.trim().toLowerCase()); const t = seg ? null : parseTC(e.target.value); if (seg) goToSeg(seg.id); else if (t == null) toast('看不懂：寫時間（1:23、00:01:23:10）或段號（x0410）', 'warn'); else { step(0); app.seek(t); timeline.ensureVisible(t, false); } e.target.blur(); }
+  if (e.key === 'Enter') { const seg = app.itemsView.find((x) => x.id.toLowerCase() === e.target.value.trim().toLowerCase()); const t = seg ? null : parseTC(e.target.value); if (seg) goToSeg(seg.id); else if (t == null) toast('看不懂：寫時間（1:23、00:01:23:10）或段號（x0410）', 'warn'); else { const r = roughT(t); step(0); app.seek(r); timeline.ensureVisible(r, false); } e.target.blur(); }
   else if (e.key === 'Escape') e.target.blur();
   e.stopPropagation();
 });
@@ -4483,7 +4488,9 @@ function rqTopHtml(id) {
 // 三個分頁（待改／生成中／已改完）：貼齊面板上緣、三格等寬，一次只列一種，不用往下捲找（作者：要往下滑不好操作、要貼合上方不要懸浮）
 // 「這段想改」的編輯區只在待改分頁；從「✎ 寫進修改單」這類入口進來切回待改；記住上次看的分頁
 let rqTab = (() => { try { return ['pend', 'gen', 'done'].includes(localStorage.getItem('editor-requests-tab')) ? localStorage.getItem('editor-requests-tab') : 'pend'; } catch { return 'pend'; } })();
-function rqSetTab(k) { rqTab = k; try { localStorage.setItem('editor-requests-tab', k); } catch { /* 只是記住分頁 */ } }
+// 112 「已改完」記住捲到哪：切去待改寫一段、再切回來要在原本的位置（作者：很常不滿意，要來回切）。待改、生成中照舊回最上面
+let rqDoneTop = 0;
+function rqSetTab(k) { if (rqTab === 'done' && !$('#requests').hidden) rqDoneTop = $('#rqBody').scrollTop; rqTab = k; try { localStorage.setItem('editor-requests-tab', k); } catch { /* 只是記住分頁 */ } }
 function rqTabsHtml() {
   const tabs = [['pend', '待改', rqPending().length], ['gen', '生成中', app.requests.filter(rqGenerating).length], ['done', '已改完', rqRoundRows().length]];
   return tabs.map(([k, t, n]) => `<button role="tab" data-rq="tab" data-tab="${k}" class="${k === rqTab ? 'on' : ''}" aria-selected="${k === rqTab}">${t}（${n}）</button>`).join('');
@@ -4522,10 +4529,12 @@ function rqRoundHtml(cur) {
     const tag = x.kind === 'new' ? '<span class="chip-t">新的段</span>' : x.kind === 'removed' ? '<span class="chip-t">拿掉了</span>'
       : x.state === 'reverted' ? `<span class="rq-sent reverted" role="status">已退回 ${esc(x.before)}</span>` : x.state === 'later' ? '<span class="rq-sent" role="status" data-tip="這一輪之後又改過（剪輯台或 AI）">之後又改過</span>' : '';
     const see = i ? `<button class="small ghost" data-rq="result" data-id="${esc(x.id)}" data-tip="切到完成影片預覽，跳到這段開頭">▶ 看結果</button>` : '';
+    // 112 不滿意：切到待改分頁、選好這段，直接寫想再怎麼調（寫了就是一筆新的待改）
+    const again = i ? `<button class="small ghost" data-rq="again" data-id="${esc(x.id)}" data-tip="還不滿意：切到「待改」寫這段想再怎麼調（寫了就進待改）">✎ 再調整</button>` : '';
     const use = x.kind !== 'changed' || x.state === 'gone' || x.state === 'unknown' ? ''
       : x.state === 'reverted' ? btn(x, x.after, `↪ 改回 ${esc(R.round)} 的版本`, `換回 ${R.round} 改的那一版（${x.after}）`)
       : btn(x, x.before, '↩ 用上一版', `不採納 ${R.round} 的修改：換回改之前的 ${x.before}（現在的樣子會存成一版，可以再改回來；背景跑 build、audit 約 1 分鐘）`);
-    return `<li class="rq-item done${x.state === 'reverted' ? ' reverted' : ''}${x.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(x.id)}</b><span class="lab">${lab}</span>${tag}${see}${use}</div><div class="what" data-tip="${esc(x.note)}">${esc(x.note)}</div></li>`;
+    return `<li class="rq-item done${x.state === 'reverted' ? ' reverted' : ''}${x.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(x.id)}</b><span class="lab">${lab}</span>${tag}</div><div class="what" data-tip="${esc(x.note)}">${esc(x.note)}</div>${see || use ? `<div class="acts">${see}${again}${use}</div>` : ''}</li>`;
   };
   return `<p class="ip-note">${esc(R.round)}${R.time ? `（${esc(R.time)}）` : ''}改了 ${R.rows.length} 段。不採納就按「↩ 用上一版」：換回這一輪改之前的樣子，現在的樣子會留著，可以再改回來。${why ? `<br>${esc(why)}。` : ''}${R.listError ? `<br>讀不到各段的版本，先不能換：${esc(R.listError)}` : ''}</p><ul class="rq-list">${R.rows.map(row).join('')}</ul>`;
 }
@@ -4637,7 +4646,16 @@ function onRqClick(e) {
   if (act !== 'clear') rqClearArm = false;
   if (act === 'use') { rqUse(b); return; }
   if (rqUseArm) { rqUseArm = ''; renderRequests(); }
-  if (act === 'tab') { rqSetTab(b.dataset.tab); $('#rqBody').scrollTop = 0; renderRequests(); if (rqTab === 'done') loadRound(); return; }
+  if (act === 'tab') { rqSetTab(b.dataset.tab); renderRequests(); $('#rqBody').scrollTop = rqTab === 'done' ? rqDoneTop : 0; if (rqTab === 'done') loadRound(); return; }
+  if (act === 'again') {
+    const it = app.itemsView.find((x) => x.id === b.dataset.id);
+    if (!it) { toast('找不到這段（可能被 AI 改名或刪掉了）', 'warn'); return; }
+    rqSetTab('pend');
+    app.select({ kind: it.type === 'media' ? 'media' : 'item', id: it.id }); app.seek(it.start + 0.05); timeline.ensureVisible(it.start, false);
+    $('#rqBody').scrollTop = 0;
+    setTimeout(() => $('#rqNote')?.focus(), 20);
+    return;
+  }
   if (act === 'tag') {
     const id = $('#rqTop').dataset.id, t = b.dataset.t;
     if (!id) return;
@@ -4948,7 +4966,7 @@ function tryDeepLink() {
     goToSeg(seg);
     return;
   }
-  const at = parseTC(t);
+  const o = parseTC(t), at = o == null ? null : roughT(o);
   app.deepLinked = true;
   if (at != null) { app.seek(at); timeline.reveal(at, at); }
 }

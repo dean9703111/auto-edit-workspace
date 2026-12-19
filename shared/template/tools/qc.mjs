@@ -88,6 +88,9 @@ import { ok, next, cmdLine } from './lib/say.mjs';
 import { splitFlag, valueOf, isMain } from './lib/cli.mjs';
 import { r3, clock1, clock2 } from './lib/time.mjs';
 import { markShots } from './lib/media.mjs';
+import { missingPips } from './lib/pip-check.mjs';
+import { driftRuns, driftText } from './lib/caption-sync.mjs';
+import { speechPauses } from './lib/speech.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LAND = canvasOf('landscape');   // 橫式畫布 1920×1080（032 C7：尺寸只寫在 lib/canvas.mjs）
@@ -367,6 +370,17 @@ export function judge(f) {
     if (!f.pipMissing.length) add('pip', 'ok', `${seg}都有${win}`);
     for (const m of f.pipMissing) add('pip', 'error', m.msg);
   }
+  // 108：量畫面（上面那條只看設定）
+  if (f.pipSeen) {
+    const { win } = panelWords(f.canvas?.format === 'portrait');
+    if (f.pipSeen.error) add('pip', 'warn', `${win}的畫面沒量成：${f.pipSeen.error}`);
+    else if (f.pipSeen.missing.length) for (const m of f.pipSeen.missing) add('pip', 'error', `${rng([m.start, m.end])} ${win}裡沒有講者（${m.id}；和錄影比對相似度 ${m.like}，正常 0.6 以上）→ 重跑 build.mjs 再輸出一次；還在就把這行回報，不要改版面繞過去`);
+    else if (f.pipSeen.checked) add('pip', 'ok', `${win} ${f.pipSeen.checked} 片都看得到講者（逐片和錄影比對）`);
+  }
+
+  // 109：字幕整段沒對上聲音
+  if (f.capDrift?.length) for (const t of f.capDrift) add('sync', 'error', `${t}，再重新輸出`);
+  else if (f.capDrift) add('sync', 'ok', '字幕和聲音對得上（沒有整段偏掉的）');
 
   // 字幕（F8）：樣式量測與文字規則；沒有字幕檔時兩項都不判
   if (f.captionStyle) for (const c of captionStyleChecks(f.captionStyle, captionSpec(f.canvas, f.capStyle))) add('captions', c.level, c.text);
@@ -655,6 +669,21 @@ export function makeQcSheet(file, dur, outFile, theme = 'light', cv = null, { la
   return { file: outFile, count: ts.length, times: ts, step, theme, ...(portrait ? { unsafe: cv.unsafe.length } : {}) };
 }
 
+// 完成影片的小視窗比對（lib/pip-check.mjs）：{ checked, missing } 或 null（沒有合成檔、底片，或 --file 量的是別支）；量不成回 { error }
+async function pipSeenOf(P, file, flags, cv) {
+  const idx = path.join(P.out, 'index.html'), rough = path.join(P.out, 'assets', 'rough.mp4');
+  if (flags.file || !fs.existsSync(idx) || !fs.existsSync(rough)) return null;
+  try { return await missingPips({ html: fs.readFileSync(idx, 'utf8'), final: file, rough, W: cv.W, H: cv.H }); } catch (e) { return { error: e.message }; }
+}
+
+// 109：字幕起點和「停頓後開口」比（lib/caption-sync.mjs）；沒有字幕、初剪，或量不出停頓時不判
+function capDriftOf(P) {
+  const rough = path.join(P.project, 'work', 'rough.mp4');
+  if (!P.srt || !fs.existsSync(P.srt) || !fs.existsSync(rough)) return null;
+  const sp = speechPauses(rough, path.join(P.out, '.cache', 'speech-pauses.json')), cues = parseSrt(fs.readFileSync(P.srt, 'utf8'));
+  return sp ? driftRuns(cues, sp.pauses).map((r) => driftText(cues, r, `projects/${path.basename(P.project)}`)) : null;
+}
+
 export async function finalCheck(P, flags) {
   const file = flags.file ? path.resolve(flags.file) : path.join(P.project, 'output', 'final.mp4');
   if (!fs.existsSync(file)) throw new Error(`找不到完成影片 ${rel(file)} → 先 render（USAGE.md 2.7），或用 --file 指定 mp4`);
@@ -668,6 +697,8 @@ export async function finalCheck(P, flags) {
   // 子母畫面段沒有講者小視窗（F2）：專案沒有只有聲音的素材時才判（有的話，全黑本來就是旁白區間）
   const pipMiss = exp.voiceOnly && !hasVoiceSource(P.project)
     ? pipMissing({ items: exp.items, scenes: planScenes(P), voiceOnly: exp.voiceOnly, roughBlack: exp.roughBlack, cuts: exp.cuts, project: `projects/${path.basename(P.project)}`, portrait }) : null;
+  // 108：小視窗裡真的看得到人嗎（完成影片和同一刻的錄影比對；設定有、畫面上沒有的在這裡抓）
+  const pipSeen = await pipSeenOf(P, file, flags, cv);
   // 字幕（F8）：rough.srt 換成完成影片秒數；量樣式要 build 好的頁面與 Chrome
   const cues = P.srt && fs.existsSync(P.srt) ? cuesToOut(parseSrt(fs.readFileSync(P.srt, 'utf8')), exp.cuts || []) : [];
   // 靜止區間（只有聲音還在講才報）與「字還沒出現就被蓋住」：從 observe、storyboard 併過來，只出文字
@@ -693,7 +724,7 @@ export async function finalCheck(P, flags) {
   } finally { if (S) await S.close(); }
   const theme = themeOf(P);
   const { statics, frames, ...measured } = det;
-  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, pipMissing: pipMiss, cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
+  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
   const verdict = judge(facts);
   if (exp.error) verdict.checks.splice(2, 0, { key: 'build', level: 'warn', text: `${exp.error} → 時間對不到段落、長度也沒有預期值，先修好專案再重跑 qc` }), verdict.warnings++;
   let sheet = null;

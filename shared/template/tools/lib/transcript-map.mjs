@@ -13,13 +13,16 @@ const r3 = (n) => +Number(n).toFixed(3);
 const charsOf = (w) => Math.max(1, [...String(w.text ?? '').replace(/[\s\p{P}\p{S}]/gu, '')].length);
 const CHAR_SEC = 0.16;
 
+// 106 章節前補的停頓（cuts.v1.json 的 pads，lib/section-chapters.mjs padV1）：接在「終點是第 e 格」的保留段後面，補了幾格
+export const padFrames = (v1, e) => (v1.pads || []).reduce((n, p) => n + (p.at === e ? p.frames : 0), 0);
+
 export function keptSegments(v1, fps) {
   const out = [];
   let acc = 0;
   for (const [s, e, sp] of v1.chunks) {
     if (sp >= 99999) continue;
     out.push({ a: s / fps, b: e / fps, at: acc });
-    acc += (e - s) / fps;
+    acc += (e - s + padFrames(v1, e)) / fps;
   }
   return out;
 }
@@ -40,12 +43,18 @@ export const wordsToSource = (words, kept) => words.map((w) => ({ ...w, start: r
 
 export function mapWords(words, v1, fps, { ngRanges = [] } = {}) {
   const kept = keptSegments(v1, fps);
+  const pads = (v1.pads || []).map((p) => ({ at: p.at / fps, from: p.from / fps }));
   const inNg = (t) => ngRanges.some(([a, b]) => t >= a - 1e-9 && t < b - 1e-9);
   const out = [];
   let dropped = 0;
   for (const w of words) {
-    const s = +w.start, e = Math.max(+w.end, s);
+    const s = +w.start;
+    let e = Math.max(+w.end, s);
     if (inNg((s + e) / 2)) { dropped++; continue; }
+    // 章節前補了停頓：這一章的詞（from＝第一句的時間）標在停頓裡的，排到停頓後面；前一句的詞不跨過停頓
+    const pad = pads.find((p) => s < p.at - 1e-9 && e > p.from - 0.02);
+    if (pad && s >= pad.from - 0.02) { const t = sourceToRough(kept, pad.at + 1e-6); out.push({ ...w, start: t, end: t, collapsed: true }); continue; }
+    if (pad) e = Math.max(s, Math.min(e, pad.at));
     const over = kept.filter((k) => k.b > s + 1e-9 && k.a < e - 1e-9);
     if (!over.length) { const t = sourceToRough(kept, s); out.push({ ...w, start: t, end: t, collapsed: true }); continue; }
     out.push({ ...w, start: sourceToRough(kept, Math.max(s, over[0].a)), end: sourceToRough(kept, Math.min(e, over[over.length - 1].b)) });

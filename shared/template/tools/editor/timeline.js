@@ -287,11 +287,14 @@ export class Timeline {
     const steps = [1 / 30, 2 / 30, 5 / 30, 10 / 30, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200];
     const step = steps.find((s) => s * this.pps >= 80) || 1800;
     const minor = step / (step >= 60 ? 6 : step === 15 ? 3 : step < 1 ? 2 : 5);
+    // 101 刻度寫完成影片的時間：剪掉的範圍沒有刻度（紅色斜線），後面的時間接著走
+    const TM = timing(A.edit), o0 = outOf(this.t0, TM), o1 = outOf(t1, TM), XO = (o) => X(roughOf(o, TM));
+    for (const [a, b] of A.edit.cuts) if (vis(a, b)) { g.fillStyle = C.cut; g.fillRect(X(a), L.ruler[0], X(b) - X(a), L.ruler[1] - L.ruler[0]); hatch(a, b, L.ruler[0], L.ruler[1], 'rgba(255,90,95,0.40)', 6); }
     g.fillStyle = C.dim;
-    for (let t = Math.floor(this.t0 / minor) * minor; t <= t1; t += minor) { const x = X(t); if (x >= 0) g.fillRect(Math.round(x), L.ruler[1] - 4, 1, 4); }
+    for (let t = Math.floor(o0 / minor) * minor; t <= o1; t += minor) { const x = XO(t); if (x >= 0) g.fillRect(Math.round(x), L.ruler[1] - 4, 1, 4); }
     g.font = font(11); g.textBaseline = 'top';
-    for (let t = Math.floor(this.t0 / step) * step; t <= t1; t += step) {
-      const x = X(t); if (x < 0) continue;
+    for (let t = Math.floor(o0 / step) * step; t <= o1; t += step) {
+      const x = XO(t); if (x < 0) continue;
       g.fillStyle = C.mute; g.fillRect(Math.round(x), L.ruler[0] + 3, 1, L.ruler[1] - L.ruler[0] - 3);
       g.fillText(step < 1 ? fmtTC(t).slice(3) : fmt(t, 0), x + 4, L.ruler[0] + 4);
     }

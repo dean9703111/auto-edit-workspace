@@ -15,6 +15,7 @@ export const CUT = {
   chKeep: 3.0,       // 章節第一句前保留的停頓（G01）
   early: 0.6, late: 1.5,   // 章節第一句的開口點：表上時間 −0.6 到 +1.5 秒內算「對得上」，不另外說明
   ahead: 6.0,        // 表上時間不在停頓裡時，往後找第一個停頓終點的範圍（逐字稿常把那一句的起點標在停頓裡、比開口早好幾秒）
+  chPad: 2.4,        // 106 章節前的停頓不到這麼長，初剪時補到這麼長（只有 ### 也當章節的專案；ppa-01-2 定稿的空檔就是 2.4 秒）
   longPause: 1.5,    // 表上時間前 early 秒內結束、這麼長的停頓＝就是這一章前面的停頓
   minKeep: 0.5,      // 保留區被 NG 吃到剩不到 0.5 秒就不保留
   ngKind: 0.3,       // cutpoints：剪掉的段和 NG 重疊 ≥ min(0.3 秒, NG 長度一半) 才算 ng
@@ -191,10 +192,13 @@ export function snapNg(rows, sil, win = CUT.ngWin, chapterSil = [], dur = null) 
 // 沒有就往後 ahead 秒內第一個停頓終點；再沒有才找表上時間前 early 秒內的
 export function chapterKeep(chs, sil, margin, opt = CUT) {
   return chs.map((c) => {
-    const s = sil.find(([a, b]) => c.t >= a - 1e-9 && c.t <= b + 1e-9)
+    // 106 c.edge＝這一章從某支旁白、錄影的開頭開始（接縫的秒數），null＝不是：先挑第一句旁邊最長的停頓，往後找會找到句子中間（ppa-01-2 ② 差 4 秒、小結差 2 秒）
+    const by = c.edge === undefined ? null : c.edge != null ? [c.edge - 0.3, c.edge + 0.3] : [c.t - opt.early, c.t + 0.3];
+    const beside = by && sil.filter(([a, b]) => b >= by[0] && a <= by[1]).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
+    const s = beside || (c.edge != null ? null : (sil.find(([a, b]) => c.t >= a - 1e-9 && c.t <= b + 1e-9)
       || [...sil].reverse().find(([a, b]) => b >= c.t - opt.early - 1e-9 && b < c.t && b - a >= opt.longPause - 1e-9)
       || sil.find(([, b]) => b >= c.t - 1e-9 && b <= c.t + opt.ahead + 1e-9)
-      || [...sil].reverse().find(([, b]) => b >= c.t - opt.early - 1e-9 && b < c.t);
+      || [...sil].reverse().find(([, b]) => b >= c.t - opt.early - 1e-9 && b < c.t)));
     if (!s) return { ...c, none: true };
     const [a, b] = s;
     const pause = r3(b - a + 2 * margin);

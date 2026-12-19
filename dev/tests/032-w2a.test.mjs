@@ -337,7 +337,7 @@ test('C6 ensureEditor：沒開就在背景開、回傳各頁網址（不印東�
   if (ping.revision === E.SERVER_REVISION && !again.restarted) assert.deepEqual([again.started, again.pid], [false, u.pid], '開著就沿用');
   const cli = spawnSync(process.execPath, [path.join(root, 'shared', 'template', 'tools', 'editor.mjs'), '--project', 'projects/ens', '--template', 'shared/template'], { cwd: root, encoding: 'utf8', timeout: 30000 });
   assert.equal(cli.status, 0, cli.stderr);
-  const pages = [`剪輯清單：${u.cuts}`, `構圖：${u.framing}`, `分鏡表：${u.storyboard}`, `完成影片預覽：${u.final}`].join('\n');
+  const pages = [`剪輯清單：${u.cuts}`, `構圖：${u.framing}`, `分鏡表：${u.storyboard}`, `完成影片預覽：${u.final}`, `封面：${u.cover}`, `補錄台：${u.retake}`].join('\n');
   if (/已有新版/.test(cli.stdout)) assert.ok(cli.stdout.includes(`剪輯：${u.main}\n${pages}\n專案：projects/ens\n`), cli.stdout);
   else assert.equal(cli.stdout.trim(), [`剪輯已經開著：${u.main}`, pages, '專案：projects/ens（要重開先關掉：node shared/template/tools/editor.mjs --stop --project projects/ens）'].join('\n'));
   assert.match(spawnSync(process.execPath, [path.join(TOOLS, 'editor.mjs'), '--help'], { encoding: 'utf8' }).stdout, /--round r<N>：done 時記是哪一輪回饋改好的/, 'D5：--help 有 --round');

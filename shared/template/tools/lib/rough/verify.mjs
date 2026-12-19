@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { run, decodeIssues, AUDIO_EXT, VIDEO_EXT, probeMedia } from '../ff.mjs';
 import { r3, listFiles, posixRel, fmtC, posix } from './util.mjs';
 import { readV1, mainSource } from './cuts.mjs';
+import { padFrames } from '../transcript-map.mjs';
 
 // ---------- 剪乾淨第 5 步之後：初剪有沒有壞（verify-rough）----------
 // auto-editor 29.3.1 直接剪手機原檔（VFR、yuvj420p）時，--cut-out 之後的畫面可能全黑、聲音正常（2026-10 範例專案實測）
@@ -18,6 +19,9 @@ export function roughToSource(v1, fps, t) {
     const len = (e - s) / fps;
     if (t <= acc + len + 1e-9) return r3(s / fps + Math.max(0, t - acc));
     acc += len; last = e / fps;
+    const pad = padFrames(v1, e) / fps;   // 106 補的停頓是前一段最後一格的定格
+    if (pad && t < acc + pad) return r3((e - 1) / fps);
+    acc += pad;
   }
   return last == null ? null : r3(last);
 }

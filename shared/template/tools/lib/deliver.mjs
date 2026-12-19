@@ -206,14 +206,15 @@ export function processTree(root, table = processTable()) {
 
 // HyperFrames 被取消時常常來不及刪影格暫存（系統暫存資料夾的 hf-render-*，owner.json 記著 pid；下一次 render 才會掃）。
 // 長片有十幾 GB，取消的當下就刪；只刪主人是這次收掉、已經不在的行程的
-function removeRenderTemp(pids, parents = [os.tmpdir()]) {
+// 還活著的看 survivors（行程表，不算 zombie）：剛收掉、還沒被父行程回收的 zombie 用 kill(pid, 0) 看還像活著，忙的時候暫存就沒刪到
+function removeRenderTemp(pids, survivors = [], parents = [os.tmpdir()]) {
   for (const parent of parents) {
     let names;
     try { names = fs.readdirSync(parent); } catch { continue; }
     for (const name of names) {
       if (!/^(?:hf-render-|work-)/.test(name)) continue;
       const owner = readJson(path.join(parent, name, 'owner.json'));
-      if (owner?.pid && pids.has(owner.pid) && !alive(owner.pid)) { try { fs.rmSync(path.join(parent, name), { recursive: true, force: true, maxRetries: 3 }); } catch { /* 下一次 render 會掃 */ } }
+      if (owner?.pid && pids.has(owner.pid) && !survivors.includes(owner.pid)) { try { fs.rmSync(path.join(parent, name), { recursive: true, force: true, maxRetries: 3 }); } catch { /* 下一次 render 會掃 */ } }
     }
   }
 }
@@ -234,7 +235,7 @@ export async function killTree(pid, { graceMs = 30_000, pollMs = 150 } = {}) {
     for (const p of [...seen]) if (live.has(p)) for (const q of processTree(p, table)) if (q !== process.pid && !seen.has(q)) { seen.add(q); try { process.kill(q, 'SIGTERM'); } catch { /* 已經走了 */ } }
     return [...seen].filter((p) => live.has(p));
   };
-  const finish = () => { const survivors = left(); removeRenderTemp(seen); return { pids: [...seen], survivors }; };
+  const finish = () => { const survivors = left(); removeRenderTemp(seen, survivors); return { pids: [...seen], survivors }; };
   send('SIGTERM');
   const until = Date.now() + graceMs;
   while (Date.now() < until) {

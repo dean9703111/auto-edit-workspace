@@ -4,6 +4,7 @@
  *
  *   node shared/template/tools/audit.mjs --project projects/<專案>               只量第二層 custom（x 開頭、type: "custom"）
  *   node shared/template/tools/audit.mjs --project projects/<專案> --all         連情境模板一起量（字卡動態、media 段不量）
+ *   node shared/template/tools/audit.mjs --project projects/<專案> --fix-center    框裡的字沒上下置中的，直接把修法寫進內容設計動畫檔（可加 --only；框的大小、位置不變）
  *   node shared/template/tools/audit.mjs --project projects/<專案> --only x01,s03 只量這幾段（字卡動態要量就用這個指名）
  *   node shared/template/tools/audit.mjs --project projects/<專案> --json        stdout 只印一個 JSON
  *   node shared/template/tools/audit.mjs --project projects/<專案> --format portrait  照直式量（不寫就照 plan.json 的 format、製作進度.md 的「版式」列、主軌寬高比；第一行印版式與來源）
@@ -46,7 +47,7 @@
  *   壓到講者       透明版型（layout: "overlay"、下方字卡等）的內容蓋到 plan.json 的 speakerBox（面積比例；custom 與用 css 移位的段 ≥ 2%、
  *                  沒移位的模板 ≥ 40%；不管哪種段，蓋到臉的位置（框上緣往下約三成的中間，lib/audit-rules.mjs faceZone）≥ 5% 也報；
  *                  和 build 的碰撞提醒同門檻；03 側邊欄期間講者框加上 sideShift）
- *   字太小         文字 < 30px（直式：畫面上 < 48px；縮放的段 字級 × 縮放倍率 < 48px，全畫面 custom 縮 0.8475 要寫 ≥ 57px；模板段改法是換內容設計動畫）
+ *   字太小         文字 < 30px（橫式的內容設計動畫 < 60px；直式：畫面上 < 48px；縮放的段 字級 × 縮放倍率 < 48px，全畫面 custom 縮 0.8475 要寫 ≥ 57px；模板段改法是換內容設計動畫）
  *   半像素邊       有底或有框的元素邊緣離整數 px ≥ 0.2（直邊與框線會糊，R8.4）
  *   段長不符       custom 檔寫死的 data-duration／const D 和 --check 報告的段長不同（結尾用 P.end() 不帶參數就不檢查）
  *   ── 下面只量 custom（R8 #6、style.md〈節奏〉）──
@@ -150,7 +151,7 @@ export function parseArgs(argv) {
     if (!a.startsWith('--')) throw new Error(`看不懂的參數「${a}」（用 --help 看用法）`);
     const [k, inline] = splitFlag(a);   // 只在第一個 = 切
     if (VALUE_FLAGS.includes(k)) [flags[k], i] = valueOf(argv, i, k, inline);   // 缺值、或下一個是另一個旗標就丟錯
-    else if (['all', 'json', 'help', 'shots', 'sheet', 'verbose', 'review'].includes(k)) flags[k] = true;
+    else if (['all', 'json', 'help', 'shots', 'sheet', 'verbose', 'review', 'fix-center'].includes(k)) flags[k] = true;
     else throw new Error(`沒有 --${k} 這個參數（用 --help 看用法）`);
   }
   return flags;
@@ -161,6 +162,22 @@ export function jobsOf(v) {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 1 || n > JOBS.max) throw new Error(`--jobs 要是 1–${JOBS.max} 的整數，現在是「${v}」→ 改成 1–${JOBS.max}，或不寫（預設 ${JOBS.default}）`);
   return n;
+}
+
+// 107 置中的修法集中在動畫檔第一個 </style> 前的一塊（再跑一次會合併，不會越疊越多）
+export function centerStyle(html, fixes) {
+  const A = '    /* 107 自動置中（audit.mjs --fix-center） */', Z = '    /* 107 end */', i = html.indexOf(A), all = new Map();
+  let body = html;
+  if (i >= 0) {
+    const j = html.indexOf(Z, i);
+    for (const m of html.slice(i, j).matchAll(/^ {4}([^{\n]+) \{ (.+) \}$/gm)) all.set(m[1], m[2]);
+    body = html.slice(0, i) + html.slice(j + Z.length + 1);
+  }
+  for (const [sel, css] of fixes) all.set(sel, css.split('; ').map((x) => `${x} !important`).join('; '));
+  const k = body.indexOf('</style>');
+  if (k < 0 || !all.size) return html;
+  const at = body.lastIndexOf('\n', k) + 1;
+  return `${body.slice(0, at)}${A}\n${[...all].map(([s, c]) => `    ${s} { ${c} }`).join('\n')}\n${Z}\n${body.slice(at)}`;
 }
 
 // custom 檔寫死的長度要等於段長；不等時時間軸不是短了（最後一段沒被取樣）就是多了。結尾寫 P.end()（不帶參數）或用 P.dur() 的檔不檢查（長度自動等於段長）
@@ -535,6 +552,18 @@ export async function audit(flags, { log = console.log } = {}) {
   report.findings = findings;
   report.segments = [...segs.values()].map((s) => ({ ...s, errors: findings.filter((f) => f.id === s.id && f.level === 'error').length, warns: findings.filter((f) => f.id === s.id && f.level === 'warn').length }));
   report.ok = !report.errors.length && !findings.some((f) => f.level === 'error');
+  // 107 --fix-center：框裡的字沒置中的，把修法寫進那幾段的動畫檔（只動內容設計動畫；框的大小、位置不變）
+  if (flags['fix-center']) {
+    const by = new Map();
+    for (const f of findings) if (f.rule === 'center-text' && f.data?.css) { if (!by.has(f.id)) by.set(f.id, new Map()); by.get(f.id).set(f.data.sel, f.data.css); }
+    report.centered = [];
+    for (const [id, m] of by) {
+      const it = pick.list.find((x) => x.id === id);
+      if (!it?.seg?.design || !it.file) continue;
+      const file = path.join(P.out, it.file), html = fs.readFileSync(file, 'utf8'), next = centerStyle(html, m);
+      if (next !== html) { fs.writeFileSync(file, next); report.centered.push({ id, n: m.size }); }
+    }
+  }
   // 還有 ✖ 就不出拼圖：先修到過，交件前才看圖（一張圖約 2 千 token，每輪都看很貴）
   if (flags.sheet && shots.length) {
     if (!report.ok) report.notes.push('還有 ✖：修完再跑一次才出拼圖');
@@ -619,6 +648,9 @@ export function formatReport(r, { verbose = false } = {}) {
     L.push('', `截圖拼成${r.sheets.length === 1 ? '一張' : ` ${r.sheets.length} 張`}（每格標時間；用看圖的工具打開，對照分鏡看每個動作有沒有真的看得到）：`, ...(verbose || r.sheets.length <= 12 ? r.sheets.map((s) => `  ${s.file}（${s.count} 格）`) : [`  ${r.sheets[0].file} …（共 ${r.sheets.length} 張，每段一張 sheet-<段 id>.jpg，都在 ${path.dirname(r.sheets[0].file)}）`]));
     if (verbose && r.shots?.length) L.push(...r.shots.map((f) => `  ${f}`));
   } else if (r.shots?.length) L.push('', `截圖 ${r.shots.length} 張（用看圖的工具打開，對照分鏡看每個動作有沒有真的看得到）：`, ...(verbose || r.shots.length <= 12 ? r.shots : [...r.shots.slice(0, 3), `…（共 ${r.shots.length} 張，都在 ${path.dirname(r.shots[0])}；--verbose 全列，或加 --sheet 拼成一張）`]).map((f) => `  ${f}`));
+  const nc = r.findings.filter((f) => f.rule === 'center-text' && f.data?.css).length;
+  if (r.centered) L.push('', r.centered.length ? `✓ 自動置中 ${r.centered.reduce((a, x) => a + x.n, 0)} 處（${r.centered.map((x) => x.id).join('、')}）：已寫進動畫檔，再跑一次驗收看結果` : '沒有要自動置中的字');
+  else if (nc) L.push('', `框裡的字沒置中 ${nc} 處，工具可以直接修：同一條指令加 --fix-center`);
   const nl = nextLine(r);
   if (nl) L.push('', nl);
   return L.join('\n');
