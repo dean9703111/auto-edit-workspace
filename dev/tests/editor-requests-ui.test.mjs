@@ -94,6 +94,21 @@ test('修改單 UI：複製、開始、失敗、完成及重新編輯的狀態�
     assert.match(await page.$eval('.rq-item.done', (el) => el.textContent), /已重做並通過 build、audit/);
     assert.match(await page.$eval('#rqLists', (el) => el.textContent), /r1（2026-11-19 12:00）改了 1 段/);
     await page.waitForFunction(() => document.querySelector('[data-rq="tab"][data-tab="done"]')?.textContent === '已改完（1）');
+    // 112 已改完記住捲到哪：切去待改再切回來還在原本的位置（待改照舊從最上面）；每一列有「✎ 再調整」：切到待改、選好那段、游標在描述
+    const top = () => page.$eval('#rqBody', (el) => el.scrollTop);
+    await page.evaluate(() => { const el = document.querySelector('#rqBody'); el.style.maxHeight = '40px'; el.scrollTop = 30; });
+    assert.equal(await top(), 30, '這個測試要捲得動');
+    await tab('pend');
+    assert.equal(await top(), 0);
+    await tab('done');
+    assert.equal(await top(), 30, '切回已改完：回到原本的位置');
+    assert.deepEqual(await page.$$eval('.rq-item.done .acts button', (L) => L.map((el) => el.textContent)), ['▶ 看結果', '✎ 再調整', '↩ 用上一版']);
+    await page.evaluate(() => document.querySelector('.rq-item.done [data-rq="again"][data-id="s01"]').click());
+    await page.waitForFunction(() => document.activeElement?.id === 'rqNote');
+    assert.deepEqual(await page.evaluate(() => [document.querySelector('[data-rq="tab"].on').dataset.tab, document.querySelector('#rqTop').dataset.id, document.querySelector('#rqTop').hidden, window.__editor.selection?.id]), ['pend', 's01', false, 's01']);
+    await tab('done');
+    assert.equal(await top(), 30, '按再調整離開的也記得');
+    await page.evaluate(() => { document.querySelector('#rqBody').style.maxHeight = ''; });
     // 改了需求後，舊批次的完成／生成狀態不再套到新需求。
     await tab('pend');
     await page.evaluate(() => window.__editor.select({ kind: 'item', id: 's01' }));

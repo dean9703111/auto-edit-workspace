@@ -4488,7 +4488,9 @@ function rqTopHtml(id) {
 // 三個分頁（待改／生成中／已改完）：貼齊面板上緣、三格等寬，一次只列一種，不用往下捲找（作者：要往下滑不好操作、要貼合上方不要懸浮）
 // 「這段想改」的編輯區只在待改分頁；從「✎ 寫進修改單」這類入口進來切回待改；記住上次看的分頁
 let rqTab = (() => { try { return ['pend', 'gen', 'done'].includes(localStorage.getItem('editor-requests-tab')) ? localStorage.getItem('editor-requests-tab') : 'pend'; } catch { return 'pend'; } })();
-function rqSetTab(k) { rqTab = k; try { localStorage.setItem('editor-requests-tab', k); } catch { /* 只是記住分頁 */ } }
+// 112 「已改完」記住捲到哪：切去待改寫一段、再切回來要在原本的位置（作者：很常不滿意，要來回切）。待改、生成中照舊回最上面
+let rqDoneTop = 0;
+function rqSetTab(k) { if (rqTab === 'done' && !$('#requests').hidden) rqDoneTop = $('#rqBody').scrollTop; rqTab = k; try { localStorage.setItem('editor-requests-tab', k); } catch { /* 只是記住分頁 */ } }
 function rqTabsHtml() {
   const tabs = [['pend', '待改', rqPending().length], ['gen', '生成中', app.requests.filter(rqGenerating).length], ['done', '已改完', rqRoundRows().length]];
   return tabs.map(([k, t, n]) => `<button role="tab" data-rq="tab" data-tab="${k}" class="${k === rqTab ? 'on' : ''}" aria-selected="${k === rqTab}">${t}（${n}）</button>`).join('');
@@ -4527,10 +4529,12 @@ function rqRoundHtml(cur) {
     const tag = x.kind === 'new' ? '<span class="chip-t">新的段</span>' : x.kind === 'removed' ? '<span class="chip-t">拿掉了</span>'
       : x.state === 'reverted' ? `<span class="rq-sent reverted" role="status">已退回 ${esc(x.before)}</span>` : x.state === 'later' ? '<span class="rq-sent" role="status" data-tip="這一輪之後又改過（剪輯台或 AI）">之後又改過</span>' : '';
     const see = i ? `<button class="small ghost" data-rq="result" data-id="${esc(x.id)}" data-tip="切到完成影片預覽，跳到這段開頭">▶ 看結果</button>` : '';
+    // 112 不滿意：切到待改分頁、選好這段，直接寫想再怎麼調（寫了就是一筆新的待改）
+    const again = i ? `<button class="small ghost" data-rq="again" data-id="${esc(x.id)}" data-tip="還不滿意：切到「待改」寫這段想再怎麼調（寫了就進待改）">✎ 再調整</button>` : '';
     const use = x.kind !== 'changed' || x.state === 'gone' || x.state === 'unknown' ? ''
       : x.state === 'reverted' ? btn(x, x.after, `↪ 改回 ${esc(R.round)} 的版本`, `換回 ${R.round} 改的那一版（${x.after}）`)
       : btn(x, x.before, '↩ 用上一版', `不採納 ${R.round} 的修改：換回改之前的 ${x.before}（現在的樣子會存成一版，可以再改回來；背景跑 build、audit 約 1 分鐘）`);
-    return `<li class="rq-item done${x.state === 'reverted' ? ' reverted' : ''}${x.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(x.id)}</b><span class="lab">${lab}</span>${tag}${see}${use}</div><div class="what" data-tip="${esc(x.note)}">${esc(x.note)}</div></li>`;
+    return `<li class="rq-item done${x.state === 'reverted' ? ' reverted' : ''}${x.id === cur ? ' cur' : ''}"><div class="h"><b>${esc(x.id)}</b><span class="lab">${lab}</span>${tag}</div><div class="what" data-tip="${esc(x.note)}">${esc(x.note)}</div>${see || use ? `<div class="acts">${see}${again}${use}</div>` : ''}</li>`;
   };
   return `<p class="ip-note">${esc(R.round)}${R.time ? `（${esc(R.time)}）` : ''}改了 ${R.rows.length} 段。不採納就按「↩ 用上一版」：換回這一輪改之前的樣子，現在的樣子會留著，可以再改回來。${why ? `<br>${esc(why)}。` : ''}${R.listError ? `<br>讀不到各段的版本，先不能換：${esc(R.listError)}` : ''}</p><ul class="rq-list">${R.rows.map(row).join('')}</ul>`;
 }
@@ -4642,7 +4646,16 @@ function onRqClick(e) {
   if (act !== 'clear') rqClearArm = false;
   if (act === 'use') { rqUse(b); return; }
   if (rqUseArm) { rqUseArm = ''; renderRequests(); }
-  if (act === 'tab') { rqSetTab(b.dataset.tab); $('#rqBody').scrollTop = 0; renderRequests(); if (rqTab === 'done') loadRound(); return; }
+  if (act === 'tab') { rqSetTab(b.dataset.tab); renderRequests(); $('#rqBody').scrollTop = rqTab === 'done' ? rqDoneTop : 0; if (rqTab === 'done') loadRound(); return; }
+  if (act === 'again') {
+    const it = app.itemsView.find((x) => x.id === b.dataset.id);
+    if (!it) { toast('找不到這段（可能被 AI 改名或刪掉了）', 'warn'); return; }
+    rqSetTab('pend');
+    app.select({ kind: it.type === 'media' ? 'media' : 'item', id: it.id }); app.seek(it.start + 0.05); timeline.ensureVisible(it.start, false);
+    $('#rqBody').scrollTop = 0;
+    setTimeout(() => $('#rqNote')?.focus(), 20);
+    return;
+  }
   if (act === 'tag') {
     const id = $('#rqTop').dataset.id, t = b.dataset.t;
     if (!id) return;
