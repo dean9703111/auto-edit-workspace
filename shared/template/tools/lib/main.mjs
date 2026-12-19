@@ -255,7 +255,7 @@ const FX_BG = { dark: '#232733', light: 'var(--fx-light-bg, #f3efe6)', accent: '
 //   { kind: 'seg', id, keepFootage }  只放這一段（含它的子母畫面與音效）；透明底、沒有字幕、角標、主軌聲音、剪輯台過黑／淡入淡出；
 //                                      keepFootage＝側邊欄段（講者被推到右邊）連底片一起放（靜音），剪映疊上去才對得起來
 //   { kind: 'main' }                  主軌：只有底片＋人聲＋剪輯台（跳接放大、過黑、淡入淡出、使用者自己加的音效）＋片尾配樂；沒有情境、字幕、角標、段落音效
-export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, tail = null, userSfx = [], retakes = [] }) {
+export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, tail = null, userSfx = [], retakes = [], holds = [] }) {
   const C = canvas || CANVAS.landscape, portrait = C.format === 'portrait', W = C.W, H = C.H;
   const segCut = cut?.kind === 'seg', mainCut = cut?.kind === 'main';
   // 027 講者位置：面板在右時底片往左移；容器帶 data-panel-side／data-card-side，kit/scene.css、scene-motion.js 照它鏡像（預設在左時不加屬性，輸出和以前一樣）
@@ -313,9 +313,10 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     tl.push(`tl.fromTo('#tx${k}a', { x: ${a0} }, { x: ${a1}, duration: ${dur}, ease: 'expo.inOut' }, ${n3(at)});`);
     tl.push(`tl.fromTo('#tx${k}b', { x: ${b0} }, { x: ${b1}, duration: ${dur}, ease: 'expo.inOut' }, ${n3(at)});`);
   };
-  // 換卡不換景的連鎖（x04→x05→x06）：前一張要疊在後一張上面，z 往後遞減（只有 DOM 順序時後一張會蓋住前一張的退場）
+  // 換卡不換景（x04→x05→x06）：退場那 0.3 秒前一張要疊在後一張上面（只有 DOM 順序時後一張會蓋住前一張的退場）→ 到退場那一刻才墊高一層。
+  // 108：以前整段都墊、一段比一段高，連續 11 段以上就蓋過講者小視窗（z 40），小視窗裡沒有人（ppa-01-1 3:14–3:39）
   const byId = new Map(list.map((x) => [x.id, x]));
-  const swapDepth = (it) => { let n = 0; for (let x = it; x?.txOut === 'swap'; x = byId.get(x.seamTo)) n++; return n; };
+  const swapZ = (it) => Math.max(it.z, byId.get(it.seamTo)?.z ?? 0) + 1;
   const EDGE = 110.4;   // 新畫面的左緣跟著細帶右緣：起點 2120px＝畫面寬的 110.4%（細帶 2070＋48，留 2px）
   // 直式：舞台縮放的幕（FR-022／023）；字卡動態 bg none 縮到下面一點、不墊底
   const stageOf = (it) => {
@@ -381,9 +382,9 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       if (bd) hosts.push(`  <div id="bd-${it.id}" class="clip" data-start="${n3(it.s)}" data-duration="${n3(d + pushOut + tailExt)}" data-track-index="${track++}" style="position:absolute;left:0;top:0;width:${W}px;height:${H}px;background:${it.type === 'fx' ? FX_BG[it.bg] : it.key === 'chapter' ? 'var(--sc-ch-bg)' : 'var(--sc-fs-bg)'};z-index:${it.z - 1}${pushed ? '; translate: 0 var(--ty, 0px)' : ''}"></div>`);
       const [hw, hh] = portrait && !st ? [W, H] : [1920, 1080];
       hosts.push(`  <div id="el-${it.id}" data-composition-id="${it.compId}" data-composition-src="${it.file}"${varAttr}
-       data-start="${n3(it.s)}" data-duration="${n3(d + swapOut + pushOut + diveOut + tailExt)}" data-track-index="${track++}" data-width="${hw}" data-height="${hh}"${it.prev ? ` data-prev="${it.prev}"` : ''}${sideAttr(it)}${st ? ` ${st.attr}` : ''} style="z-index:${it.z + swapDepth(it)}${st ? `; ${st.css}` : ''}${motionCss}"${wideOf(it, pieces) ? ' data-wide' : ''}></div>`);   // 沒有小視窗的全畫面段用全寬版型（kit widen）
+       data-start="${n3(it.s)}" data-duration="${n3(d + swapOut + pushOut + diveOut + tailExt)}" data-track-index="${track++}" data-width="${hw}" data-height="${hh}"${it.prev ? ` data-prev="${it.prev}"` : ''}${sideAttr(it)}${st ? ` ${st.attr}` : ''} style="z-index:${it.z}${st ? `; ${st.css}` : ''}${motionCss}"${wideOf(it, pieces) ? ' data-wide' : ''}></div>`);   // 沒有小視窗的全畫面段用全寬版型（kit widen）
       // 045：幕自己的底是不透明的，裝飾要疊在幕上面才看得到整條；只畫在平台介面區（y 0–240），內容不會排到那裡
-      if (bdTop) hosts.push(`  <div id="bdt-${it.id}" class="clip bd-top" data-layout-ignore data-start="${n3(it.s)}" data-duration="${n3(d + pushOut + tailExt)}" data-track-index="${track++}" style="z-index:${it.z + swapDepth(it)}${pushed ? '; translate: 0 var(--ty, 0px)' : ''}"></div>`);
+      if (bdTop) hosts.push(`  <div id="bdt-${it.id}" class="clip bd-top" data-layout-ignore data-start="${n3(it.s)}" data-duration="${n3(d + pushOut + tailExt)}" data-track-index="${track++}" style="z-index:${it.z}${pushed ? '; translate: 0 var(--ty, 0px)' : ''}"></div>`);
       // 人物去背層（lib/matte.mjs）：這一段的講者（帶透明通道）疊在動畫上面，動畫就在講者後面；外層 div 不帶時間屬性（影片本身的 opacity 會被框架蓋掉）
       if (it.matte?.file) hosts.push(`  <div id="matte-${it.id}" data-layout-ignore style="position:absolute;left:0;top:0;width:${W}px;height:${H}px;z-index:${it.z + 1};pointer-events:none${it.matte.clip ? `;clip-path:${it.matte.clip}` : ''}">
     <video id="mattev-${it.id}" src="${base}${it.matte.file}" data-start="${n3(it.s)}" data-duration="${n3(d)}" data-media-start="${n3(Math.max(0, it.s + (test ? t0 : 0) - it.start))}" data-track-index="${track++}" muted playsinline style="position:absolute;left:0;top:0;width:${W}px;height:${H}px"></video>
@@ -391,7 +392,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       if (it.txIn === 'dive') {
         // 窗的位置、大小：播放到這一格才量前一段（diveAt，PUNCH_AIM_JS）；窗框是另一層，墊在新的一頁下面
         const aId = diveFrom?.id, at = diveFrom ? n3(r3(diveFrom.e - diveFrom.s)) : '0', q = (k) => `() => diveAt('${aId}', ${at}).${k}`;
-        hosts.push(`  <div id="dvr-${it.id}" class="clip" data-layout-ignore data-start="${n3(it.s)}" data-duration="${n3(V2TX.dive)}" data-track-index="${track++}" style="position:absolute;left:calc(var(--dx, 960px) - var(--dR, 0px));top:calc(var(--dy, 470px) - var(--dR, 0px));width:calc(2 * var(--dR, 0px));height:calc(2 * var(--dR, 0px));border-radius:50%;${DIVE.ring};z-index:${it.z + swapDepth(it)};pointer-events:none"></div>`);
+        hosts.push(`  <div id="dvr-${it.id}" class="clip" data-layout-ignore data-start="${n3(it.s)}" data-duration="${n3(V2TX.dive)}" data-track-index="${track++}" style="position:absolute;left:calc(var(--dx, 960px) - var(--dR, 0px));top:calc(var(--dy, 470px) - var(--dR, 0px));width:calc(2 * var(--dR, 0px));height:calc(2 * var(--dR, 0px));border-radius:50%;${DIVE.ring};z-index:${it.z};pointer-events:none"></div>`);
         const targets = [`#el-${it.id}`, `#dvr-${it.id}`, ...(diveFrom ? [`#el-${aId}`] : [])].join(', ');
         tl.push(`tl.set('${targets}', { '--dx': ${q('x')}, '--dy': ${q('y')} }, ${n3(it.s)});`);
         tl.push(`tl.fromTo('#el-${it.id}, #dvr-${it.id}', { '--dR': ${q('r0')}, '--dk': ${DIVE.from} }, { '--dR': ${q('r1')}, '--dk': 1, duration: ${V2TX.dive}, ease: '${DIVE.ease}', immediateRender: false }, ${n3(it.s)});`);
@@ -401,6 +402,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
       if (it.txIn === 'push') tl.push(`tl.fromTo('${sel}', { '--ty': '${H}px' }, { '--ty': '0px', duration: ${V2TX.push}, ease: 'expo.out', immediateRender: false }, ${n3(it.s)});`);
       if (pushOut > 0) tl.push(`tl.fromTo('${sel}', { '--ty': '0px' }, { '--ty': '-${H}px', duration: ${pushOut}, ease: 'expo.out', immediateRender: false }, ${n3(it.e)});`);
       if (swapOut > 0) {
+        tl.push(`tl.set('#el-${it.id}', { zIndex: ${swapZ(it)} }, ${n3(it.e)});`);
         tl.push(`tl.fromTo('#el-${it.id}', { clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: '${SWAP_KEEP}', duration: 0.001, ease: 'none', immediateRender: false }, ${n3(it.e)});`);
         tl.push(`tl.fromTo('#el-${it.id}', { clipPath: '${SWAP_KEEP}' }, { clipPath: '${SWAP_GONE}', duration: ${swapOut}, ease: 'power2.in', immediateRender: false }, ${n3(it.e + 0.001)});`);
       }
@@ -420,7 +422,9 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     <video id="pipv-${it.id}${p.sfx}" src="${base}assets/rough.mp4" data-start="${n3(p.s)}" data-duration="${n3(p.d)}" data-media-start="${n3(p.ms)}"${p.rate ? ` data-playback-rate="${p.rate}"` : ''}
            data-track-index="${vTrack}" muted playsinline style="left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px"></video>${pTail ? `
     <video id="pipt-${it.id}${p.sfx}" src="${base}${tail.file}" data-start="${n3(p.s + p.d)}" data-duration="${n3(pTail)}"
-           data-track-index="${track++}" muted playsinline style="left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px"></video>` : ''}
+           data-track-index="${track++}" muted playsinline style="left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px"></video>` : ''}${holds.map((x) => [x, Math.max(r3(x.s - t0), p.s), Math.min(r3(x.e - t0), p.s + p.d)]).filter(([, s, e]) => e - s > 1e-3).map(([x, s, e]) => `
+    <img id="pipv-${it.id}${p.sfx}-${x.id}" class="clip" src="${base}${x.file}" alt="" data-start="${n3(s)}" data-duration="${n3(e - s)}" data-track-index="${track++}"
+           style="position:absolute;left:${ps.left}px;top:${ps.top}px;width:${ps.width}px;height:${ps.height}px">`).join('')}
   </div>
   ${frame}`);
       const [P, F] = ids(p);
@@ -663,6 +667,11 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     }
     footVideo = v.join('\n');
   }
+  // 107 換章前的定格：講完那一格蓋在底片上（同一層，跟著一起位移、縮放）
+  if (!segCut) for (const x of holds) {
+    const s = Math.max(x.s, t0), e = Math.min(x.e, t0 + DUR);
+    if (e - s > 1e-3) footVideo += `\n    <img id="hold-${x.id}" class="clip" src="${base}${x.file}" alt="" data-start="${n3(s - t0)}" data-duration="${n3(e - s)}" data-track-index="${track++}">`;
+  }
   // 側邊欄段的底片只是畫面：聲音留給主軌
   if (segCut && footVideo) footVideo = footVideo.replace(/ data-has-audio="true"/g, ' muted');
   const capTrack = captions ? track++ : null;
@@ -684,7 +693,7 @@ ${cueScript}${portrait ? `  ${regionsScript(C)}\n` : ''}  <script src="${base}ki
     ${segCut ? 'html, ' : ''}body { margin: 0; background: ${bgColor}; }
     #${rootId} { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; background: ${bgColor}; }
     #footage { position: absolute; inset: 0; z-index: 0; }
-${footCss}    #footage video { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; object-fit: cover; }
+${footCss}    #footage video${holds.length ? ', #footage img' : ''} { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; object-fit: cover; }
 ${portrait ? `    /* 講者面板 x 0–1080、y 900–1920（lib/canvas.mjs 的 pip.box，決定 1：分割線 y 900） */
     .pip { position: absolute; left: ${PB[0]}px; top: ${PB[1]}px; width: ${PB[2]}px; height: ${PB[3]}px; overflow: hidden; z-index: 40; }`
     : `    /* 子母畫面本體 x ${PB[0]}–${PB[0] + PB[2]}、y ${PB[1]}–${PB[1] + PB[3]}（${PB[2]}×${PB[3]}，4:3），和 lib/media.mjs 的 PIP_ZONE、pip-frame.png 同一組數字 */

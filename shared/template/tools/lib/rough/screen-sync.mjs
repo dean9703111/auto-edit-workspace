@@ -7,6 +7,7 @@ import { probeMedia } from '../ff.mjs';
 import { writeAtomic } from '../atomic.mjs';
 import { markStep } from '../progress.mjs';
 import { waitKeep, parseCutsMd, readV1 } from './cuts.mjs';
+import { padFrames } from '../transcript-map.mjs';
 import { r3, posixRel, posix, fmtC, backupPath } from './util.mjs';
 
 // ---------- 邊錄邊講的螢幕錄影：初剪後把錄影畫面蓋回主軌（screen-sync）----------
@@ -27,7 +28,7 @@ export function screenSegments(clips, v1, fps, waits = []) {
       if (l && l.src === c.file && Math.abs(l.to - from) < 1e-6 && Math.abs(l.in + (l.to - l.from) - inn) < 1e-3) { l.to = to; l.mainTo = y; }
       else out.push({ src: c.file, from, to, in: inn, mainFrom: x, mainTo: y });
     }
-    acc += b - a;
+    acc += b - a + padFrames(v1, e) / fps;
   }
   const segs = [];
   out.forEach((x, i) => {

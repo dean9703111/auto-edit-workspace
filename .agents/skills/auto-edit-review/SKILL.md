@@ -122,6 +122,7 @@ node shared/template/tools/versions.mjs site --project projects/<專案>
 | 預覽網址打不開、`✖ 剪輯沒有啟動成功` | `editor.mjs --status`，沒開就重開；還是不行讀它印的 log 最後幾行 | 停下來回報 log 原文 |
 | 完成影片預覽按鈕是灰的 | 看按鈕提示：還沒 build 就跑 build；找不到播放器就在根目錄 `npm install`，再 `--stop` 後重開 | 停下來回報 |
 | audit `✖ … 綁句失敗`、`未定位頂層`、`標題壓到內容` | 把那幾行原文交回做那段的子代理；模板動畫就是 slots 字太多，縮文案 | 停下來回報 |
+| `字幕沒對上聲音：#…`（build ⚠、qc final ✖），或使用者說字幕和聲音沒對上 | `node shared/template/tools/media.mjs srt-check --project projects/<專案> --fix`（字幕和逐字稿的時間一起改、文字不動、會備份），再跑 `finish` | 停下來回報那一行原文 |
 | `✖ 文字對時：… 才講到 → beats.keyAt 寫 "#20@到電腦"` | 先跑 `node shared/template/tools/build.mjs --project projects/<專案> --autofix --only <這輪改的段>`（工具照 → 自動改，改不好會退回；一定要加 `--only`：別段是使用者在剪輯台改過的，不能動），剩下的照 → 一則一則改；⚠ 也照改（USAGE-reference.md R2.8） | 停下來回報那幾則原文 |
 | `✖ work/rough.mp4 在 … 是全黑，但素材沒有純聲音檔 → 初剪壞了…` | 不要改 plan.json 繞過；照訊息跑 `verify-rough`，照它印的重做初剪 | 停下來回報 |
 | `⚠ build 會停下來：瘦臉底片不是最新的（…）→ 先跑 … look.mjs run …` | 照它的 → 跑 `look.mjs`，再跑一次 | 停下來回報 |

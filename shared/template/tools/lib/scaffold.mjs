@@ -60,8 +60,8 @@ function splitTitle(title) {
   return m ? { name: m[1].trim(), sub: m[2].trim() } : { name: body, sub: '' };
 }
 
-export function chapterSegments(chapters, cues, { videoDur = 0, scenes = [] } = {}) {
-  const useCard = videoDur >= CHAPTER_MIN_VIDEO;
+export function chapterSegments(chapters, cues, { videoDur = 0, scenes = [], sectionChapters = false } = {}) {
+  const useCard = sectionChapters || videoDur >= CHAPTER_MIN_VIDEO;   // 106 ### 也當章節的專案：不分長短都用 01
   const byKey = (k) => scenes.find((s) => s.key === k);
   const warn = [];
   const fit = (scene, slot, text, label) => {
@@ -313,7 +313,7 @@ export function renderCommon(input) {
   L.push(`- 版式：${format?.label ?? '—'}；長度 ${clock(videoDur)}（${cues.length} 句字幕），分成 ${parts.length} 份寫`);
   L.push(`- 主軌：${kinds || (hasCamera ? '有講者' : '只有聲音')}${hasCamera ? '' : '。**沒有講者**：沒有疊加、子母畫面，每一段都要有畫面（media 或不透明全幕），全畫面段自動用全寬版型；字卡（06–15）只有 15 金句、09 QA、06 一般字卡、11 總結能用（build 自動換成整張畫面的全幕版，照樣寫），其他不能用'}`);
   if (hasCamera) L.push(`- 講者框：${plan.speakerBox ? JSON.stringify(plan.speakerBox) : '還沒有 → 先跑 qc.mjs speaker --write'}；構圖：${plan.frame ? JSON.stringify(plan.frame) : '不裁切'}`);
-  L.push(`- 章節：${videoDur >= CHAPTER_MIN_VIDEO ? `滿 ${CHAPTER_MIN_VIDEO} 秒，章節起點用 01 章節轉場（業配段不放）` : `不到 ${CHAPTER_MIN_VIDEO} 秒，不用 01；章節第一句放一段 02 章節角標（綁那句到下一句，例 \`#1\`–\`#2e\`）`}；\`chNN.md\` 有「章節段」就照第 7 節貼，不用自己寫。01、02 是情境代號，不是章號（章號寫在章節段的 \`slots.num\`，第一章是 01）；之後角標 build 自動常駐，不用再排；講稿沒有 \`##\` 章名就自己取 ≤ 10 字的章名，寫進 decide`);
+  L.push(`- 章節：${input.sectionChapters ? '講稿的 `##`、`###` 都是章節，每一個起點都用 01 章節轉場' : videoDur >= CHAPTER_MIN_VIDEO ? `滿 ${CHAPTER_MIN_VIDEO} 秒，章節起點用 01 章節轉場（業配段不放）` : `不到 ${CHAPTER_MIN_VIDEO} 秒，不用 01；章節第一句放一段 02 章節角標（綁那句到下一句，例 \`#1\`–\`#2e\`）`}；\`chNN.md\` 有「章節段」就照第 7 節貼，不用自己寫。01、02 是情境代號，不是章號（章號寫在章節段的 \`slots.num\`，第一章是 01）；之後角標 build 自動常駐，不用再排；講稿沒有 \`##\` 章名就自己取 ≤ 10 字的章名，寫進 decide`);
   const sp = input.speaker;
   if (input.hasCamera) L.push(sp?.state === 'set' ? `- 講者：${sp.name}（14 講者介紹一集只排一次，只有第一份排，綁自我介紹那幾句；name、titles 不用寫，自動帶入）` : sp?.state === 'off' ? '- 講者：使用者不要講者介紹，不要排 14' : '- 講者：還沒設定。14 講者介紹一集只排一次，只有第一份排，綁自我介紹那幾句；name、titles 不要寫也不要編（設定後自動帶入），在 decide 寫「講者姓名、頭銜待確認」');
   L.push(`- 素材：螢幕錄影 ${assets.screen} 支、圖片 ${assets.images} 張${assets.screen || assets.images ? '（第 5 節）' : ''}`);
@@ -360,7 +360,7 @@ export function renderCommon(input) {
   L.push('每一章寫一份 `work/drafts/chNN.json`，`story` 每段都要有（分鏡表由工具從這裡產生，不用另外寫）：', '');
   L.push('```json', '{"chapter":"03","segments":[{"id":"s0301","scene":"key-point","from":"#N","to":"#Me","anchor":"…","slots":{"key":"…"},"beats":{"keyAt":"#N@詞"},"story":{"say":"講解在講什麼","why":"為什麼這樣呈現"}}],"icons":{"剪輯清單":"scissors"},"quotes":[{"n":42,"text":"原句","card":"卡上文字（≤ 14 字）","mood":"正"}],"moods":[{"at":"#N@詞","kind":"pain"},{"at":"#M@詞","kind":"turn","zoom":true}],"decide":["拿不定、要使用者決定的事"]}', '```', '');
   L.push('骨架由 `--outline` 產生，你填 `<…>` 和 `#N@詞`；寫 `auto` 的格子和其他欄位原樣留著。`chNN.md` 有「章節段」就原樣貼進 segments 最前面（再跑 `--outline` 會洗掉，要重貼）。', '');
-  L.push('- **畫面上的字**：`<≤N 字>` 是上限。卡上的字用字幕原詞時，時間寫 `auto` 的格子工具會自己找到講到它的地方；改寫過的（字幕沒有這幾個字）就寫 `#N@詞`（那句字幕裡連續的 2–4 個字）。清單、條列每一項把最該記住的詞包成 `**詞**`（主色，每項最多 1 個）。', '- **金句**寫 `quotes`（每份最多 2 則，挑最像翻轉句的），不另外排成金句字卡的段：使用者在分鏡表勾了才上。那幾句照常排在一般的段裡。`mood` 寫 正、負、中 其中一個。', '- `story.why` 工具先填了那個模板的用途，有更貼切的理由再改；`story.say` 寫這段在講什麼。', '- **圖示**寫中文常見的（手機、電腦…）工具會換成英文；同一個東西全集用同一個，對應寫在 `icons`。要查名稱：`--icons 手機,雲端`。');
+  L.push('- **畫面上的字**：`<≤N 字>` 是上限。卡上的字用字幕原詞時，時間寫 `auto` 的格子工具會自己找到講到它的地方；改寫過的（字幕沒有這幾個字）就寫 `#N@詞`（那句字幕裡連續的 2–4 個字）。清單、條列、對照每一項把最該記住的詞包成 `**詞**`（主色，每項最多 1 個）。畫面上的提示詞要有標點。流程從左往右、照講的順序排；對照兩邊都要有內容。', '- **金句**寫 `quotes`（每份最多 2 則，挑最像翻轉句的），不另外排成金句字卡的段：使用者在分鏡表勾了才上。那幾句照常排在一般的段裡。`mood` 寫 正、負、中 其中一個。', '- `story.why` 工具先填了那個模板的用途，有更貼切的理由再改；`story.say` 寫這段在講什麼。', '- **圖示**寫中文常見的（手機、電腦…）工具會換成英文；同一個東西全集用同一個，對應寫在 `icons`。要查名稱：`--icons 手機,雲端`。');
   L.push(`- **情緒點寫 \`moods\`**：音效照講者的情緒放，不照模板。挑講者情緒最強的那個詞，寫 \`{ "at": "#N@詞", "kind": "…" }\`，\`kind\` 只有五種：${Object.entries(MOOD_KINDS).map(([k, v]) => `\`${k}\` ${v.zh}（${v.sound}）`).join('、')}。約每分鐘 1 個（\`chNN.md\` 寫了這一份要幾個），數量上限、秒數工具處理。金句、反轉、數字落定那一下可以加 \`"zoom": true\`（講者畫面爆衝推近，約每分鐘最多 1 次），只在講者露臉的時候有效。`, '');
 
   L.push('## 8. 這裡沒寫才去查', '');
@@ -535,7 +535,7 @@ export function renderPart(part, input) {
     L.push(`章節段（不寫進大綱；骨架產生後原樣貼進 segments${chs.length > 1 || chs[0].chapterN !== part.firstN ? '，照句號排在那一章第一段前面' : ' 最前面'}，之後再跑 \`--outline\` 會洗掉，要重貼。那一章第一段的 \`from\` 寫同一句；章節空檔工具會處理，不用查）：`, '', '```json');
     const warn = [];
     chs.forEach((c, k) => {
-      const seg = chapterSegments([{ n: c.chapterN, title: c.sub ? `${c.title}：${c.sub}` : c.title }], cues, { videoDur, scenes });
+      const seg = chapterSegments([{ n: c.chapterN, title: c.sub ? `${c.title}：${c.sub}` : c.title }], cues, { videoDur, scenes, sectionChapters: input.sectionChapters });
       L.push(JSON.stringify({ ...seg.segs[0], id: `c${part.code}${k ? String.fromCharCode(97 + k) : ''}`, slots: { ...seg.segs[0].slots, num: String(c.chapter).padStart(2, '0') } }));
       warn.push(...seg.warn);
     });

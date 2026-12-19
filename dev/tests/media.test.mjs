@@ -271,7 +271,7 @@ test('enter／exit "whip"：0.3 秒橫向甩進（右邊來、expo.out）、甩�
   assert.match(h, /tl\.set\('#el-m05', \{ filter: 'none' \}, 5\.3\);/);
   assert.match(h, /tl\.fromTo\('#el-m05', \{ x: 0, scaleX: 1, filter: 'blur\(0px\)' \}, \{ x: -1920, scaleX: 1\.15, filter: 'blur\(24px\)', duration: 0\.3, ease: 'expo\.in', immediateRender: false \}, 12\.7\);/);
   assert.doesNotMatch(h, /M\.grow\('#mgr-m05'/, 'whip 不從小視窗長出');
-  assert.match(h, /tl\.fromTo\('#pip-m05, #pipf-m05', \{ opacity: 0 \}, \{ opacity: 1, duration: 0\.4, ease: 'sine\.out' \}, 5\);/, '小視窗原地淡入');
+  assert.match(h, /tl\.fromTo\('#pip-m05, #pipf-m05', \{ opacity: 0 \}, \{ opacity: 1, duration: 0\.4, ease: 'sine\.out' \}, 5\.3\);/, '小視窗原地淡入，等甩鏡 0.3 秒進場完才出現（101）');
   assert.doesNotMatch(h, /tl\.fromTo\('#pip-m05', \{ x: /, '講者不整張飛過去（會蓋住甩鏡）');
   assert.doesNotMatch(h, /id="sfx-m05"/, '切到錄影不配音效');
   assert.match(r.stdout, /m05｜media 操作示範\.mp4｜0:05\.00–0:13\.00｜8s｜—/);
@@ -651,7 +651,7 @@ test('標註的 ✖／⚠ 訊息：每則都照契約原文、帶「→」改法
   assert.doesNotMatch(w3, /STEP 膠囊|步驟標籤「/);
   const j3b = run([m({ marks: [{ at: '+0', until: '+3', box: [0, 0, 40, 20] }], steps: [{ at: '+0', text: '第一步' }] })]);
   assert.doesNotMatch(j3b.warnings.join('\n'), /STEP 膠囊|步驟標籤「/, '貼著紅框就不會壓到');
-  assert.deepEqual(j3b.items.find((x) => x.id === 'm01').out.annotations.steps[0].tag, { side: 'bottom', target: 'marks[0]', box: [208, 67, 446, 147] });
+  assert.deepEqual(j3b.items.find((x) => x.id === 'm01').out.annotations.steps[0].tag, { side: 'bottom', target: 'marks[0]', box: [214, 67, 452, 147] });   // 110 紅框貼著錄影左邊 → 往裡收 6px，標籤跟著
   // 有小節角標（sections）：橫式錄影段右上角露出角標（步驟標籤擺位置時避開）；紅框在角標底下 ⚠
   const tag = { id: 'c01', scene: 'chapter-tag', from: '#1', to: '#1e', slots: { num: '01', name: '測試' } };
   const j3c = run([tag, m({ marks: [{ at: '+0', until: '+3', box: [0, 0, 40, 20] }, { at: '+3.2', until: '+5', box: [600, 30, 40, 20] }], steps: [{ at: '+0', text: '第一步' }] })],
@@ -932,9 +932,11 @@ test('直式：16:9 與 9:16 錄影放進上半資訊面板（y 240–900）；�
   assert.equal(b.r.json.view, undefined, '直的錄影不加 view');
   assert.equal(b.errs.length, 1);
   assert.match(b.errs[0], /callouts\[0\] 的卡片放 right 會.*壓到右側平台按鈕區（x 940–1080、y 840–1440）.*→ 改 "side": "(left|top|bottom)"（放得下）/);
-  // 紅框推到講者面板上（cover 的下緣）→ ⚠ 壓到下半的講者面板
+  // 紅框貼著 cover 的下緣（線會畫到講者面板上）→ 110 收進面板上面，不用再 ⚠
   const c = run({ id: 'v03', type: 'media', src: 'assets/screen/橫錄.mp4', fit: 'cover', marks: [{ at: '+0.5', until: '+2', box: [400, 700, 200, 20] }] });
-  assert.ok(c.warns.some((x) => /marks\[0\] 壓到下半的講者面板（畫面 y > 900）→/.test(x)), c.warns.join('\n'));
+  const cr = c.it.media.marks[0].rect;
+  assert.deepEqual(c.it.media.kept, ['marks[0]']);
+  assert.ok(cr[1] + cr[3] + 2 <= 900 && !c.warns.some((x) => /講者面板/.test(x)), `紅框 ${cr}\n${c.warns.join('\n')}`);
 });
 
 test('kit/media.js 放大鏡：補間目標是 canvas 元素（目標是普通物件時 HyperFrames renderSeek 後畫面不再更新）；任何 seek 都畫對那一格', async () => {

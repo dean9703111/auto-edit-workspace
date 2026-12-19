@@ -100,3 +100,23 @@ test('089 排版面：夾在中間、沒有全畫面模板的一行剛好超過 
   r[2].d = 12;
   assert.deepEqual(L.planLayout(r, opt).map((x) => x.mode), ['card', 'card', 'card', 'card', 'card']);
 });
+
+// 103：作者 2026-12-18「不管是側邊半個畫面、子母畫面、全螢幕，都至少有 10 秒以上，否則視覺跳來跳去並不舒服」
+test('103 每一種畫面至少停 10 秒：兩段中間露出講者的空檔、沒有小視窗的短錄影、片尾空檔都報；章節幕不算、只有聲音的區間跳過、片尾 1 秒收尾不報', () => {
+  const seg = (id, start, end, mode, win) => ({ id, start, end, mode, win });
+  // ppa-01-1 改之前的片尾：x0511 講完講者滿版 3 秒、下個單元 6.2 秒
+  const before = L.stayFindings([seg('x0510', 560, 607, 'pip'), seg('x0511', 607.2, 618.9, 'pip'), seg('x0512', 621.9, 628.1, 'pip')], { total: 628.1 });
+  assert.deepEqual(before.filter((f) => f.start > 600).map((f) => [f.ids.join(), f.secs]), [['', 0.2], ['', 3], ['x0512', 6.2]]);
+  assert.match(before[1].msg, /講者滿版只停 3 秒（x0511 和 x0512 中間的空檔，10:18–10:21），每一種畫面至少要 10 秒/);
+  assert.match(before[1].fix, /把 x0511 的 to 往後延、把 x0512 的 from 提早/);
+  // 接起來就沒事；最後 1 秒的收尾不算
+  assert.deepEqual(L.stayFindings([seg('a', 0, 40, 'card'), seg('b', 40, 60, 'pip'), seg('c', 60, 90, 'pip')], { total: 90.8 }), []);
+  // 子母畫面中間插一段沒有小視窗的短錄影：報那一段，改法是加 pip；加了就接成同一塊
+  const rec = (win) => [seg('a', 0, 20, 'card'), seg('b', 20, 50, 'pip', true), seg('m', 50, 52.6, 'pip', win), seg('c', 52.6, 80, 'pip', true)];
+  assert.deepEqual(L.stayFindings(rec(false), { total: 80 }).map((f) => [f.ids.join(), /"pip": true/.test(f.fix)]), [['m', true]]);
+  assert.deepEqual(L.stayFindings(rec(true), { total: 80 }), []);
+  // 章節幕不算一種，前後各算各的；只有聲音的區間沒有講者，不報
+  assert.deepEqual(L.stayFindings([seg('a', 0, 30, 'card'), seg('c1', 30, 32.6, null), seg('b', 32.6, 60, 'pip')], { total: 60 }), []);
+  assert.deepEqual(L.stayFindings([seg('a', 0, 30, 'card'), seg('v', 30, 35, 'pip', false), seg('b', 35, 60, 'pip', true)], { total: 60, voice: [[29, 36]] }), []);
+  assert.equal(L.RHYTHM.stay, 10);
+});

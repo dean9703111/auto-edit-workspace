@@ -23,7 +23,7 @@
 //   merge     動畫分鏡的相鄰兩拍只隔不到範例的最小拍距：後一拍改綁前一拍的詞（同一句講到的兩個東西放同一拍）；不行就前一拍改綁後一拍的詞
 //             （拍和詞的對應看這段的動畫分鏡 __sheet；寫在 at／…At 欄的才改）
 //   tail      動畫分鏡的最後一拍到段尾不夠範例的下限（最後一幕太短）：和 hold 一樣把 to 往後延（後一段 0 秒相接就一起延它的 from）
-//   whip      連續 3 張以上的圖片快切，第二張起還是硬切或淡入（055 k15）：那一段寫 "enter": "whip"（甩鏡）
+//   whip      連續 3 張以上的圖片快切，第二張起不是疊化（055 k15、108）：拿掉那一段的 enter（前後兩張自動疊化）
 // 每一處都要過：目標那一則消失、✖／⚠ 沒有多（只差秒數的算同一則）、沒有畫面的區間／#N@詞 估的個數／音效太密／音效稀疏沒變多、
 // 段數沒變少、透明字卡沒有被整張幕蓋住更久（延長、挪動不能把下一張卡的開頭藏在幕底下）。
 // 不能自動修的（#N@詞 估的、音效稀疏、蓋到講者這類要看畫面的）照舊報。
@@ -35,7 +35,7 @@ import { parseValue } from './scenes.mjs';
 import { KEEP_FIRST, SFX_RULES } from './audio.mjs';
 import { parseBeatSheets } from './audit-beats.mjs';
 
-export const KINDS = { textSync: '文字對時', overlap: '重疊', firstAt: '清單第一項比標題早', gap: '空檔', hold: '停留太短', sfx: '音效太密', merge: '拍距不足（併拍）', tail: '最後一幕太短', whip: '連續圖片甩鏡' };
+export const KINDS = { textSync: '文字對時', overlap: '重疊', firstAt: '清單第一項比標題早', gap: '空檔', hold: '停留太短', sfx: '音效太密', merge: '拍距不足（併拍）', tail: '最後一幕太短', whip: '連續圖片疊化' };
 const ORDER = Object.keys(KINDS);
 const OVERLAP_MAX = 0.5, GAP_MAX = 3, HOLD_STEP = 0.05, NEAR = 0.45, EPS = 0.002;
 
@@ -81,10 +81,12 @@ const withBags = (r) => ({ ...r, bags: { errors: bag(r.errors), warnings: bag(r.
 const countKey = (r, k) => (r.bags.errors.get(k) || 0) + (r.bags.warnings.get(k) || 0);
 
 // 改過的 plan 要比原本好：目標那一則消失、沒有多出 ✖／⚠、全片的量沒變差
-function acceptable(b, a, gone) {
+// 105：文字對時往前往後挪，旁邊的空檔常常因此不到 10 秒（103 的 ⚠）；卡片比講的晚比較嚴重，照挪，「只停 N 秒」留在報告裡讓人改
+const STAY = /^版面節奏：.*每一種畫面至少要/;
+function acceptable(b, a, gone, kind) {
   if (!gone(a, b)) return false;
   for (const [k, n] of a.bags.errors) if (n > (b.bags.errors.get(k) || 0)) return false;
-  for (const [k, n] of a.bags.warnings) if (n > (b.bags.warnings.get(k) || 0)) return false;
+  for (const [k, n] of a.bags.warnings) if (n > (b.bags.warnings.get(k) || 0) && !(kind === 'textSync' && STAY.test(k))) return false;
   const mb = metrics(b.res), ma = metrics(a.res);
   return !(ma.uncovered > mb.uncovered || ma.uncoveredLen > mb.uncoveredLen + 1e-3 || ma.approx > mb.approx
     || ma.dense > mb.dense || ma.sparse > mb.sparse || ma.items < mb.items || ma.hidden > mb.hidden + 1e-3);
@@ -323,15 +325,15 @@ function candidates(cur, opt) {
     out.push({ kind: 'merge', id: it.id, key: `mg|${it.id}|${m[2]}|late`, gone, apply: (pl) => (swapRef(segOf(pl, it.id), a, b) ? `${it.id}：第 ${m[2]} 拍併進第 ${m[3]} 拍（${fmtV(a)} 改成 ${fmtV(b)}；原本只隔 ${m[4]}s）` : null) });
   });
 
-  // whip（055 k15）：[m0109b media] 是連續 N 張快切圖片的第 k 張…進場…換圖太生硬 → 寫 "enter": "whip"
+  // whip（055 k15）：[m0109b media] 是連續 N 張快切圖片的第 k 張…進場寫 "…" → 拿掉 enter（預設就是疊化）
   each(/^\[(\S+)[^\]]*\] 是連續 \d+ 張快切圖片的第 \d+ 張/, (it, m, w) => {
     if (!it.seg || it.type !== 'media' || !ok(it.id)) return;
     const was = it.seg.enter;
     out.push({ kind: 'whip', id: it.id, key: `whip|${it.id}`, gone: msgGone(w), apply: (pl) => {
       const s = segOf(pl, it.id);
       if (!s) return null;
-      put(s, 'enter', 'whip', 'to');
-      return `${it.id}：進場${was ? `從 "${was}" ` : ''}改成 "whip"（連續圖片快切，甩鏡換圖）`;
+      delete s.enter;
+      return `${it.id}：進場拿掉 "${was}"（連續圖片快切，前後兩張疊化）`;
     } });
   });
 
@@ -378,7 +380,7 @@ export function autofixPlan(plan0, check, { only = null, keepSfx = [], passes = 
         if (!what) continue;
         tried++;
         const r = run(next);
-        if (r && acceptable(cur, r, c.gone)) { plan = next; cur = r; fixes.push({ kind: c.kind, id: c.id, what }); took = progressed = true; break; }
+        if (r && acceptable(cur, r, c.gone, c.kind)) { plan = next; cur = r; fixes.push({ kind: c.kind, id: c.id, what }); took = progressed = true; break; }
       }
       if (!took) break;
     }

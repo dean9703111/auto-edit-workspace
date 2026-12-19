@@ -283,7 +283,7 @@ test('096 螢幕錄影：紅框缺一邊寫出超出幾 px、要縮多少；出�
   };
   // 推近到左半（×2）以後，右半的框有一大段在畫面外
   const cut = run({ marks: [{ at: '+4', until: '+8', box: [400, 200, 200, 100] }], moves: [{ at: '+1', to: [0, 135, 480, 270], dur: 1 }] });
-  assert.match(cut, /marks\[0\] 的右邊超出畫面 \d+px，框線被裁掉、缺一邊 → box 的寬縮 \d+px讓整個框在畫面裡，或調整 moves/);
+  assert.match(cut, /marks\[0\] 框的東西有一截在畫面外（右邊超出 \d+px），紅框已經收進畫面裡、但框不到整個東西 → 調整 moves 或 crop/);
   // 同一個框，出現時鏡頭正要拉回全景（0.3 秒後就停）：停下來框完整，不報
   const settle = run({ start: [0, 135, 480, 270], marks: [{ at: '+4', until: '+8', box: [400, 200, 200, 100] }], moves: [{ at: '+3.3', to: [0, 0, 960, 540], dur: 1 }] });
   assert.doesNotMatch(settle, /超出畫面|在畫面外/, settle);

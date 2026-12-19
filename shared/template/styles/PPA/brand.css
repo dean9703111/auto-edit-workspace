@@ -1,0 +1,27 @@
+/* 主色設定：換主色只改下面 3 行，其他檔案都不用動。
+   theme.css 裡所有跟主色有關的顏色（關鍵字、色條、章節號卡、章節斜條、側邊欄邊線與膠囊、主色 16% 疊深底）都從這 3 個變數推出。
+   子母畫面外框 pip-frame.png 是圖檔，CSS 改不到：建議用 node shared/template/tools/brand.mjs "#色碼" 換色，
+   它會寫這 3 行、檢查 --brand-ink／--brand-text 的對比，並重畫 pip-frame.png。 */
+:root {
+  --brand:      #F6630F;  /* 主色：填色、強調線、章節號卡、側邊欄邊線、子母畫面外框 */
+  --brand-ink:  #0B1020;  /* 主色底上的字（淺主色用深字；深主色改 #FFFFFF） */
+  --brand-text: #F6630F;  /* 深底上的主色字（深主色時改用它的亮色版，對比 ≥ 4.5） */
+}
+/* PPA 版型（agent-skills/video/ppa/動畫情境 情境 1）：主色底上白字、章節號卡白底橘字、章名白斜板橘字、副標黑帶不畫框。
+   brand.mjs 沒有這幾個選項，2026-12-18 作者同意手動加在這一包；別的包不受影響。
+   brand.css 比 theme.css 先載入，用 :root:root 加重一級才蓋得過主題。 */
+:root:root {
+  --brand-ink:       #FFFFFF;
+  --sc-chnum-bg:     #FFFFFF;
+  --sc-chnum-label:  #141414;
+  --sc-chnum-line:   var(--brand);
+  --sc-chnum-num:    var(--brand);
+  --sc-ch-title-ink: var(--brand);
+  --sc-ch-sub-bg:    #141414;
+  --sc-ch-sub-line:  none;
+}
+/* 章節號卡只放號碼（作者 2026-12-18：「把上面的 Chapter 拿掉，直接變成 02 就好」）：拿掉 CHAPTER 和主色線，號碼在卡裡上下置中
+   （數字字面在 150px 行框的 27–142，比行框中心低約 10px → margin-top -19 抵掉） */
+.sc-chapnum.sc-chapnum { justify-content: center; padding-top: 0; }
+.sc-chapnum .sc-chapnum__label, .sc-chapnum .sc-chapnum__line { display: none; }
+.sc-chapnum .sc-chapnum__num { margin-top: -19px; }

@@ -265,3 +265,12 @@ test('ensureMattes 量閃動：椅子前半段被算進人 → warnings 一則�
   assert.deepEqual(off.warnings, [], '替身去背（測試）預設不量');
   assert.ok(!fs.existsSync(path.join(out, 'off', MT.FLICKER.cache)));
 });
+
+test('102 data-matte-front 幾塊範圍重疊：切成互不重疊的長方形（evenodd 會把重疊的地方又蓋回講者）；沒有重疊照原樣', () => {
+  const apart = [[50, 515, 890, 735], [100, 1300, 200, 60]];
+  assert.equal(MT.disjoint(apart), apart);
+  // ppa-01-1 s0101：講者字卡和「AI 放大器」兩塊重疊，重疊那塊讓字卡缺右上角、放大器剩半截
+  const rects = [[100, 515, 910, 365], [840, 520, 480, 170]], out = MT.disjoint(rects);
+  const inside = (list, x, y) => list.filter(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h).length;
+  for (let x = 95; x < 1330; x += 7) for (let y = 510; y < 890; y += 7) assert.equal(inside(out, x, y), inside(rects, x, y) ? 1 : 0, `${x},${y}`);
+});

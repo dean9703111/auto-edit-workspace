@@ -27,5 +27,12 @@ window.STYLE_PACKS = [
     "brand": "#2563EB",
     "note": "示範：藍色主色、淡網格與製圖線稿背景（給大家試用）",
     "dark": true
+  },
+  {
+    "dir": "PPA",
+    "name": "PPA",
+    "brand": "#F6630F",
+    "note": "PPA 正課：照 agent-skills/video/ppa/動畫情境 的 KV2 背景（橘色漸層章節幕、淺暖白全畫面與側邊欄）；章節號卡白底橘字",
+    "dark": false
   }
 ];

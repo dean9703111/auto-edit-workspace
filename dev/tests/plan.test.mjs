@@ -119,16 +119,22 @@ test('音效：3 秒內只留第一個，被拿掉的列進警告；起點＝事
   assert.equal(byId(res2, 's03').sfx, undefined);
 });
 
-test('章節轉場：空檔 3 s 置中 4.25；2.5 s 貼齊；0.5 s 從該句起點蓋＋⚠（含 ng-snap 指令與專案名）', () => {
+test('章節轉場：空檔 3 s、2.5 s 蓋到下一句開口（107：講完 0.6 秒後才響換章音效，卡片跟著晚擦）；0.5 s 從該句起點蓋＋⚠（含 ng-snap 指令與專案名）', () => {
   const gapCues = parseSrt('1\n00:00:01,000 --> 00:00:04,000\n第一句\n\n2\n00:00:07,000 --> 00:00:10,000\n第二句\n\n3\n00:00:10,500 --> 00:00:13,000\n第三句\n\n4\n00:00:15,500 --> 00:00:17,000\n第四句\n');
   const mk = (at) => resolvePlan({ plan: { version: 1, scenes: [{ id: 'c1', scene: 'chapter', at, slots: { num: '01', title: '開始' } }] }, cues: gapCues, videoDur: 20, lib: L, outDir: os.tmpdir(), projectRel: 'projects/example' });
   const a = mk('#2');
-  assert.equal(byId(a, 'c1').start, 4.25);   // 空檔 3 秒：前後各留 0.25
-  assert.equal(byId(a, 'c1').chapterNote, '放在 #2 前的空檔（3.00s），前後各留 0.25s');
-  assert.deepEqual(a.chapters.map((c) => [c.cue, c.placement, c.gap]), [[2, 'centered', 3]]);
+  // 107（「人聲講完後，接下來直接出現換章節的聲音，這樣有點太局促，至少要有 0.5 秒間隔」）：#1 到 4 秒講完 → 音效 4.6、卡片提早 0.46 秒開始擦，蓋到 #2 開口
+  assert.ok(Math.abs(byId(a, 'c1').sfx.at - 4.6) < 0.002, JSON.stringify(byId(a, 'c1').sfx));
+  assert.deepEqual([byId(a, 'c1').start, byId(a, 'c1').chExit], [4.138, 7]);
+  assert.deepEqual(a.chapterGaps, [{ id: 'c1', gap: 0.6 }]);
+  assert.match(formatReport(a), /換章間隔：1 張章節卡，人聲講完到換章音效 0\.60–0\.60 秒（都 ≥ 0\.5 秒）/);
+  assert.equal(byId(a, 'c1').fadeIn, true);
+  assert.equal(byId(a, 'c1').chapterNote, '蓋住 #2 前的整段空檔（3.00s）：講完後 0.14s 開始擦，結尾貼齊 #2');
+  assert.deepEqual(a.blackout, [[4.488, 7]], '上一句的字幕留到講完');
+  assert.deepEqual(a.chapters.map((c) => [c.cue, c.placement, c.gap]), [[2, 'flush', 3]]);
   const f = mk('#4');
-  assert.equal(byId(f, 'c1').start, 13);     // 空檔 2.5 秒：結尾貼齊 #4
-  assert.equal(byId(f, 'c1').chapterNote, '放在 #4 前的空檔（2.50s），結尾貼齊 #4');
+  assert.deepEqual([byId(f, 'c1').start, byId(f, 'c1').chExit], [13.179, 15.45]);   // 空檔 2.5 秒：晚擦之後不到 2.5 秒，章節動畫跟著縮時
+  assert.equal(byId(f, 'c1').chapterNote, '蓋住 #4 前的整段空檔（2.50s）：講完後 0.18s 開始擦，章節長 2.27s');
   const c = mk('#3');
   assert.equal(byId(c, 'c1').start, 10.5);   // 空檔 0.5 秒：從 #3 起點開始
   // 後面沒有全畫面動畫：章節自己往左擦掉（2026-12-14 出場統一），元素多留 0.62 秒擦的時間；字幕避開仍只算 2.5 秒
@@ -157,7 +163,8 @@ test('短章節自動放進停頓：動畫與音效縮時、不裁字幕；出�
     const ch = byId(res, 'c1'), span = res.chapters[0];
     assert.deepEqual(res.errors, []);
     assert.equal(span.placement, 'shortened');
-    assert.equal(span.start, 4.05);
+    assert.ok(Math.abs(ch.sfx.at - 4.6) < 0.003, `107：講完（4.0）0.6 秒後才響，現在 ${ch.sfx.at}`);
+    assert.equal(span.start, r3(ch.start + 0.35));
     assert.equal(span.end, r3(at - 0.05));
     // 2026-12-14（使用者：「不管是切換章節卡進去還是出來的時候，應該都要是統一的」）：以前縮時的章節不墊、接什麼都硬切
     if (next) assert.deepEqual([ch.holdFor, ch.end, byId(res, 's1').txIn], ['s1', r3(at + 0.5), 'wipe']);
@@ -165,12 +172,41 @@ test('短章節自動放進停頓：動畫與音效縮時、不裁字幕；出�
     assert.equal(ch.fadeIn, true, '章節進場保留斜擦，不能被前一張全幕卡改成硬切');
     assert.deepEqual(span.captionsClipped, []);
     assert.deepEqual(res.blackout, [[span.start, span.end]]);
-    const scale = r3(gap - 0.1) / 2.5;
+    const scale = ch.chInfo.duration / 2.5;
+    assert.equal(ch.chInfo.duration, r3(at - 0.05 - ch.start));
+    assert.equal(res.warnings.some((w) => w.includes('來不及看章名')), ch.chInfo.duration < 1.5);
     assert.equal(ch.resolved.ctx.chapterTimeScale, scale);
-    const normalSfx = 0.45 * scale;
+    const normalSfx = 0.45 * Math.min(1, scale);
     assert.ok(Math.abs(ch.sfx.event - (ch.start + normalSfx)) < 0.002, JSON.stringify(ch.sfx));
     assert.ok(!res.warnings.some((w) => /會壓到.*人聲/.test(w)));
   }
+});
+
+test('換章間隔（107）：照量到的人聲結尾算，不照字幕；字幕留得更久的照舊；補錄比較長算到補錄播完；音效太近 ⚠', () => {
+  const mk = ({ end = 4, pauses = null, edit, retakes = [], prev = null } = {}) => {
+    const cues = [{ n: 1, start: 1, end, text: '上一章' }, { n: 2, start: 7, end: 10, text: '新章第一句' }];
+    if (pauses) cues.pauses = pauses;
+    const scenes = [...(prev ? [prev] : []), { id: 'c1', scene: 'chapter', at: '#2', slots: { num: '01', title: '開始', sub: '說明' } }];
+    return resolvePlan({ plan: { version: 1, scenes, ...(edit ? { edit } : {}) }, cues, videoDur: 20, lib: L, outDir: os.tmpdir(), retakes });
+  };
+  const at = (r) => byId(r, 'c1').sfx.at;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.003, `${a} ≠ ${b}`);
+  near(at(mk({ pauses: [[2, 2.3], [4.2, 7]] })), 4.8);   // 字幕 4.0 就收，人聲到 4.2
+  near(at(mk({ pauses: [[3.8, 7]] })), 4.4);             // 人聲 3.8 就講完
+  const kept = mk({ end: 5, pauses: [[4, 7]] });          // 字幕留到 5.0 → 照舊從 4.65 開始擦
+  assert.equal(byId(kept, 'c1').start, 4.65);
+  assert.ok(kept.chapterGaps[0].gap > 0.9);
+  near(at(mk({ pauses: [[4, 7]], retakes: [{ id: 'r1', from: 1, to: 4, len: 3.4, file: 'x.wav' }] })), 5);   // 補錄播到 4.4
+  for (const r of [mk(), kept]) assert.ok(!r.warnings.some((w) => w.includes('換章音效')), r.warnings.join('\n'));
+});
+
+test('換章間隔（107）：停頓太短、章節卡留不到 1 秒時音效會太近 → ⚠，報告列出是哪一張', () => {
+  // 上一句字幕 4 秒就收、補錄播到 5.9 → 到下一句只剩 1.1 秒
+  const cues = [{ n: 1, start: 1, end: 4, text: '上一章' }, { n: 2, start: 7, end: 10, text: '新章第一句' }];
+  const r = resolvePlan({ plan: { version: 1, scenes: [{ id: 'c1', scene: 'chapter', at: '#2', slots: { num: '01', title: '開始', sub: '說明' } }] }, cues, videoDur: 20, lib: L, outDir: os.tmpdir(), retakes: [{ id: 'r1', from: 1, to: 4, len: 4.9, file: 'x.wav' }] });
+  assert.ok(r.chapterGaps[0].gap < 0.5, JSON.stringify(r.chapterGaps));
+  assert.ok(r.warnings.some((w) => w.startsWith('[c1 chapter] 人聲 0:05.90 講完，') && w.includes('至少要隔 0.5 秒')), r.warnings.join('\n'));
+  assert.match(formatReport(r), /換章間隔：1 張章節卡.*；⚠ c1 不到 0\.5 秒/);
 });
 
 test('接不透明幕：側邊欄停在完成態、延到幕淡入結束，底片在那時歸位；全畫面接全畫面接縫不淡', () => {
@@ -547,7 +583,7 @@ test('章節出場統一：後面接講者（不是全畫面動畫）＝章節�
   assert.match(html, /tl\.fromTo\('#tx\d+a', \{ x: 1920 \}, \{ x: -198, duration: 0\.62, ease: 'expo\.inOut' \}, 28\);/);
 });
 
-test('子母畫面進場／出場＋章節墊底：透明卡→04a＝fly；04a→04a＝none；04a→章節（相隔 0.5 s）＝墊底、fade 0.5；章節→04a（相隔 1 s）＝章節墊底、fade', () => {
+test('子母畫面進場／出場＋章節墊底：透明卡→04a＝fly；04a→04a＝none；04a→章節（相隔 0.5 s）＝墊底、小視窗在章節卡擦到時收掉；章節→04a（相隔 1 s）＝章節墊底、fade', () => {
   const res = run([
     { id: 's01', scene: 'concept', from: '#1', to: '#2e', slots: { text: '一' } },
     { id: 's02', scene: 'fs-list', from: '#3', to: '#5', slots: { title: 'A', items: ['一', '二', '三'] } },
@@ -558,7 +594,7 @@ test('子母畫面進場／出場＋章節墊底：透明卡→04a＝fly；04a�
   assert.deepEqual(res.errors, []);
   const m = (id) => byId(res, id).pipPieces.map((p) => [p.enter, p.exit, p.exitDur]);
   assert.deepEqual(m('s02'), [['fly', 'none', 0]]);
-  assert.deepEqual(m('s03'), [['none', 'fade', 0.5]]);
+  assert.deepEqual(m('s03'), [['none', 'none', 0]]);   // 102：章節卡擦到小視窗那一刻直接收掉，不疊在章節卡上淡出
   assert.deepEqual(m('s04'), [['fade', 'layer', 0]]);
   const s03 = byId(res, 's03'), c1 = byId(res, 'c1'), s04 = byId(res, 's04');
   assert.equal(c1.start, 25.5);
@@ -609,6 +645,13 @@ test('擦入擦出：media↔動畫幕（只有聲音或有講者小視窗都擦
   assert.deepEqual(e.errors, []);
   assert.deepEqual([byId(e, 'f1').wipeIn, byId(e, 'm1').postroll, byId(e, 'm1').freezeTail], [true, 0.45, 0.45]);
   assert.match(formatReport(e), /從 m1 擦入 0\.45s（m1 的錄影後面沒有多的：最後一格定格 0\.45s 墊在下面）/);
+  // 107 變速錄影接章節卡：章節卡講完 0.2 秒後才擦入，錄影沒有多的 → 最後一格定格到章節卡蓋滿，不露出講者、不報「講者會閃一下」
+  const gap = [{ n: 1, start: 1, end: 20, text: '第一句' }, { n: 2, start: 23, end: 30, text: '第二句' }];
+  const h = resolvePlan({ plan: { version: 1, scenes: [{ id: 'm1', type: 'media', src: 'assets/screen/v.mp4', from: 10, to: 20, retime: [{ at: '+0', src: 0 }, { at: '+10', src: 5 }] }, { id: 'c1', scene: 'chapter', at: '#2', slots: { num: '01', title: '開始', sub: '說明' } }] }, cues: gap, videoDur: 40, lib: L, outDir: pdir, projectDir: pdir, probe });
+  assert.deepEqual(h.errors, []);
+  assert.equal(byId(h, 'm1').holdFor, 'c1');
+  assert.equal(r3(20 + byId(h, 'm1').freezeTail), r3(byId(h, 'c1').start + 0.5));
+  assert.ok(!h.warnings.some((w) => w.includes('講者會閃一下')), h.warnings.join('\n'));
   fs.rmSync(pdir, { recursive: true });
 });
 
@@ -785,6 +828,19 @@ test('小節角標在橫式錄影段：放不下就貼錄影畫面右上角（�
   const { html } = buildMain({ items: res.items, videoDur: VD, captions: cap, pip: res.globals.pip, badges: res.badges });
   assert.ok(html.includes(`tl.fromTo('#chb-1', { x: 0, y: 0 }, { x: -44, y: -40, duration: 0.35, ease: 'sine.inOut', immediateRender: false }, ${m1.start});`), '錄影段開始滑過去');
   assert.ok(html.includes(`tl.fromTo('#chb-1', { x: -44, y: -40 }, { x: 0, y: 0, duration: 0.35, ease: 'sine.inOut', immediateRender: false }, ${m1.end});`), '錄影段結束滑回');
+  // 104 要點的東西在右上角：放大鏡的框被角標蓋到 ⚠；這段寫 "badge": false → 角標先收起來、下一段回來，也不再 ⚠
+  const m = scenes[1];
+  delete m.steps; m.lens = [{ at: '#4', until: '#4+2', box: [1780, 20, 100, 60] }];
+  assert.ok(byId(go(), 'm1').warnings.some((w) => /lens\[0\] 要放大的地方在 .*被右上角的小節角標.*"badge": false/.test(w)));
+  m.badge = false;
+  const off = go();
+  assert.deepEqual(off.errors, []);
+  assert.deepEqual(byId(off, 'm1').warnings.filter((w) => w.includes('小節角標')), []);
+  assert.deepEqual(off.badges[0].hide, [[m1.start, m1.end]]);
+  assert.equal(off.badges[0].show.at(-1)[0], m1.end, '下一段角標回來');
+  m.badge = true;
+  assert.ok(go().errors.some((e) => e.includes('badge 只能寫 false')));
+  delete m.badge; delete m.lens;
   // 直式手機畫面（1080×2410）：只有 421 寬、在畫面中間 → 角標放右邊空白處（平常的位置），不移
   dims = { width: 1080, height: 2410 };
   assert.equal(go().badges[0].spots, undefined);
@@ -960,8 +1016,9 @@ test('v2 轉場（design-system §5）：txIn／txOut 分類；換卡不換景�
   assert.match(formatReport(res), /\n轉場：色帶擦開 1（a01）；換卡不換景 1（a02）；色帶收回 1（a02）；疊加卡 2（s01、s02）；章節擦入 1（c01）｜主題：亮色$/m);
   const a01 = byId(res, 'a01'), c01 = byId(res, 'c01');
   const { html } = buildMain({ items: res.items, videoDur: VD, captions: buildCaptions(cues, { duration: VD }), pip: res.globals.pip, speakerBox: res.globals.speakerBox });
-  // 換卡：a01 的 host 多 0.3 s、z 31；接縫那一刻只留內容區，再 0.3 s power2.in 往左擦掉（之前沒有 clip）
-  assert.match(html, new RegExp(`id="el-a01"[^>]*data-duration="${r3(a01.end - a01.start + 0.3)}"[^>]*data-prev="speaker" style="z-index:31"`));
+  // 換卡：a01 的 host 多 0.3 s、退場時 z 31；接縫那一刻只留內容區，再 0.3 s power2.in 往左擦掉（之前沒有 clip）
+  assert.match(html, new RegExp(`id="el-a01"[^>]*data-duration="${r3(a01.end - a01.start + 0.3)}"[^>]*data-prev="speaker" style="z-index:30"`));
+  assert.ok(html.includes(`tl.set('#el-a01', { zIndex: 31 }, ${a01.end});`), '108：退場那一刻才墊高一層');
   assert.match(html, /id="el-a02"[^>]*data-prev="fullscreen"/);
   assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: 'inset(96px 516px 186px 96px)', duration: 0.001, ease: 'none', immediateRender: false }, ${a01.end});`));
   assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(96px 516px 186px 96px)' }, { clipPath: 'inset(96px 1824px 186px 96px)', duration: 0.3, ease: 'power2.in', immediateRender: false }, ${r3(a01.end + 0.001)});`));
@@ -1244,19 +1301,22 @@ test('055 k7（054 C07）：同一張模板卡的標籤（tag、eyebrow、lead�
   assert.deepEqual(dup(n), []);
 });
 
-test('055 k15（054 C18）：連續 3 張以上圖片快切（每張 ≤ 2.5 秒），第二張起沒寫 enter、寫 cut／fade → ⚠；whip 等有動作的進場、兩張、太長的不報', () => {
+test('055 k15（054 C18）：連續 3 張以上圖片快切（每張 ≤ 2.5 秒），第二張起寫 cut、whip、zoom 這類 → ⚠（108：一律疊化）；不寫、寫 fade、兩張、太長的不報', () => {
   const pdir = mediaDir();
   const img = (id, n, from, to, enter) => ({ id, type: 'media', src: `assets/images/${n}.png`, from, to, ...(enter ? { enter } : {}) });
   const burst = (enters) => runM(pdir, ['a', 'b', 'c', 'd'].map((n, i) => img(`m${i + 1}`, n, `#3+${i * 1.5}`, `#3+${(i + 1) * 1.5}`, enters[i])));
   const ws = (r) => r.warnings.filter((w) => w.includes('張快切圖片'));
-  // 短影片1 m0109b–f v1：第一張 cut、後面都 cut → 第二張起都報
-  assert.deepEqual(ws(burst(['cut', 'cut', undefined, 'fade'])), [
-    '[m2 media] 是連續 4 張快切圖片的第 2 張（每張 ≤ 2.5 秒），進場寫 "cut"，換圖太生硬 → 寫 "enter": "whip"（甩鏡；build.mjs --autofix 會自動寫）',
-    '[m3 media] 是連續 4 張快切圖片的第 3 張（每張 ≤ 2.5 秒），進場是預設的淡入，換圖太生硬 → 寫 "enter": "whip"（甩鏡；build.mjs --autofix 會自動寫）',
-    '[m4 media] 是連續 4 張快切圖片的第 4 張（每張 ≤ 2.5 秒），進場寫 "fade"，換圖太生硬 → 寫 "enter": "whip"（甩鏡；build.mjs --autofix 會自動寫）',
+  // ppa-01-1 m0201–m0206：第二張起甩鏡 → 報；硬切也報
+  const tip = ' → 拿掉 enter（前後兩張自動疊化；build.mjs --autofix 會自動拿掉）';
+  assert.deepEqual(ws(burst(['cut', 'cut', 'whip', 'zoom'])), [
+    `[m2 media] 是連續 4 張快切圖片的第 2 張（每張 ≤ 2.5 秒），進場寫 "cut"，換圖太生硬${tip}`,
+    `[m3 media] 是連續 4 張快切圖片的第 3 張（每張 ≤ 2.5 秒），進場寫 "whip"，一張張動進來眼睛不舒服${tip}`,
+    `[m4 media] 是連續 4 張快切圖片的第 4 張（每張 ≤ 2.5 秒），進場寫 "zoom"，一張張動進來眼睛不舒服${tip}`,
   ]);
-  // v2：第二張起 whip → 不報；有動作的進場（zoom）也不報
-  assert.deepEqual(ws(burst(['cut', 'whip', 'whip', 'zoom'])), []);
+  // 不寫、寫 fade：疊化，不報
+  const soft = burst(['cut', undefined, 'fade', undefined]);
+  assert.deepEqual(ws(soft), []);
+  assert.deepEqual(['m2', 'm3', 'm4'].map((id) => byId(soft, id).xfade), [0.47, 0.47, 0.47]);
   // 只有兩張、每張超過 2.5 秒：不報
   assert.deepEqual(ws(runM(pdir, [img('m1', 'a', '#3', '#3+1.5'), img('m2', 'b', '#3+1.5', '#3+3')])), []);
   assert.deepEqual(ws(runM(pdir, ['a', 'b', 'c'].map((n, i) => img(`m${i + 1}`, n, `#3+${i * 3}`, `#3+${(i + 1) * 3}`)))), []);

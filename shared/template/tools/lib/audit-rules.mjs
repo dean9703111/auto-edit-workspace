@@ -39,6 +39,7 @@ export const FACE_WARN = 0.05;      // 不管哪種段：蓋到臉的位置（fa
 export const SUBPIXEL = 0.2;        // 邊緣離整數 px ≥ 0.2 才算半像素（0.05 這種量測尾數不會糊）
 export const BADGE_NEAR = 16;        // 096：內容離右上角小節角標不到這麼近（px）就 ⚠（沒重疊也擠）。和派工說明寫給設計師的「別的元素離它至少 16」同一個數字；EP2 實測 32 會報 69/150 段（y 140 起跳的版面都中），太吵
 export const VCENTER = { tol: 4, pct: 0.1, row: 2.2, dot: 0.4, maxChars: 3 };   // 096：圓形徽章的字、徽章在膠囊裡沒有上下置中（差 > max(tol, pct × 高)）；row＝容器高 ≤ 徽章高 × 2.2 才算「一列」；dot＝比容器矮這麼多的小圓點不算
+export const CENTER = { tol: 6, pct: 0.06, row: 2.6, minFont: 36 };   // 107：框裡一行字的上下、左右留白差 > max(tol, pct × 高)；row＝框高 ≤ 字級 × 2.6 才算一行的框（更高的是卡片，另外看 vbalance）
 export const TOL = 2;               // 一般容許誤差（px），和 hyperframes check 的預設 tolerance 相同
 // 003 版面（R8 #6、OV＝作者 overlay 規範）與節奏（style.md〈節奏〉、TR/v3）；標「初值」的是本線訂的、可依實測調
 export const TITLE_GAP_MIN = 24, TITLE_GAP_GOAL = 40;   // 標題到內容：< 24 ⚠，目標 40（OV/AW:L77、R8 #6）
@@ -48,8 +49,8 @@ export const SLACK_MAX = 80, CENTER_TOL = 8, STRIP_TOL = 16;   // 右側空白�
 export const FULL = { x: [120, 1800], y: [112, 900], top: 40, tall: 640, cx: 960, off: 160, minW: 1100 };
 // 內容設計動畫的完成態要把主內容區用起來（2026-11-11 MiniMax 試跑：照元件表的下限尺寸擺，手機 120×250，畫面大半是空的）
 //   PIP＝右下有講者小視窗時的主內容區；FILL_MIN＝內容蓋到的面積（20px 格子，重疊只算一次）佔主內容區的比例下限；HERO＝最大那個插圖的長邊下限
-//   079：ROOMY＝還有空位的門檻（蓋不到這個比例）、BIG_TEXT＝主要文字的下限：有空位而且最大的字還小於它，就提醒放大（minimax-ep1 有 12 次「字太小、空間很夠」）
-export const DESIGN = { PIP: [120, 192, 1300, 900], CELL: 20, FILL_MIN: 0.3, HERO: 300, ROOMY: 0.5, BIG_TEXT: 56 };   // 078：kit/scene.css 整組下移 42 之後的範圍
+//   079：ROOMY＝還有空位的門檻（蓋不到這個比例）、BIG_TEXT＝主要文字的下限：有空位而且最大的字還小於它，就提醒放大（minimax-ep1 有 12 次「字太小、空間很夠」）；105：MIN_TEXT＝橫式內容設計動畫最小的字（ppa-01-1 r1「字太小，至少要兩倍」、ppa-01-2 r6；網址另外看 URL_MIN_FONT）
+export const DESIGN = { PIP: [120, 192, 1300, 900], CELL: 20, FILL_MIN: 0.3, HERO: 300, ROOMY: 0.5, BIG_TEXT: 96, MIN_TEXT: 60 };   // 078：kit/scene.css 整組下移 42 之後的範圍
 export const VBAL_MAX = 40, CONTENT_TOP = 120;          // 垂直平衡（OV/AW:L218）；內容區 y 120–870（R4.1）
 // 078 橫式的垂直平衡照「看得到的空位」量：上到右上角標的下緣（y 136，背景上緣的流程線也在這以上）、下到字幕底板的上緣（y 956）。
 //   以前照 y 120–870 量，內容會被推到貼著上緣裝飾、下方空一截（minimax-ep1 全片 32 段偏高約 42 px）。MAX＝往下移時下緣最多到哪（再下去會進字幕區）
@@ -258,7 +259,8 @@ export function judgeSample(meas, ctx) {
     if (C) {
       const clips = C.clipX || C.clipY;
       const T = clips ? textBox(e) : e.textRect;
-      const o = overflowOf(T, C.inner, TOL, clips ? TOL : Math.max(TOL, 0.2 * e.fontSize));
+      let o = overflowOf(T, C.inner, TOL, clips ? TOL : Math.max(TOL, 0.2 * e.fontSize));
+      if (o && !clips && e.ctr && !overflowOf([T[0], e.ctr[1], T[2], e.ctr[3]], C.inner, TOL, TOL)) o = null;   // 107：行框超出、字面還在框裡（大字用小行高置中）不算撐破
       if (o) {
         const self = C.i === e.i;
         const where = self ? '自己的框' : `容器 ${descText(boxDesc(C.desc))}`;
@@ -447,8 +449,9 @@ export function judgeSample(meas, ctx) {
       const shown = size * ST.s;
       if (shown < ST.minFont) push('warn', 'font', e, `字太小：${descText(e.desc)} 直式縮 ${ST.s} 倍後 ${r1(shown)}px（< ${ST.minFont}px）`, `直式要寫 ≥ ${Math.ceil(ST.minFont / ST.s)}px（縮放前；畫面上至少 ${ST.minFont}px）；放不下就縮文案，不縮字${tplFont}`, { size: r1(shown) });
     } else {
-      const min = G.minFont ?? MIN_FONT;
-      if (size < min) push('warn', 'font', e, `字太小：${descText(e.desc)} ${r1(size)}px（< ${min}px）`, `${ctx.geo ? `直式畫面上至少 ${min}px` : '正文 ≥ 52px、標籤 ≥ 38px（R8.5）'}；放不下就縮文案，不縮字${ctx.geo ? tplFont : ''}`, { size: r1(size) });
+      const design = !ctx.geo && !!ctx.item.seg?.design && !URL_RE.test(String(e.desc.text || '').trim());
+      const min = design ? DESIGN.MIN_TEXT : G.minFont ?? MIN_FONT;
+      if (size < min) push('warn', 'font', e, `字太小：${descText(e.desc)} ${r1(size)}px（< ${min}px）`, `${ctx.geo ? `直式畫面上至少 ${min}px` : design ? `標籤字 72px、最小 ${min}px（design.md「大小」）` : '正文 ≥ 52px、標籤 ≥ 38px（R8.5）'}；放不下就縮文案，不縮字${ctx.geo ? tplFont : ''}`, { size: r1(size) });
     }
     if (gk && out.length > n0) fontGroup.set(gk, { f: out[out.length - 1], text: String(e.desc.text || '') });
   }
@@ -520,6 +523,16 @@ const drawnRect = (e) => (e.tag === 'svg' && e.shapeRect ? e.shapeRect : e.rect)
 const inkBox = (e) => (e.inkRect ? [e.textRect[0], e.inkRect[1], e.textRect[2], e.inkRect[3]] : e.textRect);
 const unionOf = (rs) => (rs.length ? [Math.min(...rs.map((r) => r[0])), Math.min(...rs.map((r) => r[1])), Math.max(...rs.map((r) => r[2])), Math.max(...rs.map((r) => r[3]))] : null);
 const bwOf = (e) => e.bw || [0, 0, 0, 0];
+// 107 把框裡的字上下移 d px（＋往下）而框的大小、位置都不變的 CSS：內距夠就兩邊互補；不夠的，flex 置中加另一邊的內距、line-height 撐高的改行高（都把高度釘住）
+function centerCss(e, d, own) {
+  const b = e.fixBox, [, pt, , pb] = e.pad || [0, 0, 0, 0], q = (v) => +v.toFixed(1);
+  if (!b) return null;
+  if (pt + d >= 0 && pb - d >= 0 && (d < 0 ? pt : pb) > 0) return `padding-top: ${q(pt + d)}px; padding-bottom: ${q(pb - d)}px`;
+  const pin = `box-sizing: border-box; height: ${q(b.h)}px`;
+  if (b.flex) return d < 0 ? `${pin}; padding-bottom: ${q(pb - 2 * d)}px` : `${pin}; padding-top: ${q(pt + 2 * d)}px`;
+  return own && b.lh > 0 ? `${pin}; line-height: ${q(b.lh + 2 * d)}px` : null;
+}
+
 const padOf = (e) => e.pad || [0, 0, 0, 0];
 const ri = (n) => Math.round(n);
 
@@ -699,12 +712,12 @@ export function judgeLayout(meas, ctx) {
       const k = hit.reduce((a, v) => a + v, 0) / Math.max(1, nx * ny);
       const hero = Math.max(0, ...ils.map((e) => Math.max(e.rect[2] - e.rect[0], e.rect[3] - e.rect[1])));
       if (boxes.length && k < DESIGN.FILL_MIN) push('warn', 'design-sparse', null, `畫面太空：完成態的內容只蓋到主內容區（x ${Z[0]}–${Z[2]}、y ${Z[1]}–${Z[3]}）的 ${Math.round(k * 100)}%（< ${DESIGN.FILL_MIN * 100}%）`,
-        '主角放大到長邊 300–480px、配角 ≥ 180px、標籤字 36–44px，位置跟著拉開；不要多加東西湊滿（design.md「大小」）', { fill: Math.round(k * 1000) / 1000 });
+        '主角放大到長邊 300–480px、配角 ≥ 180px、標籤字 72px，位置跟著拉開；不要多加東西湊滿（design.md「大小」）', { fill: Math.round(k * 1000) / 1000 });
       else if (boxes.length && k < DESIGN.ROOMY) {
-        // 079 有空位、字還小：內容蓋不到主內容區的一半，而且畫面上最大的字 < 56px → 放大字和圖示（不是多加東西）
+        // 079 有空位、字還小：內容蓋不到主內容區的一半，而且畫面上最大的字 < BIG_TEXT → 放大字和圖示（不是多加東西）
         const big = Math.max(0, ...els.filter((e) => shown(e) && e.text).map((e) => e.fontSize * ((e.fscale ?? e.scale) > 0 && (e.fscale ?? e.scale) < 1 ? (e.fscale ?? e.scale) : 1)));
         if (big > 0 && big < DESIGN.BIG_TEXT) push('warn', 'design-roomy', null, `有空位、字偏小：完成態的內容只蓋到主內容區的 ${Math.round(k * 100)}%（< ${DESIGN.ROOMY * 100}%），最大的字 ${ri(big)}px（< ${DESIGN.BIG_TEXT}px）`,
-          '字和圖示一起放大 1.2–1.5 倍（主要文字 ≥ 56px），位置跟著拉開；不要多加東西湊滿（design.md「大小」）', { fill: Math.round(k * 1000) / 1000, big: ri(big) });
+          `字和圖示一起放大 1.2–1.5 倍（主要文字 ≥ ${DESIGN.BIG_TEXT}px），位置跟著拉開；不要多加東西湊滿（design.md「大小」）`, { fill: Math.round(k * 1000) / 1000, big: ri(big) });
         else if (ils.length && hero < DESIGN.HERO) push('warn', 'design-hero', null, `主角太小：最大的插圖長邊只有 ${ri(hero)}px（< ${DESIGN.HERO}px）`,
           '這一段在講的那個物件放大到長邊 300–480px（寬高照比例一起改），其他元件的位置跟著讓開（design.md「大小」）', { hero: ri(hero) });
       }
@@ -740,6 +753,29 @@ export function judgeLayout(meas, ctx) {
     const mv = Math.round((down - up) / 2);
     push('warn', 'vcenter', e.desc, `圓形徽章在 ${descText(boxDesc(P.desc))} 裡沒有上下置中：上方 ${ri(up)}px、下方 ${ri(down)}px`,
       `徽章往${mv > 0 ? '下' : '上'}移 ${Math.abs(mv)}px：那一列用 display: flex; align-items: center（不要用 baseline、flex-start）`, { up: r1(up), down: r1(down), move: mv });
+  }
+
+  // ⚠ 107 框裡的字沒有置中（ppa-01-4 x0104 數字方塊「偏左下，希望上下左右置中」）：一行字放在自己的框（方塊、膠囊、標籤、按鈕）裡，
+  //   量字的墨水到框的內緣。中文字面比行框中心低約 0.055em，line-height 寫成框高、或 flex 置中都會偏下一點，字大就看得出來。
+  //   上下：框高 ≤ 字級 × CENTER.row（一行的框）才看；左右：字寬占框 ≥ 一半、或只有 1–3 個字，而且寫了置中的才看（靠左對齊的長條不算）
+  for (const e of els) {
+    if (!shown(e) || !e.frame || e.round || e.full || e.bg || e.kit || e.allowTight || e.tag === 'svg') continue;
+    const inner = els.filter((d) => d !== e && shown(d) && (d.anc || []).includes(e.i));
+    if (inner.some((d) => d.frame || d.tag === 'img' || d.tag === 'svg' || ['absolute', 'fixed'].includes(d.pos))) continue;   // 裡面還有圖示、小框：不是「一行字」
+    const ts = [e, ...inner].filter((d) => d.text && d.inkRect && d.ctr);
+    if (!ts.length || ts.length !== [e, ...inner].filter((d) => d.text).length) continue;
+    const str = ts.map((d) => d.desc.text || '').join(''), k = unionOf(ts.map((d) => d.ctr)), fs = Math.max(...ts.map((d) => d.fontSize || 0)), z = e.scale || 1;
+    const bw = bwOf(e), I = [e.rect[0] + bw[0] * z, e.rect[1] + bw[1] * z, e.rect[2] - bw[2] * z, e.rect[3] - bw[3] * z], w = I[2] - I[0], h = I[3] - I[1];
+    if (fs < CENTER.minFont || h > CENTER.row * fs * z || k[3] - k[1] > 1.35 * fs * z) continue;
+    const up = k[1] - I[1], down = I[3] - k[3], l = k[0] - I[0], r = I[2] - k[2];
+    if (Math.min(up, down, l, r) < -TOL) continue;
+    const dy = Math.round(Math.abs(down - up) / 2) * Math.sign(down - up), dx = Math.round(Math.abs(r - l) / 2) * Math.sign(r - l);
+    const offY = Math.abs(up - down) > Math.max(CENTER.tol, CENTER.pct * h) && Math.abs(up - down) < 0.5 * fs * z;   // 差半個字以上：下面刻意留了別的東西的位置，不是沒對準
+    const offX = e.centered && (k[2] - k[0] >= w / 2 || str.replace(/\s/g, '').length <= 3) && !/[，。、：；！？（）「」]/.test(str) && Math.abs(l - r) > Math.max(CENTER.tol, 0.06 * w);
+    if (!offY && !offX) continue;
+    const css = offY ? centerCss(e, (down - up) / 2 / z, ts.length === 1 && ts[0] === e) : null;
+    push('warn', 'center-text', e.desc, `框裡的字沒有置中：${descText(e.desc)} ${[offY ? `上 ${ri(up)}px、下 ${ri(down)}px` : '', offX ? `左 ${ri(l)}px、右 ${ri(r)}px` : ''].filter(Boolean).join('；')}`,
+      [offY ? `字往${dy > 0 ? '下' : '上'}移 ${Math.abs(dy)}px${css ? `：${css}` : ''}` : '', offX ? `字往${dx > 0 ? '右' : '左'}移 ${Math.abs(dx)}px（檢查 letter-spacing、左右內距是不是不一樣）` : ''].filter(Boolean).join('；'), { up: r1(up), down: r1(down), l: r1(l), r: r1(r), ...(css && e.fixBox?.sel ? { sel: e.fixBox.sel, css } : {}) });
   }
 
   // ⚠ 096 框線被裡面的東西蓋住（EP2 x0818：「上方的示範影片，右側黑線漏了」）：流內的子元素（圖片、影片、有底的區塊）比父層的內容區寬／高，

@@ -56,11 +56,26 @@ export function breakoutWindow(box) {
   const [x1, y1, x2, y2] = box, top = y1 + 40, head = Math.round(0.3 * (y2 - y1 - 80));
   return { left: Math.max(120, Math.round(x1) - 20), right: Math.min(1800, Math.round(x2) + 20), bottom: Math.min(880, Math.round(y2)), top0: Math.max(100, top - 40), top1: top + head + 10 };
 }
+// 102：幾塊範圍有重疊時切成互不重疊的長方形。evenodd 把重疊的地方又算成「不開洞」，講者會蓋回來（ppa-01-1 r7：講者字卡缺一角、「AI 放大器」剩半截）
+export function disjoint(rects) {
+  const hit = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+  if (!rects.some((a, i) => rects.some((b, j) => j > i && hit(a, b)))) return rects;
+  const xs = [...new Set(rects.flatMap(([x, , w]) => [x, x + w]))].sort((a, b) => a - b), out = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const [x0, x1] = [xs[i], xs[i + 1]];
+    let cur = null;
+    for (const [, y, , h] of rects.filter(([x, , w]) => x <= x0 && x + w >= x1).sort((a, b) => a[1] - b[1])) {
+      if (cur && y <= cur[1] + cur[3]) cur[3] = Math.max(cur[3], y + h - cur[1]);
+      else out.push(cur = [x0, y, x1 - x0, h]);
+    }
+  }
+  return out;
+}
 const clipOf = (it, speakerBox, outDir) => {
   if (matteKindOf(it, outDir) !== 'window') {
     // 046：根元素 data-matte-front 的幾塊範圍裡不放去背層（開洞）→ 那幾塊裡動畫的東西在講者前面（洞裡沒有東西時露出的是底片，同一個講者，看不出差別）
     const front = matteFrontOf(it, outDir);
-    return front?.length ? `path(evenodd,'M-9 -9H9999V9999H-9Z${front.map(([x, y, w, h]) => `M${x} ${y}h${w}v${h}h${-w}Z`).join('')}')` : null;
+    return front?.length ? `path(evenodd,'M-9 -9H9999V9999H-9Z${disjoint(front).map(([x, y, w, h]) => `M${x} ${y}h${w}v${h}h${-w}Z`).join('')}')` : null;
   }
   const w = breakoutWindow(speakerBox);
   return w ? `inset(0px ${1920 - w.right}px ${1080 - w.bottom}px ${w.left}px)` : null;   // 上面不裁：頭要從相框上緣冒出來

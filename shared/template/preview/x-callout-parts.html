@@ -62,7 +62,7 @@
                                  display: flex; align-items: center; gap: 20px; white-space: nowrap; }
     #x-callout-parts .xcpa-row + .xcpa-row { margin-top: 8px; }
     #x-callout-parts .xcpa-num { width: 48px; height: 48px; flex: none; border-radius: 24px; background: var(--brand); color: var(--brand-ink);
-                                 display: flex; align-items: center; justify-content: center; }
+                                 display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding-bottom: 5px; }
     #x-callout-parts .xcpa-name { position: relative; }
     /* 直式（056）：主卡填滿舞台窗（y 136–880）；主體、編號圓、零件表放大，字 72（畫面上 61）、編號 64 */
     #x-callout-parts[data-format="portrait"] #xcpa-card { top: 136px; }
@@ -76,7 +76,7 @@
     #x-callout-parts[data-format="portrait"] .xcpa-bal { width: 88px; height: 88px; border-radius: 44px; font-size: 64px; line-height: 88px; }
     #x-callout-parts[data-format="portrait"] #xcpa-list { left: 634px; top: 40px; width: 484px; padding: 12px 24px; }
     #x-callout-parts[data-format="portrait"] .xcpa-row { height: 116px; }
-    #x-callout-parts[data-format="portrait"] .xcpa-num { width: 72px; height: 72px; border-radius: 36px; font-size: 64px; line-height: 72px; }
+    #x-callout-parts[data-format="portrait"] .xcpa-num { width: 72px; height: 72px; border-radius: 36px; font-size: 64px; line-height: 72px; padding-bottom: 0; }
     #x-callout-parts[data-format="portrait"] .xcpa-name { font-size: 72px; line-height: 90px; --opt: 8px; }
   </style>
   <div id="x-callout-parts" data-composition-id="x-callout-parts" data-width="1920" data-height="1080" data-duration="15.7"

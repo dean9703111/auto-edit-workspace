@@ -204,7 +204,8 @@ function renderPanel(x, ch, heardParts) {
 }
 
 // ---------- 右邊：錄音 ----------
-function sayText(x) { return (x.state.say ?? (x.textNow || x.text).join('')); }
+// 一句字幕一行（照字幕原本的斷行，比較好念）；比對錄音時會去掉空白換行，存回去不受影響
+function sayText(x) { return (x.state.say ?? (x.textNow || x.text).join('\n')); }
 // 錄完送出後的處理動畫：一步一步亮（後端一次做完，這裡照平常要的時間往下走，最後一步等到好）
 const BUSY_STEPS = ['送出錄音', '去掉頭尾空白', '加速成這集的語速', '音量對齊前後'];
 function busyHtml() {
@@ -227,7 +228,7 @@ function renderRec() {
     <div class="rt-mic"><span>🎙</span><span style="font-size:14px">${esc(S.mic?.label || '系統預設麥克風')}</span><span class="meter"><i id="liveMeter"></i></span></div>
     <div class="rt-prompt">
       <div class="sub"><span>照著念</span><a href="#" id="editSay">${S.editSay ? '完成' : '改字'}</a></div>
-      ${S.editSay ? `<textarea id="sayBox" rows="3">${esc(sayText(x))}</textarea>` : `<p class="say">${say}</p>`}
+      ${S.editSay ? `<textarea id="sayBox" rows="${Math.max(3, sayText(x).split('\n').length)}">${esc(sayText(x))}</textarea>` : `<p class="say">${say}</p>`}
       <div class="sub"><span>${x.words?.length ? `黃底＝聲音檢查標出來的詞：${x.words.map((w) => `「${w.sub}」像「${w.heard}」`).join('、')}` : ''}</span></div>
     </div>
     <div style="display:grid;gap:8px">

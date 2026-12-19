@@ -53,6 +53,10 @@
  *       結尾拖進靜音超過 0.4 秒就收到說話結束＋0.15 秒。字幕不重疊、每則至少 0.6 秒、順序不變。
  *       寫回前先把原檔備份成 work/rough.srt.bak-<時間戳>（不刪任何檔）；--dry-run 只印調整表、不寫。
  *       只在「剪乾淨」做完字幕校正後跑一次；之後在剪輯台改的時間不要再跑它（會蓋掉）。build 不會自動執行它。
+ *   node shared/template/tools/media.mjs srt-check --project projects/<專案> [--fix]
+ *       字幕有沒有對上聲音：照停頓把 work/rough.mp4 切成短片段逐片辨識（約 10 分鐘的片 1 分鐘），列出和開口差 0.4 秒以上的句子；預設只看不改。
+ *       --fix：work/rough.srt 的時間和 work/transcript.json（動畫的 #N@詞 用它）一起改，文字不動，舊檔備份成 .bak-sync-<時間戳>；改完重跑 build。
+ *       初剪轉完逐字稿會自動校正一次；build 印「字幕沒對上聲音」時用它。
  *   node shared/template/tools/media.mjs cut-check --project projects/<專案>
  *       聽每個剪接點（work/cutpoints.json）兩側 0.06 秒的音量：兩邊都還在講話＝可能把字切一半，列出時間和那一句字幕（⚠）；
  *       一邊是安靜的＝正常。media.mjs rough 跑完會自動做一次。⚠ 的地方到剪輯台聽那一句，真的切到就把那一列 NG 的起點或終點挪 0.1–0.2 秒。
@@ -170,6 +174,7 @@ import { rel, fmtT } from './lib/rough/util.mjs';
 import { frames } from './lib/rough/scan.mjs';
 import { joinMain, parseVoiceSpeed } from './lib/rough/main-track.mjs';
 import { snapSrt, SNAP } from './lib/rough/snap.mjs';
+import { srtCheck } from './lib/caption-sync.mjs';
 import { editForLevel, CUT } from './lib/rough/cuts.mjs';
 import { cutCheck, cutpoints } from './lib/rough/cutpoints.mjs';
 import { matteSetup } from './lib/rough/matte-setup.mjs';
@@ -197,7 +202,7 @@ export { ALIGN, scriptLines, displayText, alignSeq, alignLines, CONNECTIVE, brea
 export { readIllusList, illusShow, illusLint } from './lib/rough/illus.mjs';
 
 const VALUE_FLAGS = ['id', 'project', 'template', 'src', 'at', 'box', 'order', 'voice-speed', 'below', 'edit', 'margin', 'v1', 'max', 'file', 'wait', 'said', 'say', 'transcript', 'format', 'only', 'name', 'every', 'pick', 'title', 'kicker', 'keep', 'cut', 'as', 'opts', 'states'];
-const BOOL_FLAGS = ['single', 'setup', 'all', 'grid', 'help', 'dry-run', 'remap-plan', 'no-sheet', 'write-plan', 'again', 'skip-stop', 'no-editor', 'retranscribe', 'verbose', 'apply', 'brief'];
+const BOOL_FLAGS = ['single', 'setup', 'all', 'grid', 'help', 'dry-run', 'remap-plan', 'no-sheet', 'write-plan', 'again', 'skip-stop', 'no-editor', 'retranscribe', 'verbose', 'apply', 'brief', 'fix'];
 // 這兩個指令的第一個參數不用旗標：media.mjs new <名稱>、media.mjs illus-show <元件>
 const POSITIONAL = ['new', 'illus-show', 'retake'];
 
@@ -242,7 +247,7 @@ export function parseArgs(argv) {
 async function cli() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help || !flags.cmd || flags.cmd === '--help') { console.log(helpText(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''), { cmd: flags.cmd === '--help' ? null : flags.cmd, all: flags.all })); return 0; }
-  if (!['prep', 'rough', 'cuts', 'transcribe', 'scan', 'frame', 'main', 'snap-srt', 'ng-scan', 'ng-snap', 'cutpoints', 'screen-sync', 'srt-align', 'verify-rough', 'illus-lint', 'illus-show', 'ref', 'matte-setup', 'cover', 'shorts', 'cut-check', 'sort', 'new', 'voicecheck', 'retake'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 prep、rough、cuts、transcribe、scan、frame、main、snap-srt、ng-scan、ng-snap、cutpoints、screen-sync、srt-align、verify-rough、illus-lint、illus-show、ref、sort、new、voicecheck、retake（用 --help 看用法）`);
+  if (!['prep', 'rough', 'cuts', 'transcribe', 'scan', 'frame', 'main', 'snap-srt', 'srt-check', 'ng-scan', 'ng-snap', 'cutpoints', 'screen-sync', 'srt-align', 'verify-rough', 'illus-lint', 'illus-show', 'ref', 'matte-setup', 'cover', 'shorts', 'cut-check', 'sort', 'new', 'voicecheck', 'retake'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 prep、rough、cuts、transcribe、scan、frame、main、snap-srt、srt-check、ng-scan、ng-snap、cutpoints、screen-sync、srt-align、verify-rough、illus-lint、illus-show、ref、sort、new、voicecheck、retake（用 --help 看用法）`);
   if (flags.cmd === 'matte-setup') { matteSetup(); return 0; }   // 不看專案
   if (flags.cmd === 'voicecheck' && flags.setup) { await (await import('./lib/voicecheck.mjs')).downloadModel(); return 0; }   // 不看專案
   // 不看專案：new 要建的專案還不存在；illus-show 只讀 kit/illus.js
@@ -291,6 +296,7 @@ async function cli() {
   if (flags.cmd === 'illus-lint') return (await illusLint(P, { sheet: !flags['no-sheet'], only: flags.only || null, states: flags.states ?? null })).ok ? 0 : 1;
   const capMax = () => captionMax(P, flags.max);
   if (flags.cmd === 'srt-align') { srtAlign(P, { dryRun: !!flags['dry-run'], remapPlan: !!flags['remap-plan'], max: capMax(), verbose: !!flags.verbose }); return 0; }
+  if (flags.cmd === 'srt-check') { await srtCheck(P, { fix: !!flags.fix }); return 0; }
   if (flags.cmd === 'snap-srt') {
     snapSrt(P, { dryRun: !!flags['dry-run'], below: flags.below ?? SNAP.below });
     return 0;

@@ -9,12 +9,13 @@ import { textWidth, parseTime, cueSeconds, wordTime } from './time.mjs';
 import { ICON_ALIAS } from './icon-alias.mjs';
 import { probeDuration } from './ff.mjs';
 import { canvasOf, resolveFormat } from './canvas.mjs';
+import { sectionChaptersOn, sectionsAsChapters, cardTitle } from './section-chapters.mjs';
 import { alignOutline, scriptOutline, splitParts, renderCommon, renderSnippets, renderPart, renderSemantic, designTarget, designTargetOf, designEligible, designCap, semanticTypes, situationRows } from './scaffold.mjs';
 import { readPrefs } from './prefs.mjs';
 import { agentLimit } from './agents.mjs';
 const agentsOf = (P) => agentLimit(path.resolve(P.templateDir, '..'));   // 子代理一次最多派幾個（shared/setting.json；預設 10）
 import { parseMap, checkMap, mapOptions, mergeMaps, designVsMap, rowSeconds } from './semantic-map.mjs';
-import { RHYTHM, MODE_ZH, modeOfHead, layoutFindings, layoutPlanLine, portraitFindings, PORTRAIT_RHYTHM } from './layout-rhythm.mjs';
+import { RHYTHM, MODE_ZH, modeOfHead, layoutFindings, stayFindings, layoutPlanLine, portraitFindings, PORTRAIT_RHYTHM } from './layout-rhythm.mjs';
 import { listFillSpecs, designFileOf, illusNames, isBlankDesign, blankFor } from './custom-fill.mjs';
 import { loadPics, picSrc, PIC_SIZE } from './pics.mjs';
 import { renderStoryboard, renderSection, applyStoryboard, parseDesign, isDesignPick, designPlan, designPlanLine, chapterOfFn, tidyDecide, outroAsk, endingAsks } from './storyboard-gen.mjs';
@@ -216,7 +217,10 @@ export function runScaffold(P, flags, { loadLib, slotSummary, voiceOnlyOf }) {
   fs.mkdirSync(path.join(P.out, '.cache'), { recursive: true });
   const count = (d, re) => { try { return fs.readdirSync(path.join(P.project, 'assets', d)).filter((n) => re.test(n)).length; } catch { return 0; } };
   const scriptMd = fs.existsSync(path.join(P.project, '講稿.md')) ? readScript(path.join(P.project, '講稿.md')) : '';
-  const outline = alignOutline(scriptOutline(scriptMd), cues);
+  const headings = alignOutline(scriptOutline(scriptMd), cues);
+  // 106 ### 也當章節的專案：章節段照換過的標題切；右上角的小節名（sections）用 ### 那張卡的章名
+  const sectionChapters = sectionChaptersOn(P.project);
+  const outline = sectionChapters ? alignOutline(scriptOutline(sectionsAsChapters(scriptMd)), cues) : headings;
   const videoDur = probeDuration(P.video);
   let breaks = [];   // 剪乾淨時剪過停頓的地方（work/cutpoints.json）：分份的切點優先落在這裡
   try { breaks = (JSON.parse(readOpt(path.join(P.project, 'work', 'cutpoints.json')) || '{}').cuts || []).filter((c) => c.kind === 'pause').map((c) => Number(c.at)).filter(Number.isFinite); } catch { /* 沒有就照字幕的空檔切 */ }
@@ -224,7 +228,7 @@ export function runScaffold(P, flags, { loadLib, slotSummary, voiceOnlyOf }) {
   const { hasCamera, kinds } = mainKinds(P);
   const input = {
     project: rel(P.project), format: { label: `${fmt.format === 'portrait' ? '直式' : '橫式'} ${canvasOf(fmt.format).W}×${canvasOf(fmt.format).H}`, portrait: fmt.format === 'portrait' },
-    videoDur, cues, scriptMd, plan, outline, parts, hasCamera, kinds,
+    videoDur, cues, scriptMd, plan, outline, parts, hasCamera, kinds, sectionChapters,
     scenes: lib.scenes.map((s) => ({ ...s, summary: slotSummary(s) })).filter((s) => hasCamera || s.hasFull || ['chapter', 'fullscreen'].includes(s.family)),   // 034：15、09、06、11 有全幕版，沒有講者也能用
     // 直式不提供的（規格 portrait: none）、沒有講者時疊在講者上的（layout: overlay）不列，寫分鏡的人就不會挑到
     fillSpecs: listFillSpecs(lib.customDir).filter((f) => !(fmt.format === 'portrait' && f.portrait === 'none') && (hasCamera || f.layout !== 'overlay')).map((f) => ({ ...f, floors: floorRules(readOpt(path.join(lib.customDir, `${f.template}.html`))) })),
@@ -242,7 +246,7 @@ export function runScaffold(P, flags, { loadLib, slotSummary, voiceOnlyOf }) {
   try { fs.unlinkSync(path.join(dir, '寫法.md')); } catch { /* 舊版的檔，沒有就算了 */ }
   fs.writeFileSync(path.join(dir, '語意.md'), renderSemantic(input));
   for (const part of parts) fs.writeFileSync(path.join(dir, `${part.key}.md`), renderPart(part, input));
-  const sections = outline.filter((x) => x.level === 3).map((x) => ({ at: `#${x.n}`, name: shortSection(x.title) }));
+  const sections = headings.filter((x) => x.level === 3).map((x) => ({ at: `#${x.n}`, name: shortSection(sectionChapters ? cardTitle(x.title).split('：')[0] : x.title) }));
   // semanticMap：這一包走語意地圖（specs/024：第一回合地圖 → --map-merge 全片校正 → 第二回合草稿）；舊的包沒有這個欄位，照舊直接寫草稿
   fs.writeFileSync(path.join(dir, 'index.json'), `${JSON.stringify({ parts, sections, videoDur, hasCamera, semanticMap: true }, null, 2)}\n`);
   fs.mkdirSync(draftsDir(P), { recursive: true });
@@ -321,7 +325,7 @@ export function mapCmd(P, key0) {
     const startOf = (r) => ctx.cues.find((c) => c.n === r.a)?.start ?? 0, secsOf = (r) => rowSeconds(r, ctx.cues);
     const modeOf = (name) => modeOfHead(list.find((e) => e.name === name)?.text);
     const opts = mapOptions(rows, ctx.sitRows, list.map((e) => e.name), { secsOf, minOf: (name) => minOfSpec(list, name), fullOf: (name) => fullOfSpec(list, name), fx, ...(rhythmOn ? { modeOf, startOf } : {}) });
-    if (opts.plan) console.log(`  版面安排（工具照規則排好了，照行首標的版面挑模板）：${layoutPlanLine(rows, opts.plan, { startOf, secsOf })}\n  規則：開頭 ${RHYTHM.intro} 秒用字卡（講者滿版露臉，卡疊在講者上）讓觀眾先認識講者；${MODE_ZH.pip}一次連續 ≥ ${RHYTHM.pip} 秒、${MODE_ZH.half} ≥ ${RHYTHM.half} 秒，中間不切回講者，畫面才不會一直晃。`);
+    if (opts.plan) console.log(`  版面安排（工具照規則排好了，照行首標的版面挑模板）：${layoutPlanLine(rows, opts.plan, { startOf, secsOf })}\n  規則：開頭 ${RHYTHM.intro} 秒用字卡（講者滿版露臉，卡疊在講者上）讓觀眾先認識講者；${MODE_ZH.pip}一次連續 ≥ ${RHYTHM.pip} 秒、${MODE_ZH.half} ≥ ${RHYTHM.half} 秒，中間不切回講者，畫面才不會一直晃；講者滿版、${MODE_ZH.half}、${MODE_ZH.pip}、全螢幕每一種至少停 ${RHYTHM.stay} 秒，段跟段之間不留露出講者的空檔。`);
     if (ctx.idx?.hasCamera !== false && !rhythmOn) console.log(`  直式版面節奏：只有「切一半」（上下分割、全畫面模板、錄影段）和「全身」（講者滿版、卡疊在講者身上）兩種情境，進入一種至少停 ${PORTRAIT_RHYTHM.stay} 秒、1 分鐘最多切 ${PORTRAIT_RHYTHM.switches} 次；相鄰的行盡量同一種情境、連成一大塊，太短的那一塊併進前後（shared/style.md「直式」）`);
     for (const l of opts) console.log(`  ${l}`);
     for (const l of next(`照地圖寫大綱 ${rel(draftsDir(P))}/${key}.outline.md（模板從上面挑；地圖上是 A 的段寫候選構想，其他寫 —），再跑：`, cmdLine('build.mjs', ['--project', rel(P.project), '--outline', key]))) console.log(l);
@@ -714,6 +718,8 @@ export function outlineCmd(P, file) {
   if ((readJson(path.join(packDir(P), 'index.json'))?.hasCamera !== false) && resolveFormat({ projectDir: P.project, plan: readJson(P.plan) || {} }).format !== 'portrait') {
     const lay = main.map((x) => ({ id: x.r.id, start: x.a, end: x.z, from: x.r.from, to: x.r.to, mode: x.snip?.type === 'fx' && x.snip?.bg ? 'pip' : modeOfHead(x.entry.text) })).map((x) => (x.mode === 'full' ? { ...x, mode: null } : x));
     for (const f of layoutFindings(lay)) errors.push(`版面節奏：${f.msg} → ${f.fix}`);
+    // 103 每一種畫面至少停 10 秒（⚠：錄影要不要放小視窗在分鏡那一步才決定，這裡先當有）
+    for (const f of stayFindings(lay, { total: lay.length ? Math.max(...lay.map((x) => x.end)) : 0 })) warns.push(`版面節奏：${f.msg} → ${f.fix}`);
   }
   // 053 直式：切一半（整張幕）和全身（疊在講者上）進入一種至少停 12 秒、1 分鐘最多切 3 次。大綱這一步就提醒（⚠：設計段的版面這時還不一定看得出來）
   if ((readJson(path.join(packDir(P), 'index.json'))?.hasCamera !== false) && resolveFormat({ projectDir: P.project, plan: readJson(P.plan) || {} }).format === 'portrait') {

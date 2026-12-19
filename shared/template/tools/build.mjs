@@ -128,6 +128,7 @@ import { picsCmd } from './lib/pics.mjs';
 import { localSfxDir, LOCAL_ROLES } from './lib/sfx-local.mjs';
 import { runScaffold, mapCmd, mapMergeCmd, checkDraft, outlineCmd, designStatusCmd, designCanvasCmd, mergeDrafts, storyboardCmd, applyCmd, reviewCmd, groupWarnings, specCmd, iconsCmd, wordsCmd, showCmd, backupPlan, ensureBriefs } from './lib/flow.mjs';
 import { autofixPlan, summaryLines } from './lib/autofix.mjs';
+import { handMotion } from './lib/hand-hold.mjs';
 import { writeAtomic } from './lib/atomic.mjs';
 import { jobState, runJob, isJobChild, DEFAULT_WAIT, STILL_RUNNING } from './lib/job.mjs';
 import { materializeFills, readFillSpec, renderSheet } from './lib/custom-fill.mjs';
@@ -141,6 +142,8 @@ import { framingCmd, framingDoneCmd } from './lib/framing-flow.mjs';
 import { attachBeats, ensureBeatsV2, migrateBeats } from './lib/beat-source.mjs';
 import { findProject, pathsFrom, loadLib, hasVoiceSource, projectLabel, fromRoot } from './lib/project.mjs';
 import { markStep } from './lib/progress.mjs';
+import { coveredPips } from './lib/pip-check.mjs';
+import { driftRuns, driftText } from './lib/caption-sync.mjs';
 import { withTimes, shiftHand } from './lib/hand-shift.mjs';
 
 export { probeDuration, encodeFootage };
@@ -590,6 +593,22 @@ export function mediaRoot(P) {
 }
 
 const posix = (p) => p.split(path.sep).join('/');
+// 107 換章前的定格（resolvePlan().holds）：從初剪抽講完那一格 → assets/hold/auto-*.jpg；沒用到的舊檔刪掉
+function prepareHolds(list, video, P, log) {
+  const dir = path.join(P.out, 'assets', 'hold');
+  const ver = list.length ? Math.round(fs.statSync(video).mtimeMs).toString(36) : '';
+  const out = list.map((x) => ({ ...x, file: `assets/hold/auto-${x.id}-${Math.round(x.at * 1000)}-${ver}.jpg` }));
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (f.startsWith('auto-') && !out.some((x) => x.file.endsWith(`/${f}`))) fs.rmSync(path.join(dir, f), { force: true });
+  for (const x of out) {
+    const abs = path.join(P.out, x.file);
+    if (fs.existsSync(abs)) continue;
+    log(`換章前定格：${x.id}（底片第 ${x.at}s）→ ${x.file}`);
+    const info = probeMedia(video);
+    writeJpg({ w: info.width, h: info.height, data: rawFrame(video, { at: x.at, width: info.width, height: info.height }) }, abs, 2);
+  }
+  return out;
+}
+
 // 插入素材：轉檔（30fps CFR、每秒一個關鍵影格、speed 做進檔案）／複製圖片／放大鏡逐格；簽章沒變就不重做，沒用到的舊檔刪掉
 function prepareMedia(items, out, log) {
   const dir = path.join(out, 'assets', 'media');
@@ -837,7 +856,8 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const projectRel = projectDir ? projectLabel(P, projectDir) : 'projects/<專案>';
   // 疊上去的補錄（補錄台套用、放得進原本位置的）：不進底片——原本那一句靜音、新錄音另外放一條聲音（resolvePlan 的 retakes）
   const overlayList = P.project ? overlayRetakes(P.project) : [];
-  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C, retakes: overlayList });
+  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C, retakes: overlayList,
+    motionOf: P.video ? (list) => handMotion(P.video, list, path.join(P.out, '.cache', 'hand-motion.json')) : null });
 
   // --check：不寫檔（只寫偵測快取）
   if (flags.check) {
@@ -852,7 +872,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     res.errors.unshift(...fmtErrors, ...rb.errors, ...styleErrors(P, res), ...spk.errors);
     const capW = captionWarnings(cues, C, res.captionStyle);
     res.errors.unshift(...fills.errors);
-    res.warnings.unshift(...fills.warnings, ...cp.warnings, ...boxWarnings(plan, src, C), ...textSyncOffWarnings(P, plan), ...spk.warnings, ...residualWarnings(P.project, plan));
+    res.warnings.unshift(...fills.warnings, ...cp.warnings, ...boxWarnings(plan, src, C), ...textSyncOffWarnings(P, plan), ...spk.warnings, ...residualWarnings(P.project, plan), ...driftRuns(cues, cues.pauses).map((r) => driftText(cues, r, projectRel)));
     if (P.project && res.tm) {
       const lc = lookCheck({ projectDir: P.project, plan, templateDir: P.templateDir });
       res.errors.push(...lc.errors.filter((e) => !res.errors.includes(e)));
@@ -984,6 +1004,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   else if (bgMissDark.length) log(`⚠ 暗色背景圖 ${bgMissDark.map((f) => `shared/template/${f}`).join('、')} 不存在，先用亮色那張 → 換風格時暗色三張一起放進 shared/template/`);
   // 插入素材的檔（放大鏡的逐格要先抽好，主合成才知道每一格用哪一張）
   const mediaN = prepareMedia(res.items, P.out, log);
+  const holds = prepareHolds(res.holds || [], assetVideo, P, log);
   try { prepareShots({ jobs: shots.jobs, out: P.out, log }); prepareDesignImages({ jobs: designImgs.jobs, out: P.out, log }); } catch (e) { log(`✖ ${e.message} → 換一張圖（.png .jpg .webp）`); return { ok: false, res }; }
   // 片尾模板（033）：片尾卡的圖複製進 assets/brand/、訂閱動畫轉成透明 webm（同檔不重做）
   let ending;
@@ -1030,7 +1051,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const mt = ensureMattes({ outDir: P.out, root: path.resolve(HERE, '..', '..', '..'), items: res.items, tm: res.tm, assetVideo, log, speakerBox: res.globals.speakerBox });
   if (mt.made || mt.reused) log(`人物去背層：${mt.made + mt.reused} 段（新做 ${mt.made}、沿用 ${mt.reused}）`);
   if (mt.problems.length) { for (const x of mt.problems) log(`✖ [${x.id}] ${x.msg}`); return { ok: false, res }; }
-  const mainOpts = { items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
+  const mainOpts = { holds, items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
   if (mainOpts.retakes.length) log(`補錄：${mainOpts.retakes.length} 處新錄音疊在原本那一句上（初剪、底片都沒動）`);
   const main = buildMain({ ...mainOpts, captions: cap });
   let test = null;
@@ -1119,6 +1140,9 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   if (bg) for (const f of new Set(Object.values(bg).filter(Boolean))) copyIfDiff(srcOf(f), path.join(P.out, 'assets', f));
   const generated = new Set();
   for (const [f, c] of files) { W.write(f, c); generated.add(f); }
+  // 108：整段畫面疊在講者小視窗上面＝小視窗裡沒有人（ppa-01-1 3:14–3:39）；有就是工具的上下層算錯，不寫出去
+  const hid = coveredPips(main.html);
+  if (hid.length) throw new Error(`講者小視窗被蓋住、看不到人：${hid.slice(0, 6).map((x) => `${x.id}（${clock2(x.start)}–${clock2(x.end)}，被 ${x.by} 蓋住）`).join('、')} → 這是工具的上下層問題，不要改版面繞過去，把這行回報`);
   W.write('index.html', main.html); generated.add('index.html');
   // 057 剪輯台的背景音樂軌：記下這次做進 index.html 的底樂和做進去的音量（滑桿即時試聽只補差的 dB）；靜音不動它（取消靜音時快速試聽還有上一條可以播）
   if (!res.bed?.muted) writeBedInfo(P.out, bed && { file: bed.file, music: res.bed.music, volume: res.bed.volume ?? 0, at: bed.at, dur: bed.dur });

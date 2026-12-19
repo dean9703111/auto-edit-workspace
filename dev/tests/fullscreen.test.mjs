@@ -82,7 +82,7 @@ test('上推：前後都是全畫面、後一段是小節開頭 → push（前�
   assert.match(formatReport(res), /上推 1（s2）/);
   const html = main(res);
   assert.match(html, /id="el-s1"[^>]*data-duration="4\.87"[^>]*style="z-index:30; translate: 0 var\(--ty, 0px\)"/);
-  assert.match(html, /id="el-s2"[^>]*style="z-index:31; translate: 0 var\(--ty, 0px\); box-shadow:/);
+  assert.match(html, /id="el-s2"[^>]*style="z-index:30; translate: 0 var\(--ty, 0px\); box-shadow:/);
   assert.ok(html.includes(`tl.fromTo('#el-s2', { '--ty': '1080px' }, { '--ty': '0px', duration: 0.87, ease: 'expo.out', immediateRender: false }, 15);`));
   assert.ok(html.includes(`tl.fromTo('#el-s1', { '--ty': '0px' }, { '--ty': '-1080px', duration: 0.87, ease: 'expo.out', immediateRender: false }, 15);`));
   const plain = go(scenes, { voiceOnly: [[11, 24]] });

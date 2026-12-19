@@ -7,6 +7,7 @@ import { parseSrt } from '../srt.mjs';
 import { probeMedia } from '../ff.mjs';
 import { r3, fmtC, posix, backupPath } from './util.mjs';
 import { CUT, readV1, parseCutsMd } from './cuts.mjs';
+import { padFrames } from '../transcript-map.mjs';
 
 // ---------- cut-check（剪接點有沒有把字切一半） ----------
 export const CUTCHECK = { win: 0.06, rate: 8000, below: 12 };   // 兩側各聽 0.06 秒；比「講話的音量」低 12 dB 以上算安靜
@@ -51,7 +52,7 @@ export function cutpointsFromV1(v1, fps, ngRanges = []) {
       const ng = ngRanges.find((r) => { const ov = Math.min(b, r.end) - Math.max(a, r.start); return ov > 1e-6 && ov >= Math.min(CUT.ngKind, (r.end - r.start) * 0.5) - 1e-6; });
       cuts.push({ at: r3(kept / fps), kind: ng ? 'ng' : 'pause', src: [r3(a), r3(b)], ngRow: ng?.row ?? null });
     }
-    run = null; seenKeep = true; kept += e - s;
+    run = null; seenKeep = true; kept += e - s + padFrames(v1, e);
   });
   return { cuts, keptFrames: kept, keptSec: r3(kept / fps), errors };
 }

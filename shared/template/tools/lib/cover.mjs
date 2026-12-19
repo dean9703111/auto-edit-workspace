@@ -27,6 +27,7 @@ import { pathToFileURL } from 'node:url';
 import { probeMedia } from './ff.mjs';
 import { htmlShot } from './raster.mjs';
 import { matteWeights, MATTE } from './matte.mjs';
+import { padFrames } from './transcript-map.mjs';
 
 export const COVER = {
   scenes: ['cutout', 'mock', 'icon'],
@@ -352,7 +353,7 @@ export function firstCameraSpan(project, video = sourceVideo(project)) {
       if (!(e > s) || !(sp > 0) || sp >= 99999) continue;   // auto-editor 的 99999＝剪掉
       const ts = s / fps, te = e / fps, lo = Math.max(ts, cam.start), hi = Math.min(te, cam.end);
       if (hi > lo) { if (a == null) a = out + (lo - ts) / sp; b = out + (hi - ts) / sp; }
-      out += (te - ts) / sp;
+      out += (te - ts) / sp + padFrames(v1, e) / fps;
     }
     if (a != null && b - a >= 2) return [Math.round(a * 10) / 10, Math.round(b * 10) / 10];
   }

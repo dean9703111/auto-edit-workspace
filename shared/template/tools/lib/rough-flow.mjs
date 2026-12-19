@@ -7,6 +7,9 @@
 //   cutsMarkdown(...)   → cuts.md 全文
 //   flowCli(cmd, P, flags) → media.mjs 的指令入口
 //   cutsCli(P, flags)   → media.mjs cuts：停點 ① 使用者指名改哪幾列的「剪」欄
+import { heardWords, retimeWords, snapLead, leadWords } from './caption-sync.mjs';
+import { speechPauses } from './speech.mjs';
+import { rewriteSrtTimes } from './rough/snap.mjs';
 import { hasSimplified, toTrad } from './zh.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +30,8 @@ import { formatSrt, parseSrt } from './srt.mjs';
 import { spawnP } from './proc.mjs';
 import { readScript } from './script-file.mjs';
 import { writeAtomic } from './atomic.mjs';
-import { mapWords, keptSegments, wordsToSource } from './transcript-map.mjs';
+import { mapWords, keptSegments, wordsToSource, padFrames } from './transcript-map.mjs';
+import { sectionChaptersOn, padV1, padRough } from './section-chapters.mjs';
 // 032 C9：剪乾淨用的函式在 lib/rough/（以前整包匯入 media.mjs，media.mjs 又動態匯入這支：循環）
 import { scanFresh, scan as scanMedia, scanSummary, blackDetectBg, blackCacheOf, refreshVoiceOnly } from './rough/scan.mjs';
 import { mainIsCurrent, joinMain, mainCandidates, screenJudge, parseVoiceSpeed } from './rough/main-track.mjs';
@@ -463,7 +467,7 @@ export async function prepFlow(P, flags = {}) {
     if (!joined) judge = mainCandidates(proj).screens.map((x) => screenJudge(x));
     const scan = ngScan(P, { log: detail, words });
     const rows = cutRows(scan);
-    const chapters = scan.script ? chapterRows(scan.script, scan.lineTime) : [];
+    const chapters = scan.script ? chapterRows(scan.script, scan.lineTime, sectionChaptersOn(proj) ? clips : null) : [];
     const missing = chapters.filter((c) => c.t == null);
     const chOk = chapters.filter((c) => c.t != null);
     const { order: orderTable, extra } = orderInfo(P, { clips, words, lines: scan.script?.lines, explicit: !!order, judge });
@@ -523,7 +527,7 @@ const roughKeyFile = (work) => path.join(work, '.cache', 'rough-key.json');
 const roughDoneFile = (work) => path.join(work, '.cache', 'rough-done.json');
 function roughKey(snap, edit, margin) {
   const st = fs.statSync(snap.src);
-  return JSON.stringify({ src: path.basename(snap.src), size: st.size, mtimeMs: Math.round(st.mtimeMs), edit, margin, cutOut: snap.cutOut, addIn: snap.addIn });
+  return JSON.stringify({ src: path.basename(snap.src), size: st.size, mtimeMs: Math.round(st.mtimeMs), edit, margin, cutOut: snap.cutOut, addIn: snap.addIn, ...(snap.pads?.length ? { pads: snap.pads } : {}) });
 }
 
 async function autoEditor(args, { onSpawn = null } = {}) {
@@ -555,6 +559,17 @@ async function cutRough(P, snap, edit, margin, detail) {
     await Promise.allSettled(both);
     for (const f of [tmpMp4, tmpV1]) fs.rmSync(f, { force: true });
     throw e;
+  }
+  // 106 停頓不夠長的章節：補定格＋靜音，補了多少記進 v1 的 pads（字幕、剪接點都照 v1 換算）
+  if (snap.pads?.length) {
+    const fps = probeMedia(tmpMp4).fps || 30, cut = readV1(tmpV1), v1 = padV1(cut, snap.pads, v1FpsOf(cut, fps));
+    const frames = [];
+    let acc = 0;
+    for (const [s, e, sp] of v1.chunks) { if (sp >= 99999) continue; acc += e - s; const n = padFrames(v1, e); if (n) frames.push({ frame: acc, frames: n }); }
+    const padded = tmpFor(path.join(work, 'rough-pad.mp4'));
+    try { await padRough(tmpMp4, padded, frames, { fps }); } catch (e) { for (const f of [tmpMp4, tmpV1, padded]) fs.rmSync(f, { force: true }); throw e; }
+    fs.renameSync(padded, tmpMp4);
+    fs.writeFileSync(tmpV1, JSON.stringify(v1));
   }
   fs.renameSync(tmpV1, path.join(work, 'cuts.v1.json'));
   fs.renameSync(tmpMp4, path.join(work, 'rough.mp4'));
@@ -619,7 +634,7 @@ export async function roughFlow(P, flags = {}) {
   const mainInfo = probeMedia(f.main), roughInfo = probeMedia(f.rough);
   const v1 = readV1(f.v1);
   const fps = roughInfo.fps || 30;
-  const st = cutStats(v1, fps, mainInfo.duration ?? 0, roughInfo.duration ?? 0, snap.cutOut);
+  const st = cutStats(v1, fps, mainInfo.duration ?? 0, (roughInfo.duration ?? 0) - (v1.pads || []).reduce((n, p) => n + p.frames, 0) / v1FpsOf(v1, fps), snap.cutOut);
   if (st.high) warns.push(`⚠ 剪掉比例過高：${clock(mainInfo.duration ?? 0)} → ${clock(roughInfo.duration ?? 0)}（剪掉 ${Math.round(st.ratio * 100)}%：NG ${Math.round(st.ngSec)}s、停頓 ${Math.round(st.pauseSec)}s）→ 你聽不到聲音，不要自己分析音訊：把這行貼給使用者，請他在字幕預覽聽開頭 1 分鐘，照常往下做；他說尾音或小聲的字被切掉才重跑 node shared/template/tools/media.mjs rough --project ${pj} --edit "audio:-26dB" --again（還切到就 -30dB）；錄影裡本來就有很長的空檔就不用改`);
 
   // 檢查黑畫面、逐字稿（沒講稿或要重轉時）、只有聲音的區間：同時跑
@@ -670,9 +685,28 @@ export async function roughFlow(P, flags = {}) {
     say(`✓ 逐字稿：對 rough.mp4 轉（${lineOfWhisper(r)}${hasScript ? '' : '；沒有講稿'}）`);
   }
 
+  // 109：長停頓之後 whisper 會把整段時間往前拉約 1 秒（字幕、動畫一起早）：照停頓切片再辨識一次，偏掉的詞校正。做不成不擋（build 會再查一次）
+  if (!flags.transcript) {
+    try {
+      const tw = retimeWords(JSON.parse(fs.readFileSync(f.tj, 'utf8')), (await heardWords(f.rough)).heard);
+      if (tw.moved) fs.writeFileSync(f.tj, JSON.stringify(tw.words, null, 1) + '\n');
+      say(`✓ 逐字稿對時：${tw.moved ? `校正 ${tw.moved} 個詞（和聲音差 0.4 秒以上）` : '和聲音都對得上'}`);
+    } catch (e) { warns.push(`⚠ 逐字稿沒有對時（${e.message}）→ 字幕做好之後跑 node shared/template/tools/media.mjs srt-check --project ${pj}`); }
+  }
+
   // 字幕
   const planFile = path.join(work, 'hyperframes', 'plan.json');
   const res = srtAlign(P, { remapPlan: !!flags['remap-plan'], max: captionMax(P, flags.max, detail), log: detail, remapFrom: oldCues && exists(planFile) ? parseSrt(oldCues) : null });
+  // 109：上一句尾音就先切過去的（每句固定早約 0.3 秒）挪到開口
+  const sp = speechPauses(f.rough);
+  if (sp && exists(f.srt)) {
+    const srtText = fs.readFileSync(f.srt, 'utf8'), lead = snapLead(parseSrt(srtText), sp.pauses);
+    if (lead.moved.length) {
+      fs.writeFileSync(f.srt, rewriteSrtTimes(srtText, lead.rows));
+      fs.writeFileSync(f.tj, JSON.stringify(leadWords(JSON.parse(fs.readFileSync(f.tj, 'utf8')), lead.moved).words, null, 1) + '\n');
+      say(`✓ 字幕對開口：${lead.moved.length} 則從上一句尾音挪到真正開口`);
+    }
+  }
   for (const w of res.warnings || []) warns.push(w);
   say(`✓ 字幕：work/rough.srt（${res.cues.length} 則${hasScript ? '，照講稿' : ''}）`);
 

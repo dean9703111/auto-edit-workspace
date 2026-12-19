@@ -151,6 +151,17 @@ export function measureInPage({ hostId, W, H }) {
     const c = typeof el.className === 'string' ? el.className : el.className && el.className.baseVal || '';
     return c.split(/\s+/).filter(Boolean).slice(0, 2).join('.');
   };
+  // 中文字面（思源黑體、文楷、粉圓）：基線上 0.84、下 0.08 字高；只有英數：基線到大寫頂 0.73。小寫字母不量（上下本來就不對稱）
+  const face = (el, cs, rs) => {
+    const t = ownText(el), up = /\p{Script=Han}/u.test(t) ? 0.84 : /^[^a-z]*[A-Z0-9][^a-z]*$/.test(t) ? 0.73 : null;
+    if (up == null || !canvas) return null;
+    canvas.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const m = canvas.measureText(t), fh = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent, fs = px(cs.fontSize);
+    if (!(fh > 0)) return null;
+    return union(rs.map((r) => { const k = r.height / fh, base = r.top + m.fontBoundingBoxAscent * k; return { left: r.left, right: r.right, top: base - up * fs * k, bottom: base + (up === 0.84 ? 0.08 : 0) * fs * k }; }));
+  };
+  // 能唯一指到這個元素的選擇器：最近有 id 的祖先（含自己）＋一層層 nth-child
+  const selOf = (el) => { let p = ''; for (let n = el; n && n !== host; n = n.parentElement) { if (n.id) return `#${n.id}${p}`; p = ` > :nth-child(${Array.from(n.parentElement.children).indexOf(n) + 1})${p}`; } return null; };
   const nearId = (el) => { for (let n = el.parentElement; n && n !== host; n = n.parentElement) if (n.id) return n.id; return ''; };
   // 003：底框夠明顯（文字框的判定）、自己的文字（不穿過 absolute 子層與巢狀的有底框元素）
   const SIDES = ['Left', 'Top', 'Right', 'Bottom'];
@@ -265,6 +276,9 @@ export function measureInPage({ hostId, W, H }) {
       text: !!text && rs.length > 0,
       textRect: rs.length ? union(rs) : null,
       inkRect: rs.length ? ink(el, cs, rs) : null,
+      // 107 置中用的字面上下緣（字型的固定比例，不看這個字自己的墨水：同一排的方塊「幻」「覺」才會移一樣多）
+      ctr: rs.length ? face(el, cs, rs) : null,
+      ...(el !== host && frameCs(cs) ? { fixBox: { sel: selOf(el), lh: lhOf(cs), flex: /flex/.test(cs.display) && (/column/.test(cs.flexDirection) ? cs.justifyContent : cs.alignItems) === 'center', h: r2(el.offsetHeight) } } : {}),
       fontSize: px(cs.fontSize),
       scale: off > 0 && tag !== 'svg' ? r2(r.width / off) : 1,
       // 056：自己或祖先有立體轉動（matrix3d，例 fx-19 圓柱的 rotateY）：字寬被透視壓窄，字級改看字高的縮放（取寬高比例較大的）
