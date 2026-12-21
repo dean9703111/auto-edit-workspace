@@ -17,7 +17,7 @@
 | 圖庫 | 444 個常用物件的線稿，分 16 類（裝置、影音、檔案、溝通、人物、工作、金錢、工具、AI、學習、地點、交通、生活、健康、自然、符號）；目錄三層：`catalog.json`（有哪幾類）→ `<類別>.json`（每一張的中文名、使用時機、關鍵字）→ `<類別>/<id>.svg` | `shared/template/kit/pics/`、`shared/template/kit/pics-gallery.html` | 講解提到一個具體的東西時，AI 先用 `build.mjs --pics <詞>` 找現成的圖，不用每次重畫；來源是 Tabler Icons（MIT）與 Lucide（ISC），換成工作區的線稿畫風，顏色跟著主色與亮暗主題 |
 | 字卡動態 | 40 種 | `shared/template/fx/` | 打開 `shared/template/fx/index.html` 看效果，分鏡寫編號就能用 |
 | 動畫原始檔 | 18 情境＋40 字卡動態都是 HTML（HyperFrames） | `shared/template/scenes/<編號-key>/template.html`＋`scene.json`、`shared/template/fx/effects/fx-NN-*.html` | AI 直接讀、改、換；`fx/renders/` 和 `gallery/` 只是預覽用的影片和圖。要改模板先看 `shared/template/USAGE-reference.md` R14 |
-| 風格包 | 2 包：「預設」（橘色 `#F6630F`、米白線稿）、「藍圖」（藍色 `#2563EB`、網格製圖線稿，示範用），亮色、暗色背景都有 | `shared/template/styles/<名稱>/` | 一包＝主色＋子母畫面外框＋背景圖。情境庫上方的「風格」可以直接預覽 |
+| 風格包 | 2 包：「預設」（橘色 `#F6630F`、米白線稿）、「藍圖」（藍色 `#2563EB`、網格製圖線稿，示範用），亮色、暗色背景都有 | `shared/template/styles/<名稱>/` | 一包＝主色＋子母畫面外框＋背景圖。情境庫上方的「風格」可以直接預覽。自己做的包放 `shared/template/styles-local/`（不進版控） |
 | 主色 | 1 個（工作區目前是「預設」的橘色） | `shared/template/kit/brand.css` | 說「換主色」，AI 用 `brand.mjs` 換色、算好字的對比、重畫子母畫面外框 |
 | 背景圖 | 亮色 3 張（全畫面 `bg-fs.jpg`、側邊欄 `bg-side.jpg`、章節轉場 `bg-ch.jpg`）＋暗色 3 張（`bg-*-dark.jpg`） | `shared/template/` | 說「換背景」，AI 縮放你給的圖，或用 Codex／HTML 產生，先給你看預覽再換 |
 | 講者調光、瘦臉、美顏、瘦小腹 | 選用，預設關閉；建議值調光 0.8、瘦臉 0.6、美顏 0.5、瘦小腹 0.5 | `shared/template/kit/look.json`（工具 `look.mjs`） | 構圖台、剪輯台都有開關和強度滑桿。臉部偵測在本機做、不上傳 |

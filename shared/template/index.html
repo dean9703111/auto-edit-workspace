@@ -1710,10 +1710,16 @@
 
 <script src="preview/sfx-data.js"></script>
 <script src="styles/styles.js"></script>
+<!-- 自己的風格包（shared/template/styles-local/，不進版控）；沒有這個檔就只有內建的 -->
+<script src="styles-local/styles.js"></script>
 <script>
-// 風格切換：改每個預覽 iframe（和「在新分頁看全尺寸」的連結）的 ?style=&theme=；選擇記在這個瀏覽器
+// 風格切換：改每個預覽 iframe（和「在新分頁看全尺寸」的連結）的 ?style=&theme=（自己的包多帶 &local=1）；選擇記在這個瀏覽器
 (function () {
-  var packs = window.STYLE_PACKS || [];
+  var mine = (window.STYLE_PACKS_LOCAL || []).map(function (p) { p.local = true; return p; });
+  // 同名時用自己的那一包（和 brand.mjs、build 一樣）
+  var packs = (window.STYLE_PACKS || []).filter(function (p) { return !mine.some(function (q) { return q.dir === p.dir; }); }).concat(mine);
+  var packOf = function (dir) { return packs.filter(function (p) { return p.dir === dir; })[0] || null; };
+  var baseOf = function (dir) { var p = packOf(dir); return p && p.local ? 'styles-local/' : 'styles/'; };
   var pick = document.getElementById('stylePick'), themeBtn = document.getElementById('themeToggle'), list = document.getElementById('packList');
   var pageBrand = document.getElementById('pageBrand');
   var KEY = 'hf-gallery-look';
@@ -1722,7 +1728,7 @@
   if (cur.style && !packs.some(function (p) { return p.dir === cur.style; })) cur.style = '';
   packs.forEach(function (p) {
     var o = document.createElement('option');
-    o.value = p.dir; o.textContent = '風格：' + p.name;
+    o.value = p.dir; o.textContent = '風格：' + p.name + (p.local ? '（自己的）' : '');
     pick.appendChild(o);
   });
   if (list && packs.length) {
@@ -1741,6 +1747,7 @@
   var withLook = function (url) {
     var u = url.split('?')[0], q = [];
     if (cur.style) q.push('style=' + encodeURIComponent(cur.style));
+    if (cur.style && baseOf(cur.style) === 'styles-local/') q.push('local=1');
     if (cur.theme === 'dark') q.push('theme=dark');
     return u + (q.length ? '?' + q.join('&') : '');
   };
@@ -1748,7 +1755,7 @@
     pick.value = cur.style;
     themeBtn.setAttribute('aria-pressed', cur.theme === 'dark' ? 'true' : 'false');
     themeBtn.textContent = cur.theme === 'dark' ? '🌙 暗色' : '☀️ 亮色';
-    pageBrand.setAttribute('href', cur.style ? 'styles/' + encodeURIComponent(cur.style) + '/brand.css' : 'kit/brand.css');
+    pageBrand.setAttribute('href', cur.style ? baseOf(cur.style) + encodeURIComponent(cur.style) + '/brand.css' : 'kit/brand.css');
     document.querySelectorAll('iframe[src^="preview/"]').forEach(function (f) {
       var next = withLook(f.getAttribute('src'));
       if (next !== f.getAttribute('src')) f.setAttribute('src', next);

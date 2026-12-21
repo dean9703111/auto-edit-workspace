@@ -79,7 +79,7 @@ test('brand：經 symlink 執行也會跑（以前什麼都不做）；--旗標=
   fs.copyFileSync(path.join(TEMPLATE, 'kit', 'brand.css'), path.join(kit, 'brand.css'));
   const pk = run('brand.mjs', ['pack', '測試包', '--note=說明=有等號', `--kit=${kit}`]);
   assert.equal(pk.status, 0, out(pk));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'template', 'styles', '測試包', 'style.json'), 'utf8')).note, '說明=有等號');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'template', 'styles-local', '測試包', 'style.json'), 'utf8')).note, '說明=有等號');
   // 缺值：--kind 後面接的是 --tmp（以前會把 --tmp 當成種類）
   const miss = run('brand.mjs', ['bg', '--kind', '--tmp']);
   assert.equal(miss.status, 1);

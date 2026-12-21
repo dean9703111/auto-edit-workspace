@@ -243,14 +243,14 @@ test('A9⑦：use 時目前的不屬於任何包 → 先存成「原本-<YYYYMMD
   B.makePack(tpl, '乙', { color: '#2563EB' });
   const now = new Date(2026, 10, 13);
   assert.equal(B.usePack(tpl, '乙', { now }).saved, null, '目前就是「甲」：不用存');
-  fs.mkdirSync(path.join(tpl, 'styles', '原本-20261113'));
-  fs.writeFileSync(path.join(tpl, 'styles', '原本-20261113', 'brand.css'), '/* 今天早一點存的別的包 */');
+  fs.mkdirSync(path.join(tpl, 'styles-local', '原本-20261113'));
+  fs.writeFileSync(path.join(tpl, 'styles-local', '原本-20261113', 'brand.css'), '/* 今天早一點存的別的包 */');
   assert.equal(B.freePackName(tpl, '原本-20261113'), '原本-20261113-2');
   fs.appendFileSync(path.join(tpl, 'kit', 'brand.css'), '\n/* 手改 */\n');
   const r = B.usePack(tpl, '甲', { now });
   assert.equal(r.saved, '原本-20261113-2');
-  assert.match(fs.readFileSync(path.join(tpl, 'styles', '原本-20261113-2', 'brand.css'), 'utf8'), /\/\* 手改 \*\//, '存的是換之前的樣子');
-  assert.match(fs.readFileSync(path.join(tpl, 'styles', 'styles.js'), 'utf8'), /原本-20261113-2/);
+  assert.match(fs.readFileSync(path.join(tpl, 'styles-local', '原本-20261113-2', 'brand.css'), 'utf8'), /\/\* 手改 \*\//, '存的是換之前的樣子');
+  assert.match(fs.readFileSync(path.join(tpl, 'styles-local', 'styles.js'), 'utf8'), /原本-20261113-2/);
   assert.equal(B.currentPack(tpl), '甲');
   assert.equal(B.usePack(tpl, '原本-20261113-2', { now }).saved, null, '換回來：目前是「甲」，不用再存');
   assert.equal(B.currentPack(tpl), '原本-20261113-2');

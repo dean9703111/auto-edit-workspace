@@ -446,7 +446,10 @@
 
 ### R9.0 風格包
 
-一包＝`shared/template/styles/<名稱>/`：`style.json`（名稱、主色、說明）、`brand.css`、`pip-frame.png`、`pip-frame-v.png`、`bg-fs.jpg`、`bg-side.jpg`、`bg-ch.jpg`（＋暗色 `bg-*-dark.jpg`）。內建「預設」（目前的橘色）與示範「藍圖」（藍色，背景的 HTML 原始檔在 `styles/藍圖/來源/`）。
+一包＝一個資料夾：`style.json`（名稱、主色、說明）、`brand.css`、`pip-frame.png`、`pip-frame-v.png`、`bg-fs.jpg`、`bg-side.jpg`、`bg-ch.jpg`（＋暗色 `bg-*-dark.jpg`）。放在兩個地方：
+
+- 內建 `shared/template/styles/<名稱>/`（進版控）：只放大家都能用的——「預設」（目前的橘色）與示範「藍圖」（藍色，背景的 HTML 原始檔在 `styles/藍圖/來源/`）。
+- 自己的 `shared/template/styles-local/<名稱>/`（不進版控，每個人本機各一份）：某一集、某個品牌、某門課專用的。`brand.mjs pack` 和 `use` 自動存的「原本-<YYYYMMDD>」都建在這裡；兩邊同名時用自己的。
 
 ```bash
 node shared/template/tools/brand.mjs list
@@ -456,7 +459,7 @@ node shared/template/tools/brand.mjs pack 我的品牌 --color "#1B7F4B" --bg <�
 
 - 三種範圍：情境庫 `index.html` 上方的「風格」「暗色」只換預覽；plan.json 第一層 `"style": "<名稱>"` 只換這一集（build 印 `風格包：<名稱>…`）；`brand.mjs use <名稱>` 把包裡的檔複製進 `shared/template/`，之後每一集都用它。
 - `use` 前會比對：`shared/template/` 目前的主色、外框、背景不屬於任何包時，先自動存成「原本-<YYYYMMDD>」再換（`--force`＝不存，直接蓋掉）。
-- `pack` 只給名稱＝把 `shared/template/` 目前的檔存成一包；給 `--color` 就照 R9.1 算 `brand.css`、畫外框；`--bg` 資料夾要有三張亮色（有暗色三張就一起收）。建好會重寫 `styles/styles.js`（情境庫的清單）。
+- `pack` 只給名稱＝把 `shared/template/` 目前的檔存成一包；給 `--color` 就照 R9.1 算 `brand.css`、畫外框；`--bg` 資料夾要有三張亮色（有暗色三張就一起收）。建在 `styles-local/`，重寫 `styles-local/styles.js`（情境庫的清單，自己的那份）；作者要新增給大家用的內建包才加 `--builtin`（建在 `styles/`、寫 `styles/styles.js`）。
 - 已經有的包不改、不刪（AGENTS.md 規則 1）；要改就另存一個新名稱。
 
 ### R9.1 換主色

@@ -8,7 +8,7 @@
 //     （rhythm／uncovered／chapters／blackout／outro／theme：specs/002-pipeline-timing；sfxBudget：005 的 lib/audio.mjs）
 //     ending＝片尾模板（033，lib/ending.mjs；shared/setting.json 沒設定＝null）；finalDur＝完成影片總長＝outDur＋片尾卡秒數（沒有片尾卡＝outDur）
 //     theme＝"light"（預設）或 "dark"（specs/010-motion-v2/design-system.md §10；build 換 bg-*-dark.jpg、所有合成的 <html> 加 data-theme="dark"）
-//     style＝風格包名稱（shared/template/styles/<名稱>/，lib/styles.mjs；不寫＝shared/template/ 目前的主色與背景）；這裡只檢查型別，包在不在由 build 查
+//     style＝風格包名稱（shared/template/styles/<名稱>/ 或自己的 styles-local/<名稱>/，lib/styles.mjs；不寫＝shared/template/ 目前的主色與背景）；這裡只檢查型別，包在不在由 build 查
 //     lib = { scenes, icons, fx, consts, sfx, accent }
 //     cues／videoDur／voiceOnly／cutpoints 都是 rough.mp4 的秒數；有 edit.cuts 時，items、cuesOut、outDur、footage 一律是「完成影片」秒數
 //     （rough → 完成影片用 tm.map，反過來用 tm.unmapStart／unmapEnd）。沒有 edit 時兩者相同，輸出和舊版逐位元組一樣。
@@ -553,7 +553,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   // 直式一則都沒標的 ⚠ 等排了段落才提醒（還沒寫分鏡時不催）
   const markRes = resolveCaptionMarks(plan.captionMarks, cues, { portrait, hasScenes: Array.isArray(plan.scenes) && plan.scenes.length > 0, projectRel });
   errors.push(...markRes.errors); warnings.push(...markRes.warnings);
-  if (plan.style !== undefined && (typeof plan.style !== 'string' || !plan.style.trim())) errors.push(`style 要寫風格包的名稱（shared/template/styles/ 底下的資料夾名，例 "預設"），現在是 ${JSON.stringify(plan.style)} → 改成名稱，或刪掉這個欄位（＝用 shared/template/ 目前的主色與背景）`);
+  if (plan.style !== undefined && (typeof plan.style !== 'string' || !plan.style.trim())) errors.push(`style 要寫風格包的名稱（shared/template/styles/ 或 styles-local/ 底下的資料夾名，例 "預設"），現在是 ${JSON.stringify(plan.style)} → 改成名稱，或刪掉這個欄位（＝用 shared/template/ 目前的主色與背景）`);
   const style = typeof plan.style === 'string' && plan.style.trim() ? plan.style.trim() : null;
   // check：只給示意／預覽用的 plan 關規則（示意卡的文字跟字幕無關）；正式 plan.json 寫了 build 會 ⚠
   if (plan.check !== undefined) {

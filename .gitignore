@@ -20,6 +20,9 @@ shared/brand/
 shared/偏好.md
 # 構圖台存的預覽參考圖（創作者自己的畫面，情境庫、風格預覽頁的講者改用它）：每個人本機各一份
 shared/template/preview/*-local.jpg
+# 自己的風格包（某一集、某個品牌、某門課專用的主色與背景；brand.mjs pack 建在這裡）：每個人本機各一份。
+# 內建的 shared/template/styles/ 只放大家都能用的（「預設」「藍圖」）
+shared/template/styles-local/
 
 node_modules/
 *.log
