@@ -26,7 +26,7 @@ node shared/template/tools/media.mjs ref --project projects/<專案> --file "<�
 |---|---|---|
 | 片型 | 橫式或直式、講者露臉佔多少、有沒有全程動畫 | 開工決策表（`auto-edit-longform`） |
 | 字體 | 粗細、黑體或襯線、中英混排、幾種字體 | `shared/template/kit/fonts/`（只有 3 套，對不上寫「缺」） |
-| 色彩 | 主色、底色亮或暗、強調色有幾個 | `brand.mjs`、`shared/template/styles/` |
+| 色彩 | 主色、底色亮或暗、強調色有幾個 | `brand.mjs`、`shared/template/styles/`（自己的在 `styles-local/`） |
 | 字卡 | 字幕的樣式和位置、大字卡多久出現一次 | `shared/style.md`「字幕」、07、15、字卡動態 |
 | 元素 | 圖示、插圖、貼紙、照片、螢幕錄影、裝飾 | `kit/icons.json`、`kit/illus-gallery.jpg`、media 段 |
 | 模組 | 每一個招式：長什麼樣、用在哪種句子 | `node shared/template/tools/build.mjs --list` 的模板 |

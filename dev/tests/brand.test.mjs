@@ -231,36 +231,69 @@ function tmpTemplate() {
 }
 const brandCli = (t, ...args) => spawnSync(process.execPath, [path.join(TOOLS, 'brand.mjs'), ...args, '--kit', path.join(t, 'kit')], { encoding: 'utf8' });
 
-test('風格包：pack 存目前的／照色碼建、styles.js、list 標目前那包、use 換檔、不屬於任何包時 use 先自動存起來、同名 ✖', async (ctx) => {
+test('風格包：pack 存目前的／照色碼建（建在 styles-local/）、styles.js、list 標目前那包、use 換檔、不屬於任何包時 use 先自動存起來、同名 ✖', async (ctx) => {
   if (!(await needs(ctx, 'ffmpeg'))) return;
   const t = tmpTemplate();
   let r = brandCli(t, 'pack', '甲', '--note', '原本的');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const f of ['brand.css', 'pip-frame.png', 'bg-fs.jpg']) assert.ok(fs.existsSync(path.join(t, 'styles', '甲', f)), f);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t, 'styles', '甲', 'style.json'), 'utf8')), { name: '甲', brand: '#F6630F', note: '原本的' });
+  for (const f of ['brand.css', 'pip-frame.png', 'bg-fs.jpg']) assert.ok(fs.existsSync(path.join(t, 'styles-local', '甲', f)), f);
+  assert.match(r.stdout, /shared\/template\/styles-local\/甲\/（自己的，不進版控）/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t, 'styles-local', '甲', 'style.json'), 'utf8')), { name: '甲', brand: '#F6630F', note: '原本的' });
   r = brandCli(t, 'pack', '乙', '--color', '#2563EB');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /⚠ 這包只有主色、沒有背景圖/);
-  assert.match(fs.readFileSync(path.join(t, 'styles', '乙', 'brand.css'), 'utf8'), /--brand:\s+#2563EB/);
+  assert.match(fs.readFileSync(path.join(t, 'styles-local', '乙', 'brand.css'), 'utf8'), /--brand:\s+#2563EB/);
   const sandbox = {};
-  new Function('window', fs.readFileSync(path.join(t, 'styles', 'styles.js'), 'utf8'))(sandbox);
-  assert.deepEqual(sandbox.STYLE_PACKS.map((p) => [p.dir, p.brand]), [['乙', '#2563EB'], ['甲', '#F6630F']]);
-  assert.match(brandCli(t, 'list').stdout, /● 甲/);
+  new Function('window', fs.readFileSync(path.join(t, 'styles-local', 'styles.js'), 'utf8'))(sandbox);
+  assert.deepEqual(sandbox.STYLE_PACKS_LOCAL.map((p) => [p.dir, p.brand]), [['乙', '#2563EB'], ['甲', '#F6630F']]);
+  assert.ok(!fs.existsSync(path.join(t, 'styles')), '自己建的包不動內建的 styles/（進版控的那邊）');
+  assert.match(brandCli(t, 'list').stdout, /● 甲（自己的）/);
   r = brandCli(t, 'use', '乙');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /換成風格包「乙」（原本：甲）：shared\/template\/kit\/brand\.css、/);
-  assert.ok(fs.readFileSync(path.join(t, 'kit', 'brand.css')).equals(fs.readFileSync(path.join(t, 'styles', '乙', 'brand.css'))));
+  assert.ok(fs.readFileSync(path.join(t, 'kit', 'brand.css')).equals(fs.readFileSync(path.join(t, 'styles-local', '乙', 'brand.css'))));
   assert.match(brandCli(t, 'list').stdout, /● 乙/);
   // 手改過、不屬於任何包 → use 先自動存成「原本-<YYYYMMDD>」再換（032 A9⑦）；--force 不存直接蓋
   fs.appendFileSync(path.join(t, 'kit', 'brand.css'), '\n/* 手改 */\n');
   r = brandCli(t, 'use', '甲');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /先存成風格包「原本-\d{8}」.*要換回來：node shared\/template\/tools\/brand\.mjs use 原本-\d{8}/);
+  assert.match(r.stdout, /先存成風格包「原本-\d{8}」（shared\/template\/styles-local\/原本-\d{8}\/）.*要換回來：node shared\/template\/tools\/brand\.mjs use 原本-\d{8}/);
   fs.appendFileSync(path.join(t, 'kit', 'brand.css'), '\n/* 手改 */\n');
   assert.equal(brandCli(t, 'use', '甲', '--force').status, 0);
-  assert.equal(fs.readdirSync(path.join(t, 'styles')).filter((d) => d.startsWith('原本-')).length, 1, '--force 不存');
-  assert.match(brandCli(t, 'pack', '甲').stderr, /風格包「甲」已經有了/);
+  assert.equal(fs.readdirSync(path.join(t, 'styles-local')).filter((d) => d.startsWith('原本-')).length, 1, '--force 不存');
+  assert.match(brandCli(t, 'pack', '甲').stderr, /風格包「甲」已經有了（shared\/template\/styles-local\/甲\/）/);
   assert.match(brandCli(t, 'use', '丙').stderr, /找不到風格包「丙」/);
+  // --builtin：作者要放進內建給大家用的包 → styles/，清單寫進 styles/styles.js（自己的那份不變）
+  const before = fs.readFileSync(path.join(t, 'styles-local', 'styles.js'), 'utf8');
+  r = brandCli(t, 'pack', '丁', '--color', '#1B7F4B', '--builtin');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /shared\/template\/styles\/丁\/（內建，會進版控）/);
+  assert.ok(fs.existsSync(path.join(t, 'styles', '丁', 'brand.css')));
+  const sb2 = {};
+  new Function('window', fs.readFileSync(path.join(t, 'styles', 'styles.js'), 'utf8'))(sb2);
+  assert.deepEqual(sb2.STYLE_PACKS.map((p) => p.dir), ['丁']);
+  assert.equal(fs.readFileSync(path.join(t, 'styles-local', 'styles.js'), 'utf8'), before);
+  assert.match(brandCli(t, 'pack', '丁').stderr, /風格包「丁」已經有了（shared\/template\/styles\/丁\/）/);
+  assert.match(brandCli(t, 'use', '丙', '--builtin').stderr, /沒有 --builtin 這個參數/);
+});
+
+test('風格包放兩邊：內建 styles/ 和自己的 styles-local/ 合起來列、同名用自己的、packDir 找得到自己的', async () => {
+  const { listPacks, packsIn, packDir, packRel } = await_styles;
+  const t = tmpDir(null, 'brand-two-roots-');
+  const put = (sub, dir, j) => { fs.mkdirSync(path.join(t, sub, dir), { recursive: true }); fs.writeFileSync(path.join(t, sub, dir, 'style.json'), JSON.stringify(j)); };
+  put('styles', '預設', { name: '預設', brand: '#F6630F' });
+  put('styles', '藍圖', { name: '藍圖', brand: '#2563EB', note: '內建的' });
+  put('styles-local', '藍圖', { name: '藍圖', brand: '#111111', note: '自己改的' });
+  put('styles-local', '某一集', { name: '某一集', brand: '#222222' });
+  const all = listPacks(t);
+  assert.deepEqual(all.map((p) => [p.dir, p.local]), [['預設', false], ['某一集', true], ['藍圖', true]]);
+  assert.equal(all.find((p) => p.dir === '藍圖').note, '自己改的');
+  assert.deepEqual(packsIn(t).map((p) => p.dir), ['預設', '藍圖']);
+  assert.deepEqual(packsIn(t, { local: true }).map((p) => p.dir), ['某一集', '藍圖']);
+  assert.equal(packDir(t, '某一集'), path.join(t, 'styles-local', '某一集'));
+  assert.equal(packDir(t, '預設'), path.join(t, 'styles', '預設'));
+  assert.equal(packRel(all.find((p) => p.dir === '某一集')), 'shared/template/styles-local/某一集/');
+  assert.throws(() => packDir(t, '../styles-local/某一集'), /找不到風格包/);
 });
 
 test('風格包：工作區附的「預設」和現在的 shared/template/ 一樣；「藍圖」亮暗六張背景尺寸對', async (t) => {
@@ -269,6 +302,14 @@ test('風格包：工作區附的「預設」和現在的 shared/template/ 一�
   const packs = listPacks(TEMPLATE);
   // 只認工作區一定有的兩包，不寫死完整清單（新增風格包不用改測試；和 build 測試同一個做法）
   for (const name of ['預設', '藍圖']) assert.ok(packs.some((p) => p.dir === name), `少了「${name}」：${packs.map((p) => p.dir).join('、')}`);
+  // 內建（進版控、公開）的只放大家都能用的；某一集、某個品牌、某門課專用的放 shared/template/styles-local/（brand.mjs pack 預設就建在那裡）。
+  // 真的要新增給大家用的內建包，才把名稱加進這一行
+  const BUILTIN = ['預設', '藍圖'];
+  const extra = await_styles.packsIn(TEMPLATE).map((p) => p.dir).filter((d) => !BUILTIN.includes(d));
+  assert.deepEqual(extra, [], `shared/template/styles/ 多了 ${extra.join('、')} → 自己的、針對某一集的包搬到 shared/template/styles-local/（不進版控）`);
+  const sb = {};
+  new Function('window', fs.readFileSync(path.join(TEMPLATE, 'styles', 'styles.js'), 'utf8'))(sb);
+  assert.deepEqual(sb.STYLE_PACKS.map((p) => p.dir), BUILTIN, '進版控的 styles/styles.js 只列內建的包');
   assert.equal(packs[0].dir, '預設', '「預設」排第一');
   assert.ok(samePack(TEMPLATE, path.join(TEMPLATE, 'styles', '預設')), 'shared/template/ 的主色、外框、背景要和「預設」那包一樣（換過就 brand.mjs use 預設）');
   // 內建的兩包亮暗都齊（9 個檔）；使用者自己存的包可以沒有暗色背景

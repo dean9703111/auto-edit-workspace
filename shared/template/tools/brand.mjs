@@ -13,12 +13,13 @@
  *
  * 測試用：--kit <kit 資料夾>（預設是 tools 旁邊的 ../kit）、--no-frame（不重畫外框）
  *
- * 風格包（shared/template/styles/<名稱>/：主色＋外框＋背景圖一包，lib/styles.mjs）：
+ * 風格包（主色＋外框＋背景圖一包，lib/styles.mjs）：內建的在 shared/template/styles/<名稱>/（進版控，只放大家都能用的），
+ *   自己的在 shared/template/styles-local/<名稱>/（不進版控：某一集、某個品牌、某門課專用的），同名用自己的
  *   brand.mjs list                     列出風格包，標出工作區目前用的是哪一包
  *   brand.mjs use <名稱> [--force]     把那一包複製進 shared/template/（之後每一集預設用它）；目前的設定不屬於任何包時先自動存成「原本-<YYYYMMDD>」
  *                                      （同名就加 -2），印存在哪、怎麼換回來；--force＝不存直接蓋
- *   brand.mjs pack <名稱> [--color "#RRGGBB"] [--bg <資料夾>] [--note "說明"]
- *                                      建一包：不給 --color／--bg 就把 shared/template/ 目前的主色與背景存成一包；
+ *   brand.mjs pack <名稱> [--color "#RRGGBB"] [--bg <資料夾>] [--note "說明"] [--builtin]
+ *                                      建一包（建在 styles-local/；--builtin＝作者要放進內建給大家用，建在 styles/）：不給 --color／--bg 就把 shared/template/ 目前的主色與背景存成一包；
  *                                      給了就照色碼算 brand.css、畫外框，背景圖從 --bg 資料夾拿 bg-*.jpg（不動 shared/template/ 目前的設定）
  *   單集換包不用這支：plan.json 寫 "style": "<名稱>"
  *
@@ -67,7 +68,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listPacks, packsJs, samePack, copyIfDiff, templatePathOf, PACK_KIT, PACK_BG, STYLES_DIR, DEFAULT_PACK } from './lib/styles.mjs';
+import { listPacks, packsIn, packsJs, packRel, samePack, copyIfDiff, templatePathOf, PACK_KIT, PACK_BG, STYLES_DIR, LOCAL_STYLES_DIR, DEFAULT_PACK } from './lib/styles.mjs';
 import { readSpeaker, validateSpeaker, SPEAKER_FILE, SET_CMD } from './lib/speaker.mjs';
 import { readSettings, writeSetting } from './lib/settings.mjs';
 import { AGENTS, ROUTES, ROUTE_NOTES, IMAGE_CMD, detectAgent, checkAgent, imageRoute, saveImageRoute } from './lib/image-route.mjs';
@@ -385,13 +386,14 @@ const BG_HELP = `換主色與背景圖（零依賴，只用 Node 22、ffmpeg 與
       紅色系警告、重畫子母畫面外框 kit/pip-frame.png 與直式講者面板分隔線 kit/pip-frame-v.png。
 
   node shared/template/tools/brand.mjs list
-      列出風格包（shared/template/styles/<名稱>/：主色＋外框＋背景圖），標出工作區目前用的那一包。
+      列出風格包（主色＋外框＋背景圖）：內建的在 shared/template/styles/<名稱>/，自己的在 shared/template/styles-local/<名稱>/
+      （不進版控，清單標「自己的」）；標出工作區目前用的那一包。
   node shared/template/tools/brand.mjs use <名稱> [--force]
       把那一包複製進 shared/template/（每一集預設用它；只換一集就在 plan.json 寫 "style": "<名稱>"）。
       目前的主色與背景不屬於任何包時，先自動存成「原本-<YYYYMMDD>」（同名已經有就加 -2、-3…）再換，印存在哪、怎麼換回來；
       --force＝不存，直接蓋掉。
-  node shared/template/tools/brand.mjs pack <名稱> [--color "#RRGGBB"] [--bg <資料夾>] [--note "說明"]
-      建一包：只給名稱＝把 shared/template/ 目前的主色與背景存成一包；給 --color 就照色碼算 brand.css、畫外框；
+  node shared/template/tools/brand.mjs pack <名稱> [--color "#RRGGBB"] [--bg <資料夾>] [--note "說明"] [--builtin]
+      建一包，放在 shared/template/styles-local/<名稱>/（自己的，不進版控；--builtin＝作者要放進內建給大家用，放 styles/）：只給名稱＝把 shared/template/ 目前的主色與背景存成一包；給 --color 就照色碼算 brand.css、畫外框；
       給 --bg 就從那個資料夾拿 bg-fs.jpg、bg-side.jpg、bg-ch.jpg（和 -dark 三張，有的話）。不會改 shared/template/ 目前的設定。
 
   node shared/template/tools/brand.mjs speaker
@@ -574,21 +576,31 @@ async function bgVerifyCli(dir, templateDir, root) {
 const templateOf = (kitDir) => path.dirname(kitDir ?? path.resolve(HERE, '..', 'kit'));
 const BG_SIZE = { fs: [1920, 1080], side: [960, 1080], ch: [1920, 1080] };
 
+// 兩份清單分開寫：內建的 styles/styles.js（進版控）只列內建的包，自己的包寫進 styles-local/styles.js（不進版控）；
+// 內容一樣就不寫（自己建包不會動到進版控的那份）。回傳這次寫了的檔
 export function writePacksJs(templateDir) {
-  const f = path.join(templateDir, STYLES_DIR, 'styles.js');
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, packsJs(listPacks(templateDir)));
-  return f;
+  const written = [];
+  for (const local of [false, true]) {
+    const packs = packsIn(templateDir, { local });
+    const f = path.join(templateDir, local ? LOCAL_STYLES_DIR : STYLES_DIR, 'styles.js');
+    if (!packs.length && !fs.existsSync(f)) continue;
+    const js = packsJs(packs, { local });
+    if (fs.existsSync(f) && fs.readFileSync(f, 'utf8') === js) continue;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, js);
+    written.push(f);
+  }
+  return written;
 }
 
 // 目前 shared/template/ 是哪一包（每個檔逐位元組一樣）；都不是回 null
 export function currentPack(templateDir) {
-  return listPacks(templateDir).find((p) => samePack(templateDir, path.join(templateDir, STYLES_DIR, p.dir)))?.dir ?? null;
+  return listPacks(templateDir).find((p) => samePack(templateDir, p.path))?.dir ?? null;
 }
 
-// 「原本-20261113」已經有了就用「原本-20261113-2」、「-3」…
+// 「原本-20261113」已經有了就用「原本-20261113-2」、「-3」…（內建、自己的兩邊都算）
 export function freePackName(templateDir, base) {
-  const taken = (n) => fs.existsSync(path.join(templateDir, STYLES_DIR, n));
+  const taken = (n) => [STYLES_DIR, LOCAL_STYLES_DIR].some((d) => fs.existsSync(path.join(templateDir, d, n)));
   if (!taken(base)) return base;
   let i = 2;
   while (taken(`${base}-${i}`)) i++;
@@ -608,18 +620,19 @@ export function usePack(templateDir, name, { force = false, now = new Date() } =
     makePack(templateDir, saved, { note: `換成「${name}」之前自動存的` });
     writePacksJs(templateDir);
   }
-  const dir = path.join(templateDir, STYLES_DIR, name);
   const changed = [];
-  for (const f of p.files) if (copyIfDiff(path.join(dir, f), path.join(templateDir, templatePathOf(f)))) changed.push(templatePathOf(f));
+  for (const f of p.files) if (copyIfDiff(path.join(p.path, f), path.join(templateDir, templatePathOf(f)))) changed.push(templatePathOf(f));
   // 這包沒有暗色背景：留著舊的會變成「亮色是新包、暗色是舊包」→ 提醒
   const noDark = PACK_BG.filter((f) => f.endsWith('-dark.jpg') && !p.files.includes(f));
   return { from: cur, saved, pack: p, changed, noDark };
 }
 
-export function makePack(templateDir, name, { color = null, bg = null, note = '', kitDir = path.join(templateDir, 'kit') } = {}) {
+// 預設建在 styles-local/（自己的，不進版控）；builtin＝作者要放進內建、給大家用的包（styles/，進版控）
+export function makePack(templateDir, name, { color = null, bg = null, note = '', kitDir = path.join(templateDir, 'kit'), builtin = false } = {}) {
   if (!name || /[\\/]/.test(name) || name.startsWith('.')) throw new Error(`風格包名稱「${name ?? ''}」不能有 / 或 \\，也不能用 . 開頭 → 換一個名稱，例如「深綠」`);
-  const dir = path.join(templateDir, STYLES_DIR, name);
-  if (fs.existsSync(dir)) throw new Error(`風格包「${name}」已經有了（shared/template/${STYLES_DIR}/${name}/）→ 換一個名稱，或先刪掉那個資料夾`);
+  const old = [STYLES_DIR, LOCAL_STYLES_DIR].find((d) => fs.existsSync(path.join(templateDir, d, name)));
+  if (old) throw new Error(`風格包「${name}」已經有了（shared/template/${old}/${name}/）→ 換一個名稱，或先刪掉那個資料夾`);
+  const dir = path.join(templateDir, builtin ? STYLES_DIR : LOCAL_STYLES_DIR, name);
   const files = [];
   const put = (f, buf) => { fs.writeFileSync(path.join(dir, f), buf); files.push(f); };
   let brand;
@@ -655,17 +668,18 @@ async function packCli(cmd, args) {
     const [k, inline] = splitFlag(args[i]);
     if (['color', 'bg', 'note', 'kit'].includes(k)) [o[k], i] = takeValue(args, i, k, inline, '看用法：node shared/template/tools/brand.mjs --help');
     else if (k === 'force') o.force = true;
+    else if (k === 'builtin' && cmd === 'pack') o.builtin = true;
     else throw new Error(`brand.mjs ${cmd} 沒有 --${k} 這個參數 → 看用法：node shared/template/tools/brand.mjs --help`);
   }
   const kitDir = o.kit ? path.resolve(o.kit) : undefined;
   const templateDir = templateOf(kitDir);
   if (cmd === 'list') {
     const packs = listPacks(templateDir), cur = currentPack(templateDir);
-    if (!packs.length) { console.log(`還沒有風格包（shared/template/${STYLES_DIR}/）→ 把目前的存起來：node shared/template/tools/brand.mjs pack ${DEFAULT_PACK}`); return 0; }
-    console.log(`風格包（shared/template/${STYLES_DIR}/）：`);
+    if (!packs.length) { console.log(`還沒有風格包（shared/template/${STYLES_DIR}/、${LOCAL_STYLES_DIR}/）→ 把目前的存起來：node shared/template/tools/brand.mjs pack ${DEFAULT_PACK}`); return 0; }
+    console.log(`風格包（內建 shared/template/${STYLES_DIR}/；標「自己的」在 shared/template/${LOCAL_STYLES_DIR}/，不進版控）：`);
     for (const p of packs) {
       const dark = PACK_BG.filter((f) => f.endsWith('-dark.jpg')).every((f) => p.files.includes(f));
-      console.log(`  ${p.dir === cur ? '●' : '○'} ${p.dir}　主色 ${p.brand ?? '—'}　背景 ${p.files.filter((f) => f.startsWith('bg-')).length} 張${dark ? '（含暗色）' : ''}${p.note ? `　${p.note}` : ''}`);
+      console.log(`  ${p.dir === cur ? '●' : '○'} ${p.dir}${p.local ? '（自己的）' : ''}　主色 ${p.brand ?? '—'}　背景 ${p.files.filter((f) => f.startsWith('bg-')).length} 張${dark ? '（含暗色）' : ''}${p.note ? `　${p.note}` : ''}`);
     }
     console.log(cur ? `工作區目前用：${cur}（● 那一包）` : '工作區目前的主色或背景不屬於任何包 → 要留著就存起來：node shared/template/tools/brand.mjs pack <新名稱>');
     console.log('換整個工作區：brand.mjs use <名稱>；只換一集：plan.json 寫 "style": "<名稱>"；預覽：打開 shared/template/index.html 上方的「風格」');
@@ -675,15 +689,15 @@ async function packCli(cmd, args) {
   if (!name || o._.length > 1) throw new Error(`brand.mjs ${cmd} 要接一個風格包名稱 → 例：node shared/template/tools/brand.mjs ${cmd} ${DEFAULT_PACK}`);
   if (cmd === 'use') {
     const r = usePack(templateDir, name, { force: !!o.force });
-    if (r.saved) console.log(ok(`原本的主色與背景不屬於任何包，先存成風格包「${r.saved}」（shared/template/${STYLES_DIR}/${r.saved}/）；要換回來：node shared/template/tools/brand.mjs use ${r.saved}`));
-    console.log(`換成風格包「${name}」（原本：${r.from ?? (r.saved ? `不屬於任何包，已存成「${r.saved}」` : '不屬於任何包')}）：${r.changed.length ? r.changed.map((f) => `shared/template/${f}`).join('、') : '檔案都一樣，沒有變'}`);
-    if (r.noDark.length) console.log(`⚠ 這包沒有暗色背景（${r.noDark.join('、')}），shared/template/ 留著原本的；暗色主題的集數背景會對不上主色 → 補進 shared/template/${STYLES_DIR}/${name}/ 再 use 一次`);
+    if (r.saved) console.log(ok(`原本的主色與背景不屬於任何包，先存成風格包「${r.saved}」（shared/template/${LOCAL_STYLES_DIR}/${r.saved}/）；要換回來：node shared/template/tools/brand.mjs use ${r.saved}`));
+    console.log(`換成風格包「${name}」（原本：${r.from ?? (r.saved ? `不屬於任何包，已存成「${r.saved}」` : '不屬於任何包')}）：${r.changed.length ? r.changed.map((f) => `shared/template/${f.split(path.sep).join('/')}`).join('、') : '檔案都一樣，沒有變'}`);
+    if (r.noDark.length) console.log(`⚠ 這包沒有暗色背景（${r.noDark.join('、')}），shared/template/ 留著原本的；暗色主題的集數背景會對不上主色 → 補進 ${packRel(r.pack)} 再 use 一次`);
     console.log('接著重跑 node shared/template/tools/build.mjs，完成影片就會換；預覽頁 shared/template/index.html 重新整理即可');
     return 0;
   }
-  const r = makePack(templateDir, name, { color: o.color ?? null, bg: o.bg ?? null, note: o.note ?? '', kitDir });
+  const r = makePack(templateDir, name, { color: o.color ?? null, bg: o.bg ?? null, note: o.note ?? '', kitDir, builtin: !!o.builtin });
   const js = writePacksJs(templateDir);
-  console.log(`建好風格包「${name}」：shared/template/${STYLES_DIR}/${name}/（主色 ${r.brand ?? '—'}；${r.files.join('、')}）`);
+  console.log(`建好風格包「${name}」：shared/template/${o.builtin ? STYLES_DIR : LOCAL_STYLES_DIR}/${name}/${o.builtin ? '（內建，會進版控）' : '（自己的，不進版控）'}（主色 ${r.brand ?? '—'}；${r.files.join('、')}）`);
   const bad = [];
   if (fs.existsSync(path.join(r.dir, 'bg-fs.jpg'))) {
     const { probeMedia } = await import('./lib/ff.mjs');
@@ -695,7 +709,7 @@ async function packCli(cmd, args) {
   }
   if (bad.length) console.log(`⚠ 背景圖尺寸不對：${bad.join('、')} → 照 USAGE-reference.md R9.2 縮放裁切後放進這一包`);
   if (o.color && !o.bg) console.log(`⚠ 這包只有主色、沒有背景圖：用的時候背景會沿用 shared/template/ 目前的 → 要配套的背景，用 brand.mjs bg 做三張再 --bg <資料夾>`);
-  console.log(`情境庫的風格清單已更新：${path.relative(process.cwd(), js)}`);
+  if (js.length) console.log(`情境庫的風格清單已更新：${js.map((f) => path.relative(process.cwd(), f)).join('、')}`);
   console.log(`用法：整個工作區 node shared/template/tools/brand.mjs use ${name}；只換一集 plan.json 寫 "style": "${name}"`);
   return 0;
 }

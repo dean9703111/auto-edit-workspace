@@ -14,7 +14,7 @@ version: 0.1.0
 | 「換字幕樣式」「字幕改白字黑框」「字幕大一點」「換字幕字體」「字幕往上移」 | 步驟 10 | 以後每集：`shared/setting.json` 的 `captions`；只有這一集：plan.json 第一層的 `captionStyle` | brand.mjs 印 `✓ 字幕樣式預設：…`；有專案時 build 印 `字幕樣式：…` | — |
 | 「有哪些風格」「這集用 XX 風格」「整個換成 XX」 | 步驟 7 | 這一集 plan.json 第一層的 `style`，或 `brand.mjs use` 換掉 `shared/template/` 那幾個檔 | `brand.mjs list` 的 ● 是對的那包、build 0 個 ✖ | — |
 
-生圖走哪條路照 `caps.mjs` 最後印的「這次生圖走」（每個 Agent 的預設、怎麼改：USAGE-reference.md R9.3）；背景圖規格與留空區：R9.2。這支 Skill 會動到 `shared/`，只透過工具寫這幾樣（AGENTS.md 規則 1）：`brand.mjs` 寫 `kit/brand.css`、`kit/pip-frame.png`、`kit/pip-frame-v.png`、`bg-*.jpg`，`brand.mjs pack` 新增 `shared/template/styles/<名稱>/`（已經有的包不改、不刪），`brand.mjs speaker`、`brand.mjs ending`、`brand.mjs captions`、`brand.mjs image` 寫 `shared/setting.json`（`ending` 另外把檔案複製進 `shared/brand/`），`look.mjs default` 寫 `kit/look.json`（步驟 5）。這一集的 plan.json 設定一律用 `build.mjs --set`／`--unset` 改，不手改。
+生圖走哪條路照 `caps.mjs` 最後印的「這次生圖走」（每個 Agent 的預設、怎麼改：USAGE-reference.md R9.3）；背景圖規格與留空區：R9.2。這支 Skill 會動到 `shared/`，只透過工具寫這幾樣（AGENTS.md 規則 1）：`brand.mjs` 寫 `kit/brand.css`、`kit/pip-frame.png`、`kit/pip-frame-v.png`、`bg-*.jpg`，`brand.mjs pack` 新增 `shared/template/styles-local/<名稱>/`（自己的風格包，不進版控；已經有的包不改、不刪），`brand.mjs speaker`、`brand.mjs ending`、`brand.mjs captions`、`brand.mjs image` 寫 `shared/setting.json`（`ending` 另外把檔案複製進 `shared/brand/`），`look.mjs default` 寫 `kit/look.json`（步驟 5）。這一集的 plan.json 設定一律用 `build.mjs --set`／`--unset` 改，不手改。
 
 ## 開始前
 
@@ -175,7 +175,7 @@ node shared/template/tools/brand.mjs captions [--look outline] [--font wenkai] [
 <brand.mjs bg --verify 印的回報段（三張背景、留空區、停點 ⑥ 那兩行），照貼>
 ```
 
-⑥ 通過後：`存成風格包：shared/template/styles/<名稱>/；套用：<整個工作區（brand.mjs use）／只有這一集（plan.json style）>`＋`→ 重新打開 shared/template/index.html，上方「風格」選 <名稱> 預覽`。
+⑥ 通過後：`存成風格包：shared/template/styles-local/<名稱>/；套用：<整個工作區（brand.mjs use）／只有這一集（plan.json style）>`＋`→ 重新打開 shared/template/index.html，上方「風格」選 <名稱> 預覽`。
 
 ## 什麼時候讀 references/
 

@@ -50,7 +50,7 @@
  *   node shared/template/tools/build.mjs --project projects/<專案> --show 1:15        也收時間（1:15、1:15.2、75＝完成影片第幾秒）：先印那一秒所在的段（和 --check 報告的「起–迄」同一套），再印那一段
  *   node shared/template/tools/build.mjs --project projects/<專案> --set "theme=dark;look.slim=0.6"
  *                                                     只改 plan.json 第一層的設定（每次重新讀檔、只動這幾個鍵、照原本的縮排寫回），印「✓ plan.json：theme＝dark（原本 light）」和下一步：
- *                                                     theme（light／dark）、style（shared/template/styles/ 的資料夾名）、format（portrait／landscape）、speakerSide（left／center／right）、
+ *                                                     theme（light／dark）、style（風格包名稱：shared/template/styles/ 或 styles-local/ 的資料夾名）、format（portrait／landscape）、speakerSide（left／center／right）、
  *                                                     chapterBadge（true／false）、chapterMap（true／false：每個 01 章節轉場換成本集地圖）、look（off）、look.color（0–1）、look.slim（0–1.2）、look.beauty（0–1）、look.belly（0–1：瘦小腹）、
  *                                                     bed.music（曲庫的曲名；none＝這一集不配）、bed.volume（−40～+6 dB，0＝曲庫檔原本的音量、−40＝靜音）、outro.from（#N）、outro.music（曲名；none＝不配）、
  *                                                     captionMarks（重點字幕的句號，逗號隔開，例 --set "captionMarks=#6,#7@關鍵詞,#13"：#N＝這一則字幕用主色底的重點樣式、#N@詞＝只有那幾個字；整份換掉；全部拿掉用 --unset captionMarks）、
@@ -89,7 +89,7 @@
  * plan 有情境動畫（type: "custom"）時，index.html 的 <head> 會多一段 window.__cues（字幕時間與每段起點、段長），
  * 情境動畫用 P.at('#N') 綁句、P.end() 撐到段長，不用手算秒數（寫法見 shared/template/USAGE-reference.md R7.3）。
  * --check 的節奏照 plan.json 的 rhythm（不寫＝continuous，列出沒有畫面的區間）。
- * plan.json 寫 "style": "<名稱>" 時，主色、子母畫面外框、背景圖改用 shared/template/styles/<名稱>/ 的（缺的檔退回 shared/template/ 目前那一份）。
+ * plan.json 寫 "style": "<名稱>" 時，主色、子母畫面外框、背景圖改用那個風格包的（內建 shared/template/styles/<名稱>/、自己的 styles-local/<名稱>/；缺的檔退回 shared/template/ 目前那一份）。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -123,6 +123,7 @@ import { residualWarnings } from './lib/rough/residual.mjs';   // 055 C20：--ch
 import { hyperframesVersion, versionLine } from './caps.mjs';
 import { canvasOf, resolveFormat, formatLine, formatErrors, probeDims, captionZoneArg } from './lib/canvas.mjs';
 import { packDir, PACK_KIT, copyIfDiff } from './lib/styles.mjs';
+const packRelOf = (templateDir, dir) => path.relative(path.resolve(templateDir, '..', '..'), dir).split(path.sep).join('/');
 import { appliedDesign } from './lib/project-design.mjs';
 import { picsCmd } from './lib/pics.mjs';
 import { localSfxDir, LOCAL_ROLES } from './lib/sfx-local.mjs';
@@ -306,7 +307,7 @@ export { MEDIA_FIELDS };
 
 // ---------- 風格包、剪映素材 ----------
 
-// plan.json "style" 指的風格包要在 shared/template/styles/ 裡
+// plan.json "style" 指的風格包要在 shared/template/styles/ 或 styles-local/ 裡
 function styleErrors(P, res) {
   if (!res.style) return [];
   try { packDir(P.templateDir, res.style); return []; } catch (e) { return [`style：${e.message}`]; }
@@ -996,11 +997,11 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   if (pack) {
     const own = [...PACK_KIT, ...Object.values(bgMap).filter(Boolean)].filter((f) => fs.existsSync(path.join(pack, f)));
     const miss = [...PACK_KIT, ...Object.values(bgMap).filter(Boolean)].filter((f) => !fs.existsSync(path.join(pack, f)));
-    log(`風格包：${res.style}（shared/template/styles/${res.style}/：${own.join('、') || '沒有檔'}${miss.length ? `；${miss.join('、')} 用 shared/template/ 目前的` : ''}）`);
+    log(`風格包：${res.style}（${packRelOf(P.templateDir, pack)}/：${own.join('、') || '沒有檔'}${miss.length ? `；${miss.join('、')} 用 shared/template/ 目前的` : ''}）`);
   }
   const bg = bgMap.fs || bgMap.side || bgMap.ch ? bgMap : false;
   if (dark) log(`主題：暗色（plan.json "theme": "dark"）：背景 ${Object.values(bgMap).filter(Boolean).join('、') || '無'}；主合成與每個子合成的 <html> 加 data-theme="dark"`);
-  if (bgMissDark.length && pack) log(`⚠ 暗色背景圖 ${bgMissDark.map((f) => `shared/template/styles/${res.style}/${f}`).join('、')} 不存在，先用亮色那張 → 暗色三張補進這個風格包，或這支改回亮色`);
+  if (bgMissDark.length && pack) log(`⚠ 暗色背景圖 ${bgMissDark.map((f) => `${packRelOf(P.templateDir, pack)}/${f}`).join('、')} 不存在，先用亮色那張 → 暗色三張補進這個風格包，或這支改回亮色`);
   else if (bgMissDark.length) log(`⚠ 暗色背景圖 ${bgMissDark.map((f) => `shared/template/${f}`).join('、')} 不存在，先用亮色那張 → 換風格時暗色三張一起放進 shared/template/`);
   // 插入素材的檔（放大鏡的逐格要先抽好，主合成才知道每一格用哪一張）
   const mediaN = prepareMedia(res.items, P.out, log);
