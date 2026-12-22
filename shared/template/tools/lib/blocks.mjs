@@ -13,6 +13,7 @@
 //   renderBlocks(o)                          → { ok, seconds, blocks, reused, renderedSec, audioReused }｜{ failed, done, total }｜{ full: 原因 }
 //   audioKey(audioPlan, sigs)                → 整條聲音的內容鍵（聲音沒變就沿用上次混好的；null＝不存）
 //   planOnly(o)                              → 不 render，只回報這次要重畫幾個區塊、幾秒（deliver 用它決定走哪條路）
+//   blockExtra(browser, resolution)          → 算進區塊鍵的其他設定（用哪一種瀏覽器截圖、4K）：4K 和 1080p 的區塊各存各的，聲音共用
 //
 // 半格的問題：段落的起點不一定落在整格上，而畫面只能一格一格接。重畫的區塊照整支片子的格線畫（和整支 render 逐格相同）；
 // 沿用的區塊放的位置和它當初畫的位置最多差 PHASE_TOL 格（預設 1 格＝33 毫秒；聲音照新內容重混，所以這是影音同步上的誤差，
@@ -402,9 +403,13 @@ export function planOnly({ hfDir, state, cacheDir, fps = 30, extra = null, fresh
   return { film: p.rootDur, frames, layout, man, missBlocks: miss.length, missSec: r3(miss.reduce((n, x) => n + (x.E - x.S) / fps, 0)) };
 }
 
+// 算進區塊鍵的其他設定：用哪一種瀏覽器截圖；4K（HyperFrames 的 --resolution）另外算，不和 1080p 的區塊混用（接起來的 SPS 也不一樣）。
+// 1080p 照舊只有瀏覽器那一項：之前畫好的區塊照樣沿用
+export const blockExtra = (browser, resolution = null) => `${browser ? 'native' : 'shell'}${resolution ? `|${resolution}` : ''}`;
+
 // 一個時間窗 [a, b)（秒，落在整格上）→ out；PLAN_TOO_LARGE（這段的影片太多）就切兩半各做再接起來
 export async function renderSpan(o) {
-  const { hfDir, srcHtml, a, b, tmp, tag, out, run, render, env, quality, fps, title, onPercent, say, presplit = false } = o;
+  const { hfDir, srcHtml, a, b, tmp, tag, out, run, render, env, quality, fps, title, onPercent, say, presplit = false, resolution = null } = o;
   const canSplit = b - a >= 2 * MIN_SPLIT_SEC;
   if (presplit && canSplit) return splitSpan(o);
   const jobTmp = path.join(tmp, `t-${tag}`), dir = path.join(jobTmp, 'w');
@@ -423,7 +428,7 @@ export async function renderSpan(o) {
     fs.writeFileSync(capFile, slim);
   }
   const tmpEnv = process.platform === 'win32' ? { TEMP: jobTmp, TMP: jobTmp } : { TMPDIR: jobTmp };
-  const r = await render(['render', '--sdr', '--fps', String(fps), '--quality', quality, '--start', String(a), '--end', String(b), '--keyframe-interval', '8', '--output', out], { cwd: dir, env: { ...env, ...tmpEnv }, title, onPercent });
+  const r = await render(['render', '--sdr', '--fps', String(fps), '--quality', quality, ...(resolution ? ['--resolution', resolution] : []), '--start', String(a), '--end', String(b), '--keyframe-interval', '8', '--output', out], { cwd: dir, env: { ...env, ...tmpEnv }, title, onPercent });
   rmQuiet(jobTmp);
   const text = `${r.stderr || ''}\n${r.stdout || ''}`;
   if ((r.code !== 0 || !statOf(out)) && /PLAN_TOO_LARGE/.test(text) && canSplit) {
@@ -455,15 +460,15 @@ async function splitSpan(o) {
 
 // o：hfDir、dest、state（captureState 的結果）、cacheDir、run、render(args, { cwd, env, title, onPercent })、say、onPercent、isCanceled、
 //    env、quality、fps、parallel、retries、fresh（true＝不用存檔、全部重畫；--force）、browser（nativeBrowser() 的結果，null＝HyperFrames 自帶的）、
-//    blockOpts（planBlocks 的 target／max／min；測試用）
+//    blockOpts（planBlocks 的 target／max／min；測試用）、resolution（HyperFrames 的 --resolution，例 landscape-4k；null＝1080p）
 export async function renderBlocks(o) {
-  const { hfDir, dest, state, cacheDir, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallelPlan = renderParallelPlan(), parallel = parallelPlan.n, retries = 1, fresh = false, browser = nativeBrowser(), blockOpts = envBlockOpts() } = o;
+  const { hfDir, dest, state, cacheDir, run, render, say = () => {}, onPercent = () => {}, isCanceled = () => false, env = {}, quality = 'looks', fps = 30, parallelPlan = renderParallelPlan(), parallel = parallelPlan.n, retries = 1, fresh = false, browser = nativeBrowser(), blockOpts = envBlockOpts(), resolution = null } = o;
   const t0 = Date.now();
   const canceledCheck = () => { if (isCanceled()) throw Object.assign(new Error('已取消'), { canceled: true }); };
   const srcHtml = fs.readFileSync(path.join(hfDir, 'index.html'), 'utf8');
   const audioPlan = audioOnlyHtml(srcHtml);
   if (!audioPlan) return { full: '這支片子有錄影帶聲音，聲音不能單獨做' };
-  const extra = browser ? 'native' : 'shell';
+  const extra = blockExtra(browser, resolution);
   let plan;
   try { plan = planOnly({ hfDir, state: { ...state, index: srcHtml }, cacheDir, fps, extra, fresh, blockOpts }); } catch (e) { return { full: `區塊切不出來（${e.message}）` }; }
   const { frames, layout, man } = plan;
@@ -472,7 +477,7 @@ export async function renderBlocks(o) {
   const reuseSec = layout.filter((x) => x.use).reduce((n, x) => n + (x.E - x.S) / fps, 0);
   const side = Math.max(1, Math.min(parallel, todo.length + 1));
   const mm = mmss;
-  say(`區塊輸出：${layout.length} 個區塊（以段落為界）${layout.length - todo.length ? `，${layout.length - todo.length} 個沿用上次畫好的（${mm(reuseSec)}）` : ''}，要重畫 ${todo.length} 個（${mm(plan.missSec)}）${side > 1 ? `，同時跑 ${side} 個` : ''}${browser ? '；用系統的原生瀏覽器截圖' : ''}`);
+  say(`區塊輸出${resolution ? '（4K）' : ''}：${layout.length} 個區塊（以段落為界）${layout.length - todo.length ? `，${layout.length - todo.length} 個沿用上次畫好的（${mm(reuseSec)}）` : ''}，要重畫 ${todo.length} 個（${mm(plan.missSec)}）${side > 1 ? `，同時跑 ${side} 個` : ''}${browser ? '；用系統的原生瀏覽器截圖' : ''}`);
   if (todo.length && todo.length <= 12) say(`  重畫的區塊：${todo.map((x) => `${mm(x.t0)}–${mm(x.t1)}`).join('、')}`);
   if (o.parallel === undefined && parallelPlan.note && todo.length + 1 > parallel) say(parallelPlan.note);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-render-blk-'));
@@ -517,7 +522,7 @@ export async function renderBlocks(o) {
         canceledCheck();
         const name = `${blk.key}-${want}-${Math.round(blk.phi * 1000)}-${Date.now().toString(36)}.mp4`, part = path.join(cacheDir, name), partTmp = path.join(cacheDir, `${name}.tmp.mp4`);
         flying.set(blk, 0);
-        const r = await renderSpan({ hfDir, srcHtml, a, b, tmp, tag: `b${++nth}`, out: partTmp, run, render, env: jobEnv, quality, fps, say, presplit: man.big.includes(bigKey),
+        const r = await renderSpan({ hfDir, srcHtml, a, b, tmp, tag: `b${++nth}`, out: partTmp, run, render, env: jobEnv, quality, fps, say, presplit: man.big.includes(bigKey), resolution,
           title: `${label}${attempt ? '（再試一次）' : ''}`, onPercent: (pct) => { flying.set(blk, want * Math.min(pct, 100) / 100); tick(); } });
         flying.delete(blk);
         canceledCheck();

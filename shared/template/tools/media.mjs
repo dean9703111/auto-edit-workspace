@@ -157,6 +157,11 @@
  *       補錄台的數字：幾處、還沒處理、待套用、已套用。
  *   node shared/template/tools/media.mjs retake revert --project projects/<專案> --id <處>
  *       還原一處：拿掉它加的剪掉、補錄，字幕改回原本的字（補錄台的「還原」）。
+ *   node shared/template/tools/media.mjs retake import --project projects/<專案> --file <音檔> [--at <完成影片時間>]
+ *       匯入錄好的重錄（手機、別的軟體錄的 aac／m4a／mp3／wav…），不用在補錄台再錄一次：一個檔一處。檔名寫完成影片的時間（0_29.aac＝0:29、1851.aac＝18:51），
+ *       或用 --at 18:51 指定。聽寫新錄音，在那個時間前後 20 秒的字幕裡找它講的是哪幾句；只講到一句的一部分（例：只重錄「…先帶大家了解」之後）就只換那一部分，
+ *       前面的保留原本的聲音、字幕不動。處理和補錄台錄的一樣：去掉頭尾空白和按鍵聲、變速放進原本的位置、音量對齊前後句、前後至少留 0.1 秒；選用、待套用，
+ *       印對到哪幾句、聽到什麼、檢查結果。全部匯入完跑一次 retake apply 套用（之前可以在補錄台試聽比較）。
  *   node shared/template/tools/media.mjs new <名稱>
  *       開新專案：建 projects/<名稱>/ 與 assets/camera、voice、screen、images 四個空資料夾；已經有就 ✖。印要告訴使用者「各放什麼」的那段話。
  *

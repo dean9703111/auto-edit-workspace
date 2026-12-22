@@ -935,7 +935,9 @@ async function doSave(ctx, rawBody, { deferBuild = false } = {}) {
     if (ctx.frameSession?.hash === hash) frameOrigin = ctx.frameSession.origin;
     else { const d0 = readPlan(P.plan).data; frameOrigin = isObj(d0) ? { frame: d0.frame ?? null, speakerBox: d0.speakerBox ?? null, pipCrop: d0.pipCrop ?? null } : null; }
   }
-  const r = applySave(text, body, { videoDur, srtText: srt.text, mediaDur, schema, memory, canvas: cv, frameOrigin, bedDefault: bedDefaultOf(P), endingMotionDefault: endingMotionDefaultOf(P) });
+  // 115：上一次存檔收尾換掉的 #N@詞（剪下、貼上分在兩次自動存檔）。plan.json 還是那次寫的內容才帶（AI 改過、復原過就不算）
+  const kwPending = ctx.kwPending && ctx.kwPending.hash === hash ? ctx.kwPending.entries : null;
+  const r = applySave(text, body, { videoDur, srtText: srt.text, mediaDur, schema, memory, canvas: cv, frameOrigin, bedDefault: bedDefaultOf(P), endingMotionDefault: endingMotionDefaultOf(P), kwPending });
   if (r.errors.length) return reject(400, { error: 'invalid', errors: r.errors, message: r.errors.join('\n') }, 'invalid');
   // plan.json 與 rough.srt 一起寫：兩個都先寫暫存檔；rename 之前再比對一次，任一個被改過就兩個都不寫
   const writes = [];
@@ -969,6 +971,7 @@ async function doSave(ctx, rawBody, { deferBuild = false } = {}) {
   if (nst) {
     const after = fs.readFileSync(P.plan, 'utf8');
     rememberVersion(ctx, sha(after), nsrt.hash, after, nsrt.text);
+    ctx.kwPending = r.kwPending?.length ? { hash: sha(after), entries: r.kwPending } : null;
     // 074：這次存檔順便改了鏡位腳本、動畫檔的句號：記下來，復原／重做回到這兩個版本時跟著換回去
     if (scriptChanges.length && st) rememberScriptStep(ctx, versionKey(hash, srt.hash), versionKey(sha(after), nsrt.hash), scriptChanges);
   }
