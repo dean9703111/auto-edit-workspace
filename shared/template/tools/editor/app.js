@@ -1249,7 +1249,7 @@ function renderExport(s) {
     const plain = opts.resolution === '1080p' && opts.captions === 'burn';
     $('#exportSub').textContent = plain && app.outDur > 0 ? `先做 4 秒測試片段確認有聲音，再輸出整支並驗收；整支大約要片長的 2 倍（這支約 ${fmtWait(app.outDur * 2)}）。` : '先做 4 秒測試片段確認有聲音，再輸出整支並驗收。';
     const pre = app.prerender;
-    $('#exportSetupNote').textContent = opts.resolution === '4k' ? '4K 要整支重新輸出，時間會比 1080p 久好幾倍，磁碟也要留比較多暫存空間（不夠會先告訴你）。'
+    $('#exportSetupNote').textContent = opts.resolution === '4k' ? (opts.captions === 'off' ? '4K、不燒字幕要整支重新輸出，時間會比 1080p 久好幾倍，磁碟也要留比較多暫存空間（不夠會先告訴你）。' : '4K 第一次要整支畫，時間會比 1080p 久好幾倍；畫好的區塊會存著，之後只改幾段就只重畫那幾段。磁碟也要留比較多暫存空間（不夠會先告訴你）。')
       : !plain && pre?.fresh && pre.state !== 'none' ? '背景先算好的是 1080p、字幕燒進影片；選了別的就要整支重新輸出。' : '';
     return;
   }
