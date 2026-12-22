@@ -936,3 +936,149 @@ test('重錄已經套用的一處：再錄、選用新的那一次 → 套用時
   assert.equal(st().status, 'applied');
   assert.equal(st().use, a.n);
 });
+
+test('已經套用的一處連上下句一起重錄（＋ 一起錄）：舊的照常播到新的套用才換掉；整批還原回到套用前；還原新的那一處＝舊的放回待套用', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P } = toneProject(t);
+  const S = () => JSON.parse(fs.readFileSync(RT.stateFile(P.project), 'utf8')).items;
+  const listed = (id) => RT.listItems(P).items.find((x) => x.id === id);
+  const words = () => JSON.parse(fs.readFileSync(path.join(P.project, 'work', 'transcript.json'), 'utf8')).filter((w) => w.start >= 7.3 && w.start < 13.2).map((w) => w.text);
+  // #3 先補錄、套用
+  const one = RT.addManual(P, { from: 3, to: 3 });
+  const a = await RT.addTake(P, one, takeWav(P.project, 2.3), { transcribe: async () => ({ words: [{ text: '只錄第三句', start: 0.1, end: 2.2 }] }) });
+  RT.decide(P, one, { action: 'retake', use: a.n });
+  await RT.applyPending(P, deps);
+  assert.equal(S()[one].status, 'applied');
+  assert.deepEqual(words(), ['只錄第三句', '這兩個工具到官網下載桌面版']);
+  // ＋下一句：範圍 #3–#4，已經套用的 #3 收進來但照常播（以前收不進來，新的套用後兩層一起播）
+  RT.checkApplied(P, { from: 3, to: 4 });   // 整個包住：不擋
+  const two = RT.addManual(P, { from: 3, to: 4 });
+  assert.deepEqual(RT.mergeInto(P, two), [one]);
+  assert.equal(S()[one].status, 'applied', '還沒錄新的：舊的還是套用中');
+  assert.equal(RT.overlayRetakes(P.project).length, 1, 'build 還放舊的那一條');
+  assert.ok(!listed(one), '舊的那一處收起來（不列）');
+  assert.deepEqual(listed(two).replaces, [{ id: one, ns: [3], done: false }], '新的那一處看得到會換掉 #3');
+  // 錄好、套用：舊的換掉（還原舊的再套新的，不疊兩層）
+  const b = await RT.addTake(P, two, takeWav(P.project, 5.2), { transcribe: async () => ({ words: [{ text: '第三句', start: 0.1, end: 2.4 }, { text: '連第四句', start: 2.6, end: 5.1 }] }) });
+  RT.decide(P, two, { action: 'retake', use: b.n });
+  const r = await RT.applyPending(P, deps);
+  assert.deepEqual(r.applied, [two]);
+  assert.equal(S()[one].applied, undefined);
+  assert.equal(S()[one].mergedInto, two);
+  assert.equal(S()[one].replaced.use, a.n, '記著原本用哪一次');
+  assert.equal(S()[one].history.at(-1).retake.take, a.n);
+  const list = RT.overlayRetakes(P.project);
+  assert.deepEqual(list.map((x) => x.id), [two], '只剩新的那一條');
+  assert.deepEqual(words(), ['第三句', '連第四句'], '逐字稿是新錄音的詞（不是兩層）');
+  assert.deepEqual(listed(two).replaces, [{ id: one, ns: [3], done: true }]);
+  // 整批還原：回到套用前（#3 套用中、收在新的那一處裡；新的那一處待套用）
+  RT.undoLast(P);
+  assert.equal(S()[one].status, 'applied');
+  assert.equal(S()[two].status, 'pending');
+  assert.deepEqual(RT.overlayRetakes(P.project).map((x) => x.id), [one]);
+  await RT.applyPending(P, deps);
+  // 還原新的那一處：#3 放回清單、待套用（用回原本那一次），按套用就回到原本
+  const v = RT.revertItem(P, two, deps);
+  assert.deepEqual(v.restored, [one]);
+  assert.equal(listed(one).state.status, 'pending');
+  assert.equal(listed(one).state.use, a.n);
+  assert.equal(RT.overlayRetakes(P.project).length, 0);
+  await RT.applyPending(P, deps);
+  assert.deepEqual(RT.overlayRetakes(P.project).map((x) => x.id), [one]);
+  assert.deepEqual(words(), ['只錄第三句', '這兩個工具到官網下載桌面版']);
+});
+
+test('只包到已經套用的補錄的一部分：「＋ 一起錄」、匯入先擋；剪輯台選的幾句套用時跳過（不疊兩層）；已套用的不能「－ 不一起錄」', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P } = toneProject(t);
+  const S = () => JSON.parse(fs.readFileSync(RT.stateFile(P.project), 'utf8')).items;
+  const pair = RT.addManual(P, { from: 3, to: 4 });
+  const a = await RT.addTake(P, pair, takeWav(P.project, 5.2), { transcribe: async () => ({ words: [{ text: '第三第四', start: 0.1, end: 5.1 }] }) });
+  RT.decide(P, pair, { action: 'retake', use: a.n });
+  await RT.applyPending(P, deps);
+  assert.throws(() => RT.checkApplied(P, { from: 4, to: 5 }), /#3–#4 已經套用了補錄，這個範圍只包到它的一部分/);
+  assert.throws(() => RT.shrinkItem(P, pair, 'last'), /要連上下句一起重錄按「＋ 一起錄」/);
+  // 剪輯台選 #4–#5 按補錄（沒有一起錄的檢查）：錄好選用，套用時跳過、說原因
+  const sel = RT.addManual(P, { from: 4, to: 5 });
+  const b = await RT.addTake(P, sel, takeWav(P.project, 5.2), { transcribe: async () => ({ words: [{ text: '第四第五', start: 0.1, end: 5.1 }] }) });
+  RT.decide(P, sel, { action: 'retake', use: b.n });
+  const r = await RT.applyPending(P, deps);
+  assert.deepEqual(r.applied, []);
+  assert.equal(r.skipped[0].id, sel);
+  assert.match(r.skipped[0].why, /#3–#4 已經套用了補錄/);
+  assert.equal(S()[sel].status, 'pending', '留著，範圍改好再套用');
+  assert.deepEqual(RT.overlayRetakes(P.project).map((x) => x.id), [pair]);
+});
+
+test('匯入的錄音包住已經套用的補錄：收進來、套用時換掉；只包到一部分就擋', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P } = toneProject(t);
+  const one = RT.addManual(P, { from: 4, to: 4 });
+  const a = await RT.addTake(P, one, takeWav(P.project, 2.3), { transcribe: async () => ({ words: [{ text: '第四句', start: 0.1, end: 2.2 }] }) });
+  RT.decide(P, one, { action: 'retake', use: a.n });
+  await RT.applyPending(P, deps);
+  const file = (name, sec) => { const f = path.join(P.project, name); fs.writeFileSync(f, takeWav(P.project, sec)); return f; };
+  // 錄了 #4–#5：包住 #4
+  const r = await RT.importTake(P, file('0_11.wav', 5.2), { transcribe: async () => ({ words: [{ text: '這兩個工具到官網下載桌面版確認沒問題後直接跟 AI 說', start: 0, end: 5 }] }) });
+  assert.deepEqual(r.cues.map((c) => c.n), [4, 5]);
+  assert.deepEqual(r.replacing.map((x) => x.ns), [[4]]);
+  assert.ok(!RT.listItems(P).items.some((x) => x.id === one), '#4 收進匯入的那一處');
+  await RT.applyPending(P, deps);
+  assert.deepEqual(RT.overlayRetakes(P.project).map((x) => x.id), [r.id], '換掉，不疊兩層');
+  // 再錄 #5–#6：只包到 #4–#5 的一部分 → 擋
+  await assert.rejects(RT.importTake(P, file('0_14.wav', 5.2), { transcribe: async () => ({ words: [{ text: '確認沒問題後直接跟 AI 說① 一套裝好的 AI 剪輯環境', start: 0, end: 5 }] }) }), /#4–#5 已經套用了補錄/);
+});
+
+// ---------- 114 匯入錄好的音檔 ----------
+test('匯入：檔名＝完成影片的時間（0_29、0-29、0:29、1851＝18:51、001＝0:01、1_02_03；秒數超過 59 不算）', () => {
+  const cases = { '0_29': 29, '0-29': 29, '0:29': 29, '1851': 1131, '001': 1, '0_01': 1, '1_02_03': 3723, '12': 12, '7.5': 7.5 };
+  for (const [s, v] of Object.entries(cases)) assert.equal(RT.parseAt(s), v, s);
+  for (const s of ['1875', '0_75', '1299', 'abc', '', null]) assert.equal(RT.parseAt(s), null, String(s));
+});
+
+test('匯入：聽寫的字對到哪幾句（局部對齊）；開頭少講幾個字＝只換一部分；離指定時間太遠找不到', () => {
+  const whole = RT.matchCues(cues, '因為規則是寫在專案的文件裡', 4);
+  assert.deepEqual(whole.cues.map((c) => c.n), [2]);
+  assert.equal(whole.i0, 0); assert.equal(whole.tailSkip, 0);
+  const part = RT.matchCues(cues, '寫在專案的文件裡', 5);
+  assert.deepEqual(part.cues.map((c) => c.n), [2]);
+  assert.equal(part.i0, 5, '前面「因為規則是」沒講');
+  const two = RT.matchCues(cues, '這兩個工具到官網下載桌面版確認沒問題後', 13);
+  assert.deepEqual(two.cues.map((c) => c.n), [4, 5]);
+  assert.ok(two.tailSkip >= 3, `第 5 句後面沒講（${two.tailSkip}）`);
+  const typo = RT.matchCues(cues, '這堂課會分成7個章節', 20);   // 聽寫寫法不同也對得到
+  assert.deepEqual(typo.cues.map((c) => c.n), [7]);
+  assert.equal(RT.matchCues(cues, '這堂課會分成七個章節', 60), null, '指定時間前後 20 秒沒有字幕');
+});
+
+test('匯入：整理（拿掉頭上的按鍵聲、中間長停頓縮短）→ 對到字幕 → 疊上去、選用；只講到一句的後半＝只換那一半；檔名看不懂、時間對不到就擋', { skip: !hasFfmpeg && '沒有 ffmpeg' }, async (t) => {
+  const { P, items } = toneProject(t);
+  // 手機錄音：0.2–0.4 秒按鍵聲，1.5–3.2、4.2–5.9 秒講話（中間停 1 秒），6.5 秒結束
+  const phone = (name) => {
+    const f = path.join(P.project, name);
+    spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `aevalsrc='sin(2*PI*330*t)*0.1*(between(t,0.2,0.4)+between(t,1.5,3.2)+between(t,4.2,5.9))':s=48000:d=6.5`, '-ac', '1', '-c:a', 'pcm_s16le', f]);
+    return f;
+  };
+  let said = '因為規則是寫在專案的文件裡';
+  const transcribe = async () => ({ words: [{ text: said, start: 0, end: 3 }] });
+  const r = await RT.importTake(P, phone('0_04.wav'), { transcribe });
+  assert.equal(r.at, 4);
+  assert.deepEqual(r.cues.map((c) => c.n), [2]);
+  assert.equal(r.part, null, '整句都講了');
+  assert.equal(r.tidy.gaps, 1, '中間停 1 秒縮短');
+  assert.ok(Math.abs(r.tidy.before - 6.5) < 0.05 && Math.abs(r.tidy.after - 4.3) < 0.1, `按鍵聲拿掉、停頓縮成 0.25 秒（${r.tidy.before} → ${r.tidy.after}）`);
+  assert.equal(r.take.overlay, true, `放進原本的位置（${JSON.stringify(r.take)}）`);
+  const it = RT.listItems(P).items.find((x) => x.id === r.id);
+  assert.equal(r.id, items[0].id, '這一句已經列在清單上（聲音檢查找到的）：錄音加在同一處');
+  assert.equal(it.state.action, 'retake'); assert.equal(it.state.status, 'pending', '選用、待套用'); assert.equal(it.state.use, r.take.n);
+  // 只講後半句：只換那一半，前面「因為規則是」留原本的聲音
+  said = '寫在專案的文件裡';
+  const p = await RT.importTake(P, phone('x.wav'), { at: '0:05', transcribe });
+  assert.ok(p.part && p.part.from > 3.6 && p.part.from < 6.5 && p.part.to === 7, `只換後半（${JSON.stringify(p.part)}）`);
+  assert.equal(p.keep.head, '因為規則是');
+  assert.notEqual(p.id, r.id, '和整句的那一處分開');
+  const pi = RT.listItems(P).items.find((x) => x.id === p.id);
+  assert.equal(pi.part.text, '寫在專案的文件裡');
+  assert.equal(pi.why, '匯入 x.wav');
+  // 擋下來的
+  await assert.rejects(RT.importTake(P, phone('abc.wav'), { transcribe }), /不知道「abc\.wav」要換哪裡/);
+  await assert.rejects(RT.importTake(P, phone('5_00.wav'), { transcribe }), /對不到字幕/);
+  await assert.rejects(RT.importTake(P, phone('0_04.wav'), { at: '1:75', transcribe }), /看不懂時間/);
+});

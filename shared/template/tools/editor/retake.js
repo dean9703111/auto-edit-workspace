@@ -122,6 +122,7 @@ function renderMain() {
   $('#main').innerHTML = `
     <div class="rt-head"><span class="n">第 ${i + 1}／${list.length} 處</span><h1>#${x.cues[0]}${x.cues[1] !== x.cues[0] ? `–#${x.cues[1]}` : ''}　${clock(x.from)}</h1>
       <span class="tag ${x.kind}">${KIND[x.kind] || ''}</span>${x.camera ? '<span class="tag cam">真人入鏡</span>' : ''}${s.status === 'applied' ? `<span class="tag" style="background:var(--good);color:#06210F">已套用</span> ${s.applied?.baked ? '' : '<button class="small" id="revertBtn">還原</button>'}${s.action === 'retake' ? (s.redo ? '<span class="rt-hint">重錄：套用時換掉原本那一次</span>' : '<span class="rt-hint">要重錄：直接再錄一次，選用新的那一次，套用時換掉</span>') : ''}` : ''}<span style="flex:1"></span><span class="rt-tools" role="group" aria-label="這一處"><button class="small markBtn" id="markBtn" aria-pressed="${!!s.mark}" title="標記講錯：先不錄，之後匯出 txt 交給別人或 AI 重錄（M）">🔖 ${s.mark ? '已標記' : '標記'}</button></span></div>
+    ${replacesHint(x)}
     ${s.mark ? `<div class="rt-mark"><span>🔖 已標記</span><input type="text" id="markNote" maxlength="200" placeholder="備註（選填）：例如「專案」要唸清楚、整句換說法" value="${esc(s.mark.note)}"></div>` : ''}
     <div class="rt-stage">
       <div class="rt-video ${portrait ? 'portrait' : ''}" id="vbox"><video id="vid" muted playsinline preload="auto" src="${esc(d.video)}"></video>${d.picture === '完成影片' ? '' : `<div class="cap"><span id="capText">${esc(texts[0])}</span></div>`}<span class="badge" id="vbadge" hidden></span></div>
@@ -159,12 +160,21 @@ function subRow(c, label, cls, fillIdx = null, act = '') {
   const max = S.data?.capMax || 18, len = lenOf(c.text);
   return `<div class="sub-row ${cls}"><span class="sn">${label ? `${label}<br>` : ''}#${c.n}</span><input type="text" data-sub="${c.n}" data-orig="${esc(c.text)}" value="${esc(c.text)}" aria-label="第 ${c.n} 句字幕"><span class="cnt ${len > max ? 'over' : ''}" data-cnt="${c.n}">${len}／${max} 字</span>${fillIdx != null ? `<button class="small ghost" data-fill="${fillIdx}" data-n="${c.n}" title="換成辨識聽到的字（錯字請再改）">照錄音填入</button>` : '<span></span>'}${act || '<span></span>'}</div>`;
 }
-// 字幕列右邊的範圍按鈕：上一句、下一句「＋ 一起錄」；這一處兩句以上時頭尾那句「－ 不一起錄」（只能從兩端拿，中間不會空一句）；套用過的不能改範圍
+// 這一處包住了已經套用的補錄（連上下句一起重錄）：還沒套用＝舊的照常播、套用時換掉；套用了＝已經換掉（還原這一處會放回待套用）
+function replacesHint(x) {
+  const r = x.replaces || [];
+  if (!r.length) return '';
+  const lab = (y) => `#${y.ns[0]}${y.ns.length > 1 ? `–#${y.ns[y.ns.length - 1]}` : ''}`;
+  const wait = r.filter((y) => !y.done), done = r.filter((y) => y.done);
+  return `<div class="rt-hint" role="note">${wait.length ? `${wait.map(lab).join('、')} 之前套用過補錄：現在照舊播，這一處錄好、套用時才換掉。` : ''}${done.length ? `已經換掉之前套用的 ${done.map(lab).join('、')}（按「還原」會放回待套用）。` : ''}</div>`;
+}
+// 字幕列右邊的範圍按鈕：上一句、下一句「＋ 一起錄」；這一處兩句以上時頭尾那句「－ 不一起錄」（只能從兩端拿，中間不會空一句）
+//   套用過的也能「＋ 一起錄」（連上下句重錄：舊的照常播，新的錄好、套用時才換掉）；套用過的不能「－ 不一起錄」（舊的錄音包含那一句，拿不掉）
 function rangeBtn(kind, x) {
-  if (!kind || x.state.status === 'applied') return '';
-  const ns = x.ns || [];
-  if (kind === 'joinPrev' || kind === 'joinNext') return `<button class="small ghost rt-range add" id="${kind}" title="這一句也一起錄（範圍往${kind === 'joinPrev' ? '上' : '下'}多一句）">＋ 一起錄</button>`;
-  if (ns.length < 2) return '';
+  if (!kind) return '';
+  const ns = x.ns || [], done = !!x.state.applied;
+  if (kind === 'joinPrev' || kind === 'joinNext') return `<button class="small ghost rt-range add" id="${kind}" title="${done ? `連這一句一起重錄（已經套用的先照舊播，新的錄好、套用時才換掉）` : `這一句也一起錄（範圍往${kind === 'joinPrev' ? '上' : '下'}多一句）`}">＋ 一起錄</button>`;
+  if (done || ns.length < 2) return '';
   return `<button class="small ghost rt-range drop" id="${kind}" title="這一句不要一起錄（從範圍${kind === 'dropFirst' ? '最上面' : '最下面'}拿掉）">－ 不一起錄</button>`;
 }
 async function saveSub(input) {
@@ -649,7 +659,7 @@ document.addEventListener('click', async (e) => {
     case 'playCutPart': return playCut(true);
     case 'saveOk': return decideNow({ action: 'ok' });
     case 'undoOk': try { await api('/api/retake/revert', { id: S.cur }); await load(); } catch (er) { say(er.message, true); } return;
-    case 'revertBtn': if (!confirm('還原這一處？加的剪掉、補錄都會拿掉，字幕改回原本的字（預覽會接著更新）。')) return; try { await api('/api/retake/revert', { id: S.cur }); await load(); say('還原了'); if (S.data?.job?.running) poll(); } catch (er) { say(er.message, true); } return;
+    case 'revertBtn': if (!confirm('還原這一處？加的剪掉、補錄都會拿掉，字幕改回原本的字（預覽會接著更新）。')) return; try { const j = await api('/api/retake/revert', { id: S.cur }); await load(); say(j.restored?.length ? `還原了：之前換掉的那 ${j.restored.length} 處放回清單、待套用（按「套用」就回到原本的錄音）` : '還原了'); if (S.data?.job?.running) poll(); } catch (er) { say(er.message, true); } return;
     case 'editSay': e.preventDefault(); if (S.editSay) { const v = $('#sayBox').value.trim(); S.editSay = false; if (v) { try { await api('/api/retake/decide', { id: S.cur, action: item().state.action ?? 'retake', say: v }); await load(); } catch (er) { say(er.message, true); } } } else S.editSay = true; renderRec(); return;
     case 'applyBtn': return applyAll();
     case 'jobClose': S.data.job = null; $('#job').hidden = true; return;
@@ -657,7 +667,7 @@ document.addEventListener('click', async (e) => {
     case 'markBtn': return toggleMark();
     case 'joinPrev': case 'joinNext': {
       const x = item(); const body = t.id === 'joinNext' ? { from: x.cues[0], to: x.next.n, join: true } : { from: x.prev.n, to: x.cues[1], join: true };
-      try { const j = await api('/api/retake/manual', body); S.fState = 'all'; await load(); select(j.id); say(`改成一起錄：#${body.from}–#${body.to}（原本的${j.merged?.length || 1}處收起來了）`); } catch (er) { say(er.message, true); }
+      try { const j = await api('/api/retake/manual', body); S.fState = 'all'; await load(); select(j.id); say(`改成一起錄：#${body.from}–#${body.to}（原本的${j.merged?.length || 1}處收起來了${j.replacing?.length ? '；已經套用的先照舊播，這一處錄好、套用時才換掉' : ''}）`); } catch (er) { say(er.message, true); }
       return;
     }
     case 'dropFirst': case 'dropLast': {
