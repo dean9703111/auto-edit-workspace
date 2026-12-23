@@ -501,6 +501,7 @@ app.select = (sel, { lane = null } = {}) => {
   app.selection = sel;
   if (lane) app.selLane = lane;
   if (sel && sel.kind !== 'range') app.sel = { a: null, b: null };
+  sideReveal = true;
   renderInspector(); renderHeads(); renderCapButtons(); renderStatus(); renderRequests(); renderSideSoon();
   timeline.invalidate();
 };
@@ -4759,7 +4760,7 @@ const INSP_W = { min: 280, max: 720, keep: 480, step: 16 };   // keep＝預覽�
 }
 
 // ---------- 右側面板：屬性、段落、字幕、修改單同一欄切換 ----------
-let sideTimer = null;
+let sideTimer = null, sideReveal = false;   // sideReveal：下一次重畫清單時捲到「現在」那一列（114，規則在 markNowRow 上面）
 function setSide(name, { open = true } = {}) {
   app.side = name;
   if (open) setDrawer(true);
@@ -4768,9 +4769,11 @@ function setSide(name, { open = true } = {}) {
   for (const b of $$('.side-tabs [data-side]')) { const on = b.dataset.side === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
   try { localStorage.setItem('editor-requests-open', name === 'rq' ? '1' : '0'); } catch { /* 只是記住開關 */ }
   renderRequests();
+  sideReveal = true;
   renderSide();
 }
-function renderSideSoon() { if (!sideTimer) sideTimer = setTimeout(() => { sideTimer = null; renderSide(); }, 60); }
+// 114 滑鼠還按在清單上就先不重畫：點別句時，正在改的那一格先失去焦點、排了重畫；放開前清單換掉的話，這一下點擊會落空
+function renderSideSoon() { if (!sideTimer) sideTimer = setTimeout(() => { sideTimer = null; if ($('.side-list:active')) renderSideSoon(); else renderSide(); }, 60); }
 function renderSide() { if (app.side === 'segs') renderSegList(); else if (app.side === 'cues') renderCueList(); }
 const mmssOf = (t) => { const s = Math.max(0, Math.floor(t)), m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; };
 const parseClock = (q) => { const m = /^(\d+):(\d{1,2})$/.exec(q.trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -4828,7 +4831,7 @@ function renderCueList() {
   const list = app.cues.filter((c) => (!marksOnly || app.isMark(c.n) || app.hasWords(c.n)) && (!q || (n ? c.n === Number(n) : c.text.toLowerCase().includes(q))));
   const max = capMax();
   // 正在這一頁改字：不重畫，不然游標會跑掉（重點字幕的開關原地換）
-  if (document.activeElement?.classList.contains('cue-edit')) { syncMarkRows(); return; }
+  if (document.activeElement?.classList.contains('cue-edit')) { sideReveal = false; syncMarkRows(); return; }
   // 正在改的那一句：字原地換成輸入框（不多一行）；離開就換回字。每一句右邊是重點字幕的開關（038；實心＝重點，那一列左邊一條主色）
   $('#cueList').innerHTML = list.map((c) => {
     const isSel = sel === c.n, over = visibleLen(c.text) > max, em = app.isMark(c.n), emw = app.hasWords(c.n);
@@ -4842,6 +4845,11 @@ function renderCueList() {
 
 // ---------- 現在播到哪一段 ----------
 let nowKey = null, nowRowKey = null;
+// 114 清單什麼時候自己捲到「現在」那一列：換選取、開分頁、搜尋（sideReveal），和播放中換到下一列。只是重畫（改完字、標補錄、存檔）停在原地；
+// 播放中使用者把清單捲走（sideAway）就不拉回來，捲回看得到「現在」那一列、或點了任何一段才繼續跟
+let sideAway = false;
+for (const id of ['#segList', '#cueList']) $(id).addEventListener('wheel', () => { sideAway = true; }, { passive: true });
+const rowInView = (row, list) => { const r = row.getBoundingClientRect(), b = list.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom; };
 function currentSeg(t) {
   // 差一格內也算（跳段時播放頭會對齊到格，可能落在起點前一點）；同類疊在一起時算最後開始的那段
   const on = app.itemsView.filter((it) => t >= it.start - 0.034 && t < (it.shownEnd ?? it.end));
@@ -4869,13 +4877,19 @@ function markNowRow(force = false) {
   const isSeg = app.side === 'segs';
   const id = isSeg ? currentSeg(app.t)?.id : app.cues.find((c) => app.t >= c.start && app.t < c.end)?.n;
   const key = `${app.side}:${id}`;
-  if (!force && key === nowRowKey) return;
+  const moved = key !== nowRowKey, playing = engine().playing;
+  if (!force && !moved) return;
   nowRowKey = key;
-  const list = isSeg ? $('#segList') : $('#cueList');
-  list.querySelector('.side-row.now')?.classList.remove('now');
+  const list = isSeg ? $('#segList') : $('#cueList'), old = list.querySelector('.side-row.now');
+  if (sideReveal || (moved && !playing) || (old && rowInView(old, list))) sideAway = false;
+  old?.classList.remove('now');
+  const reveal = sideReveal;
+  sideReveal = false;
   if (id == null) return;
   const row = list.querySelector(isSeg ? `[data-seg="${CSS.escape(String(id))}"]` : `[data-cue="${id}"]`);
-  if (row) { row.classList.add('now'); if (engine().playing || force) row.scrollIntoView({ block: 'nearest' }); }
+  if (!row) return;
+  row.classList.add('now');
+  if (reveal || (playing && moved && !sideAway && !list.matches(':active'))) row.scrollIntoView({ block: 'nearest' });
 }
 function neighborSeg(dir) {
   const list = app.itemsView;
@@ -4889,9 +4903,9 @@ $('.side-tabs').addEventListener('click', (e) => { const b = e.target.closest('[
 $('#btnSide').addEventListener('click', () => setDrawer(!$('#inspector').classList.contains('open')));
 $('#btnSideClose').addEventListener('click', () => setDrawer(false));
 window.addEventListener('resize', fitLayout);
-$('#segSearch').addEventListener('input', renderSegList);
-$('#cueSearch').addEventListener('input', renderCueList);
-for (const id of ['#segSearch', '#cueSearch']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; renderSide(); e.target.blur(); } if (e.key === 'Enter') { e.preventDefault(); const r = e.target.closest('.side-pane').querySelector('.side-row'); r?.click(); } });
+$('#segSearch').addEventListener('input', () => { sideReveal = true; renderSegList(); });
+$('#cueSearch').addEventListener('input', () => { sideReveal = true; renderCueList(); });
+for (const id of ['#segSearch', '#cueSearch']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; sideReveal = true; renderSide(); e.target.blur(); } if (e.key === 'Enter') { e.preventDefault(); const r = e.target.closest('.side-pane').querySelector('.side-row'); r?.click(); } });
 $('#segList').addEventListener('click', (e) => {
   const row = e.target.closest('[data-seg]');
   if (!row) return;
@@ -4902,7 +4916,7 @@ $('#segList').addEventListener('click', (e) => {
   if (act === 'final' && it) { setMode('player', { focus: it.start + 0.05 }); return; }
   goToSeg(id);
 });
-$('#cueMarksOnly').addEventListener('click', () => { marksOnly = !marksOnly; renderCueList(); });
+$('#cueMarksOnly').addEventListener('click', () => { marksOnly = !marksOnly; sideReveal = true; renderCueList(); });
 // 點一句跳過去：停在那一句裡面（r8）。停在起點的話，播放器對齊到前一格，完成影片預覽顯示的是上一句，邊改邊看會對不上
 const cueSeekT = (c) => Math.min(c.start + 0.05, (c.start + c.end) / 2);
 // 重點字幕的開關：按下去不搶焦點（正在改字的那一句照樣可以標，游標留在原地）
