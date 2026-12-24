@@ -18,6 +18,7 @@
 | 「檢查聲音」「打開補錄台」「補錄好了」「只改字幕就好」「匯出補錄標記」（剪乾淨之後、做好動畫之後、輸出過之後都能做） | `auto-edit-voice` |
 | 「可以了，輸出完成影片」「輸出剪映素材」（剪輯台已經輸出過就不要重做） | `auto-edit-deliver` |
 | 「做封面」「做縮圖」 | `auto-edit-deliver` 的 `references/cover.md` |
+| 「輸出預覽」「看輸出的影片」「看成品配字幕」 | 不用 Skill：`node shared/template/tools/editor.mjs --watch`，把它印的「輸出預覽：」網址貼給我（不用指定專案；左上選集數） |
 | 「換風格」「換主色」「換背景」「換暗色」「換字幕樣式」「講者設定成…」「設定片尾」「生圖改用…」 | `auto-edit-style` |
 | 「生成配樂」「換配樂」「這集不要底樂」「用我自己的音樂」「片尾配樂」 | `auto-edit-style` 的 `references/music.md` |
 | 「拆這支參考片」（要給影片檔的路徑） | `auto-edit-style` 的 `references/reference-video.md` |

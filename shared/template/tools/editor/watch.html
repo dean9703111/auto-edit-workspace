@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>輸出預覽</title>
+<link rel="icon" href="/editor/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/kit/fonts.css">
+<link rel="stylesheet" href="/kit/brand.css">
+<link rel="stylesheet" href="/kit/captions.css">
+<link rel="stylesheet" href="/editor/editor.css">
+<style id="capFont"></style>
+<style>
+  /* 輸出預覽（116）：只有一支影片、一層字幕、一條播放列；不載時間軸、波形、即時合成 */
+  body.wt { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .wt .topbar { flex-wrap: wrap; row-gap: 6px; }
+  #pick { min-width: 260px; max-width: 44vw; min-height: 34px; font-size: 15px; font-weight: 700; }
+  .wt-count { color: var(--mute); font-size: 12.5px; font-family: var(--mono); white-space: nowrap; }
+  .wt-grow { flex: 1; }
+  .wt-info { color: var(--mute); font-size: 12.5px; white-space: nowrap; }
+  .wt-info b { color: var(--ink); }
+  .wt-info .warn { color: #FFD400; }
+  .wt-sub { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--line2); border-radius: 6px; min-height: 34px; cursor: pointer; white-space: nowrap; }
+  .wt-sub:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+  .wt-back { color: var(--mute); font-size: 13px; white-space: nowrap; }
+  .wt-main { flex: 1; min-height: 0; padding: 12px 14px 10px; }
+  .wt-player { height: 100%; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+  .wt-player:fullscreen { padding: 0 0 8px; }
+  .wt-view { position: relative; flex: 1; min-height: 0; background: #000; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; cursor: pointer; }
+  .wt-player:fullscreen .wt-view { border: 0; border-radius: 0; }
+  .wt-view video { display: block; width: 100%; height: 100%; object-fit: contain; }
+  /* 字幕那一層：影片原本的畫布大小（1920×1080／1080×1920），整層縮放到畫面實際顯示的位置；裡面的 .cg 就是 kit/captions.css 的字幕 */
+  .wt-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+  .wt-bar { display: flex; align-items: center; gap: 10px; flex: none; padding: 0 2px; }
+  .wt-player:fullscreen .wt-bar { padding: 0 12px; }
+  .wt-bar #play { min-width: 44px; font-size: 15px; }
+  .wt-time { font-family: var(--mono); font-size: 13px; color: var(--mute); white-space: nowrap; min-width: 108px; text-align: center; }
+  #seek { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
+  #rate { min-height: 30px; }
+  .wt-empty { height: 100%; display: grid; place-items: center; text-align: center; color: var(--mute); line-height: 1.9; }
+  .wt-empty code { font-family: var(--mono); font-size: 13px; background: var(--plate); padding: 0 5px; border-radius: 4px; }
+  .wt-foot { flex: none; border-top: 1px solid var(--line); background: var(--bg2); padding: 6px 16px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--mute); }
+</style>
+</head>
+<body class="wt">
+<header class="topbar">
+  <div class="brandmark">
+    <span class="logo" aria-hidden="true">播</span>
+    <div class="titles"><h1>輸出預覽</h1></div>
+  </div>
+  <select id="pick" aria-label="選集數" disabled></select>
+  <span class="wt-count" id="count"></span>
+  <span class="wt-grow"></span>
+  <span class="wt-info" id="info" role="status">載入中…</span>
+  <label class="wt-sub"><input type="checkbox" id="subs" disabled> 顯示字幕</label>
+  <a class="wt-back" id="back" href="/">回剪輯台</a>
+</header>
+
+<main class="wt-main">
+  <div class="wt-player" id="player" hidden>
+    <div class="wt-view" id="view">
+      <video id="v" playsinline preload="metadata"></video>
+      <div class="wt-stage" id="stage"><div class="cg" id="cap" hidden><span id="capText"></span></div></div>
+    </div>
+    <div class="wt-bar">
+      <button id="play" aria-label="播放">▶</button>
+      <span class="wt-time" id="time">0:00 / 0:00</span>
+      <input type="range" id="seek" min="0" max="0" step="0.01" value="0" aria-label="播放位置">
+      <select id="rate" aria-label="播放速度">
+        <option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select>
+      <button id="full" aria-label="全螢幕" data-tip="全螢幕（F）">⛶</button>
+    </div>
+  </div>
+  <div class="wt-empty" id="empty" hidden>還沒有輸出過的影片。<br>輸出完成影片之後（<code>output/final.mp4</code>），這裡就看得到。</div>
+</main>
+
+<footer class="wt-foot">
+  <span><kbd>空白鍵</kbd> 播放／暫停</span><span><kbd>←</kbd> <kbd>→</kbd> 退／進 5 秒</span><span><kbd>C</kbd> 字幕開關</span><span><kbd>F</kbd> 全螢幕</span><span><kbd>[</kbd> <kbd>]</kbd> 上一集／下一集</span>
+</footer>
+
+<script type="module" src="/editor/watch.js"></script>
+</body>
+</html>

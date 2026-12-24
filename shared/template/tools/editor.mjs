@@ -7,6 +7,8 @@
  *                                      非互動的 shell（AI 執行）會自己轉到背景：印出網址就結束，不用加 & 或 nohup；
  *                                      在終端機裡執行則留在前景，按 Ctrl+C 關閉
  *                                      同時開著兩個以上專案的剪輯台（各開各的、各佔一個 port）時，每一頁的頁首多一個「切換影片」選單
+ *   node shared/template/tools/editor.mjs --watch [--open]          輸出預覽：在網頁看輸出好的影片（output/final.mp4，有 final.srt 就照影片裡的字幕樣式疊上去），左上選集數。
+ *                                      不用指定專案：已經有剪輯台開著就用它的 /watch，都沒開就在背景開一個不先算波形和檢查的；印出網址就結束
  *   node shared/template/tools/editor.mjs --status [--project …]   查剪輯開著沒、網址是什麼
  *   node shared/template/tools/editor.mjs --stop [--project …]     關掉剪輯
  *   node shared/template/tools/editor.mjs --project … --json        給別的工具：沒開就在背景開，只印一行 JSON（{ main, cuts, framing, storyboard, final, … }），不印別的
@@ -61,6 +63,7 @@ import { roundInfo, startUse } from './editor/server/rounds.mjs';
 import { writeLearn } from './lib/learn.mjs';
 import { designState, designAsset, designPreviews, setDesignColor, uploadDesign, prepareDesignRequest, importDesignCandidate, restoreOriginalBackground, candidateAsset, applyDesign, discardDesign, removeReference, designRequestStatus, setDesignRequestStatus } from './editor/server/design.mjs';
 import { retakeTakeMode, retakeMarkCue, retakeUndo, retakeSubtitle, retakeMark, retakeExport, retakePicture, retakeState, retakeClip, retakeDecide, retakeTake, retakeDeleteTake, retakeManual, retakeShrink, retakeApply, retakeRevert, retakeFile } from './editor/server/retake.mjs';
+import { watchList, watchFile, watchCaption } from './editor/server/watch.mjs';
 import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, coverAsset, coverVideo } from './editor/server/cover.mjs';
 import { r3 } from './lib/time.mjs';
 import { LOUD } from './lib/audio.mjs';
@@ -89,8 +92,8 @@ const PEAK_SR = 8000;           // 算波形時先降到 8 kHz 單聲道
 const TARGET_LUFS = LOUD.I;     // 人聲標準化的目標響度（lib/audio.mjs）
 const THUMB_W = 160, THUMB_H = 90, THUMB_MAX = 400;   // 縮圖條：每格 160×90，一支影片最多 400 格
 const VALUE_FLAGS = ['project', 'port', 'template', 'requests-state', 'request-revision', 'ids', 'message', 'round', 'design-state', 'design-request'];
-const BOOL_FLAGS = ['stop', 'status', 'json', 'open', 'foreground', 'background', 'help'];
-const MODES = ['stop', 'status', 'json', 'requests-state', 'design-state'];   // 一次只能做一件；--open、--port 這些修飾旗標照舊能搭配
+const BOOL_FLAGS = ['stop', 'status', 'json', 'open', 'foreground', 'background', 'help', 'watch', 'light'];
+const MODES = ['stop', 'status', 'json', 'requests-state', 'design-state', 'watch'];   // 一次只能做一件；--open、--port 這些修飾旗標照舊能搭配
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -1409,6 +1412,18 @@ async function handle(ctx, req, res) {
   if (p === '/framing' || p === '/framing.html') return sendFile(req, res, path.join(UI_DIR, 'framing.html'));
   if (p === '/cuts' || p === '/cuts.html') return sendFile(req, res, path.join(UI_DIR, 'cuts.html'));
   if (p === '/cover' || p === '/cover.html') return sendFile(req, res, path.join(UI_DIR, 'cover.html'));
+  // 116 輸出預覽：輸出之後在網頁看 output/final.mp4＋final.srt；清單是同一個 projects/ 底下有成品的專案（別集的檔也由這個服務送）
+  if (p === '/watch' || p === '/watch.html') return sendFile(req, res, path.join(UI_DIR, 'watch.html'));
+  if (p === '/api/watch') return sendJson(res, 200, watchList(ctx));
+  if (p.startsWith('/watch/')) {
+    const [name, file] = p.slice('/watch/'.length).split('/');
+    if (file === 'caption.json') {
+      const c = watchCaption(ctx, name, { settingsDir: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' && !ctx.speakerTemplate ? null : path.resolve(capTemplate(ctx), '..') });
+      return c ? sendJson(res, 200, c) : sendText(res, 404, '找不到這一集');
+    }
+    const f = watchFile(ctx, name, file);
+    return f ? sendFile(req, res, f, file === 'final.srt' ? { type: 'text/plain; charset=utf-8' } : {}) : sendText(res, 404, '找不到檔案');
+  }
   // 093 補錄台
   if (p === '/retake' || p === '/retake.html') return sendFile(req, res, path.join(UI_DIR, 'retake.html'));
   if (p === '/api/retake') { try { return sendJson(res, 200, retakeState(ctx)); } catch (e) { return sendJson(res, 500, { message: e.message }); } }
@@ -1585,9 +1600,12 @@ export async function startEditor({ flags = {}, cwd = process.cwd(), port, write
   ctx.player = preparePlayer(ctx);
   if (writeState) fs.writeFileSync(ctx.stateFile, JSON.stringify({ pid: process.pid, port: ctx.port, url: ctx.url, project: P.project, token: ctx.token, startedAt: new Date().toISOString() }, null, 2) + '\n');
   // 先在背景算波形與檢查報告，頁面打開時通常已經好了
-  getPeaks(ctx).catch(() => {});
-  getReport(ctx).catch(() => {});
-  getSchema(ctx).catch(() => {});
+  // --light（只為了看輸出預覽開的）不先算：這三樣都是用到才算，之後打開剪輯台照常有
+  if (!flags.light) {
+    getPeaks(ctx).catch(() => {});
+    getReport(ctx).catch(() => {});
+    getSchema(ctx).catch(() => {});
+  }
   let closed = false;
   const close = () => new Promise((resolve) => {
     if (closed) return resolve();
@@ -1655,13 +1673,14 @@ export async function stopEditor(stateFile, project) {
 }
 
 // 各頁網址（CLI 印的、ensureEditor 回傳的都是這一份）
-export const editorPages = (url) => ({ main: url, cuts: new URL('cuts', url).href, framing: new URL('framing', url).href, storyboard: new URL('storyboard', url).href, final: new URL('?view=final', url).href, cover: new URL('cover', url).href, learn: new URL('learn', url).href, retake: new URL('retake', url).href });
+export const editorPages = (url) => ({ main: url, cuts: new URL('cuts', url).href, framing: new URL('framing', url).href, storyboard: new URL('storyboard', url).href, final: new URL('?view=final', url).href, cover: new URL('cover', url).href, learn: new URL('learn', url).href, retake: new URL('retake', url).href, watch: new URL('watch', url).href });
 // 091 學習清單（versions.mjs learn --page 寫的 work/feedback/learn-choices.html）：剪輯台的 /learn 直接給這一頁
 const learnFile = (project) => path.join(project, 'work', 'feedback', 'learn-choices.html');
 // 啟動、已經開著時印的各頁網址（封面一直有；學習清單做好了才印）
 function printPages(u, project) {
   for (const [k, label] of [['cuts', '剪輯清單'], ['framing', '構圖'], ['storyboard', '分鏡表'], ['final', '完成影片預覽'], ['cover', '封面'], ['retake', '補錄台']]) if (u[k]) console.log(`${label}：${u[k]}`);
   if (u.learn && fs.existsSync(learnFile(project))) console.log(`學習清單：${u.learn}`);
+  if (u.watch && fs.existsSync(path.join(project, 'output', 'final.mp4'))) console.log(`輸出預覽：${u.watch}`);
 }
 
 // 開著的剪輯台：後端是舊版就關掉（回傳原本的 port，重開時沿用，使用者開著的分頁網址不變）
@@ -1675,7 +1694,7 @@ async function liveEditor(stateFile, project) {
 // 剪輯台沒開就在背景開（子行程跑 --foreground，寫好 .editor/server.json 才算開好），回傳各頁網址；不印東西。
 // 別的工具要網址就呼叫這個（不用跑 editor.mjs 再比對它印的字）。開不起來丟 Error，訊息帶 log 最後幾行。
 //   → { main, cuts, framing, storyboard, final, url, port, pid, started（這次才開的）, restarted（舊版後端換掉了）, log }
-export async function ensureEditor(P, { port } = {}) {
+export async function ensureEditor(P, { port, light = false } = {}) {
   if (!P?.project) throw new Error('要指定專案：加 --project projects/<專案>');
   const stateFile = path.join(P.out, '.editor', 'server.json');
   const live = await liveEditor(stateFile, P.project);
@@ -1683,7 +1702,7 @@ export async function ensureEditor(P, { port } = {}) {
   fs.mkdirSync(path.dirname(stateFile), { recursive: true });
   const logFile = path.join(path.dirname(stateFile), 'editor.log');
   const usePort = port ?? live.port;
-  const args = [fileURLToPath(import.meta.url), '--project', P.project, '--template', P.templateDir, ...(usePort ? ['--port', String(usePort)] : []), '--foreground'];
+  const args = [fileURLToPath(import.meta.url), '--project', P.project, '--template', P.templateDir, ...(usePort ? ['--port', String(usePort)] : []), ...(light ? ['--light'] : []), '--foreground'];
   const fd = fs.openSync(logFile, 'w');
   const child = spawn(process.execPath, args, { cwd: P.root, detached: true, stdio: ['ignore', fd, fd], windowsHide: true, env: { ...process.env, AUTO_EDIT_EDITOR_CHILD: '1' } });
   let exited = null;
@@ -1707,10 +1726,33 @@ function openBrowser(url) {
   try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* 開不了就算了，網址已經印出來 */ }
 }
 
+// 116 輸出預覽（--watch）：不用先開哪一集的剪輯台。已經有剪輯台開著就用它的 /watch；都沒開就挑第一集有成品的，開一個不先算波形和檢查的（--light）
+async function watchCli(flags) {
+  const cwd = process.cwd();
+  const rel = (f) => posix(path.relative(cwd, f)) || '.';
+  const given = flags.project ? pathsFrom(flags, cwd).project : null;
+  const dir = given ? path.dirname(given) : path.join(pathsFrom(flags, cwd, { needProject: false }).root, 'projects');
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => !n.startsWith('.')).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true })) : [];
+  const done = names.filter((n) => fs.existsSync(path.join(dir, n, 'output', 'final.mp4')));
+  if (!done.length) { console.error(`✖ 還沒有輸出過的影片（${rel(dir)}/<專案>/output/final.mp4）→ 先輸出完成影片，再開輸出預覽`); return 1; }
+  let project = given;
+  for (const n of project ? [] : names) {
+    if (await runningEditor(path.join(dir, n, 'work', 'hyperframes', '.editor', 'server.json'), path.join(dir, n), { prune: false })) { project = path.join(dir, n); break; }
+  }
+  project ??= path.join(dir, done[0]);
+  let u;
+  try { u = await ensureEditor(pathsFrom({ ...flags, project }, cwd), { port: flags.port, light: true }); } catch (e) { console.error(`✖ ${e.message}`); return 1; }
+  console.log(`輸出預覽：${u.watch}`);
+  console.log(`可以看 ${done.length} 支（左上選集數）。${u.started ? '已在背景執行' : '用的是已經開著的剪輯台'}（專案 ${rel(project)}）。關閉：${cmdLine('editor.mjs', ['--stop', '--project', rel(project)])}`);
+  if (flags.open) openBrowser(u.watch);
+  return 0;
+}
+
 async function cli() {
   const argv = process.argv.slice(2);
   const flags = parseArgs(argv);
   if (flags.help) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, '')); return 0; }
+  if (flags.watch) return watchCli(flags);
   const P = pathsFrom(flags, process.cwd());
   const rel = (f) => posix(path.relative(process.cwd(), f)) || '.';
   const stateFile = path.join(P.out, '.editor', 'server.json');
