@@ -1238,6 +1238,7 @@ function renderExport(s) {
   const ok = done && !!s.final?.exists && !setup;
   $('#exportReveal').hidden = !ok;
   $('#exportVideo').hidden = !ok || !s.final?.url;
+  $('#exportWatch').hidden = !ok || !s.final?.url;
   $('#exportSheet').hidden = !ok || !s.final?.sheetUrl;
   $('#exportLearn').hidden = !ok;
   app.finalLinks = { video: s.final?.url || null, sheet: s.final?.sheetUrl || null };
@@ -2037,7 +2038,7 @@ function renderModeNote() {
     const part = wi >= 0 && W.length > 1 ? `<span class="mute" data-tip="長片的完成影片預覽一次只載入一段（以章為單位，最多 12 分鐘）；拖到別段、播到段尾會自動換下一段，也可以用左邊的章節選單跳">已載入 ${mmssOf(w.a)}–${mmssOf(w.b)}（${wi + 1}/${W.length}）</span> ` : '';
     html = part + (liveApplied() ? '已即時套用；輸出時會一起做進去'
       : pv?.stale || isDirty() ? `<span class="warn-ink">有新修改</span>，按「更新預覽」才看得到${live && !live.on ? `（不能即時套用：${esc(live.why)}）` : ''}${esc(lastBuildText())}`
-        : fin?.exists && !fin.stale ? `已輸出過：<a href="#" data-play-final="1">播放完成影片</a>` : '');
+        : fin?.exists && !fin.stale ? `已輸出過：<a href="#" data-play-final="1">播放完成影片</a>｜<a href="/watch">輸出預覽</a>` : '');
   } else {
     html = !avail ? '<span class="mute">找不到播放器，只能用快速試聽</span>'
       : !built ? `按「更新預覽」做一次，就看得到字卡和動畫${esc(lastBuildText())}` : '這裡沒有字卡和動畫，看完整畫面請切到完成影片預覽';
@@ -4004,6 +4005,7 @@ async function playFinalVideo() {
   if (!r.ok) toast(r.data?.message || '打不開影片', 'err', 5000);
 }
 $('#exportVideo').addEventListener('click', playFinalVideo);
+$('#exportWatch').addEventListener('click', () => { location.href = '/watch'; });   // 116 輸出預覽：和封面台、補錄台一樣在這一頁換過去
 $('#exportSheet').addEventListener('click', () => { if (app.finalLinks?.sheet) window.open(app.finalLinks.sheet, '_blank', 'noopener'); });
 $('#btnCover').addEventListener('click', () => { location.href = '/cover'; });
 $('#btnRetake')?.addEventListener('click', () => { location.href = '/retake'; });   // 093 補錄台   // 封面台（090；091 起和流程列的「◎ 封面」一樣在這一頁換過去，不另開網頁；修改都是自動存的）
