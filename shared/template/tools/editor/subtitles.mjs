@@ -284,9 +284,53 @@ export const movesWords = (op) => isObj(op) && (STRUCT.has(op.op) || (op.op === 
 export function followPlanKw(plan, op, cues) {
   return movesWords(op) ? mapPlanTimes(plan, (r) => followKw(r, cues)) : plan;
 }
-// 一步字幕操作之後，一個時間變成什麼（頁面、存檔重播、鏡位腳本／動畫檔都用這一個）：句號重新對應 → 詞跟到隔壁句（074）。before／after＝這一步之前／之後的字幕
+// 115 句子頭尾的那個詞（不含空白標點）：英數整個字、中文最多 4 個字；不到 2 個字回 null（"#N@詞" 的詞不能帶 +／-，英數只取字母數字）
+const WORD_CH = /[^\s\p{P}\p{S}]/u, ALNUM = /[A-Za-z0-9]/;
+function edgeWord(text, atEnd) {
+  const ch = [...String(text ?? '').trim()];
+  if (atEnd) ch.reverse();
+  let i = 0;
+  while (i < ch.length && !WORD_CH.test(ch[i])) i++;
+  const out = [];
+  if (i < ch.length && ALNUM.test(ch[i])) while (i < ch.length && ALNUM.test(ch[i])) out.push(ch[i++]);
+  else while (i < ch.length && out.length < 4 && WORD_CH.test(ch[i]) && !ALNUM.test(ch[i])) out.push(ch[i++]);
+  if (atEnd) out.reverse();
+  return out.length >= 2 ? out.join('') : null;
+}
+// s0 去掉開頭（atEnd：結尾）幾個字之後，剩下的還在 s1 的開頭（atEnd：結尾）→ 去掉的那一段原文（另一頭同時多了字也算，例如
+// 「可以修改圖片的細節 素材剪輯」→「素材美化可以修改圖片的細節」）；剩下不到 4 成就不算（整句改寫），不是這種改法回 null。比對時不管空白標點
+function droppedEdge(s0, s1, atEnd) {
+  const ch = [...String(s0)], n1 = norm(s1), min = Math.max(2, Math.ceil(norm(s0).length * 0.4));
+  if (!n1) return null;
+  for (let k = 1; k < ch.length; k++) {
+    const rest = norm((atEnd ? ch.slice(0, ch.length - k) : ch.slice(k)).join(''));
+    if (rest.length < min) break;
+    if (atEnd ? n1.endsWith(rest) : n1.startsWith(rest)) return (atEnd ? ch.slice(ch.length - k) : ch.slice(0, k)).join('');
+  }
+  return null;
+}
+// 115 只改字把詞搬過句子邊界（「…素材畫板」｜「能把…」→「…」｜「素材畫板能把…」）時，綁句子開頭／結尾的 "#N"、"#N±秒"、"#Ne" 改綁那一刻講的詞，
+// 時間跟著內容走、不跟著句子邊界走（之後再拖邊界也不會偏）：
+//   開頭的字被拿掉（搬到前一句）→ "#N@拿掉的詞"（詞跟著搬過去，074）；前面多了字 → "#N@原本開頭的詞"。結尾同理寫成 "#Ne@詞"
+//   開頭（結尾）沒變、或字被改掉（他→它）就不動
+function bindEdgeRef(ref, op, before, after) {
+  if (!ref || ref.kw != null || op?.op !== 'set' || op.text === undefined || ref.n !== op.n) return ref;
+  const c0 = before.find((c) => c.n === op.n), c1 = after.find((c) => c.n === op.n);
+  if (!c0 || !c1) return ref;
+  const n0 = norm(c0.text), n1 = norm(c1.text);
+  if (!n0 || n0 === n1) return ref;
+  const key = ref.end ? n0.slice(-4) : n0.slice(0, 4);
+  if (ref.end ? n1.endsWith(key) : n1.startsWith(key)) return ref;
+  const gone = droppedEdge(c0.text, c1.text, ref.end);
+  let w = gone != null ? edgeWord(gone, ref.end) : null;
+  if (gone == null) { const e = edgeWord(c0.text, ref.end); if (e && findKw(c1.text, e)) w = e; }
+  if (!w) return ref;
+  const o = r3(ref.off || 0);
+  return parseRef(`#${ref.n}${ref.end ? 'e' : ''}@${w}${o ? `${o > 0 ? '+' : '-'}${String(Math.abs(o))}` : ''}`) || ref;
+}
+// 一步字幕操作之後，一個時間變成什麼（頁面、存檔重播、鏡位腳本／動畫檔都用這一個）：句號重新對應 → 句子頭尾改綁詞（115）→ 詞跟到隔壁句（074）。before／after＝這一步之前／之後的字幕
 export function stepRef(ref, op, before, after) {
-  const y = remapRef(ref, op, before);
+  const y = bindEdgeRef(remapRef(ref, op, before), op, before, after);
   return movesWords(op) ? followKw(y, after) : y;
 }
 export function stepPlan(plan, op, before, after) {
@@ -294,35 +338,67 @@ export function stepPlan(plan, op, before, after) {
 }
 // 085 一次存檔的字幕操作都做完之後（不是每一步：詞可能下一步才搬到隔壁句）："#N@詞" 的詞在第 N 句找不到了（字改掉了），
 // 綁那一句還留著的開頭幾個字（≥ 2 字），再不行就綁在原本那一刻（orig＝存檔前的寫法，cues0＝存檔前的字幕）。build 就不會因為找不到詞 ✖
+//   115 開頭幾個字要落在原本那一刻附近（± 0.6 秒或這句長度的 3 成）才算：「素材畫板」搬走了，不能綁到同一句開頭另一個「素材」
 export function settleRef(ref, orig, cues0, cues) {
   if (!ref || ref.kw == null) return ref;
   const c = cues.find((q) => q.n === ref.n);
   if (!c || hasKw(c, ref)) return ref;
-  const w = [...ref.kw];
-  for (let L = w.length - 1; L >= 2; L--) { const p = w.slice(0, L).join(''); if (findKw(c.text, p)) return { n: ref.n, end: ref.end, off: ref.off, kw: p }; }
   const t = orig ? refTime(fmtRef(orig), cues0) : null;
+  const tol = Math.max(0.6, 0.3 * (c.end - c.start));
+  const w = [...ref.kw];
+  for (let L = w.length - 1; L >= 2; L--) {
+    const p = w.slice(0, L).join('').trim();
+    if ([...p].length < 2 || (L < w.length - 1 && p === w.slice(0, L + 1).join('').trim()) || !findKw(c.text, p)) continue;
+    const o = { n: ref.n, end: ref.end, off: ref.off, kw: p };
+    const tp = refTime(fmtRef(o), cues);
+    if (t == null || (tp != null && Math.abs(tp - t) <= tol)) return o;
+  }
   return t == null ? ref : { n: ref.n, end: false, off: r3(t - c.start) };
 }
 // 整份 plan.json 照 settleRef 收尾：同一個位置（JSON 路徑）存檔前的值當 orig；captionMarks（重點字幕只標幾個字）、vars、note 不動
-export function settlePlan(plan0, plan, cues0, cues) {
-  const walk = (v, v0, key) => {
+// track（陣列）：115 收尾改到的每一個位置記成 { path, from（收尾前，詞還找不到的寫法）, to（寫進檔案的寫法）}，下一次存檔用 restoreSettled 換回來再重播
+export function settlePlan(plan0, plan, cues0, cues, track = null) {
+  const walk = (v, v0, path) => {
     if (typeof v === 'string') {
       const r = parseRef(v);
       if (!r || r.kw == null) return v;
       const o = settleRef(r, typeof v0 === 'string' ? parseRef(v0) : null, cues0, cues);
-      return o === r ? v : fmtRef(o);
+      if (o === r) return v;
+      const s = fmtRef(o);
+      if (track && s !== v) track.push({ path, from: v, to: s });
+      return s;
     }
-    if (Array.isArray(v)) { const a = v.map((x, i) => walk(x, Array.isArray(v0) ? v0[i] : undefined)); return a.some((x, i) => x !== v[i]) ? a : v; }
+    if (Array.isArray(v)) { const a = v.map((x, i) => walk(x, Array.isArray(v0) ? v0[i] : undefined, [...path, i])); return a.some((x, i) => x !== v[i]) ? a : v; }
     if (!isObj(v)) return v;
     let out = null;
     for (const [k, x] of Object.entries(v)) {
       if (k === 'captionMarks' || k === 'vars' || k === 'note') continue;
-      const nx = walk(x, isObj(v0) ? v0[k] : undefined, k);
+      const nx = walk(x, isObj(v0) ? v0[k] : undefined, [...path, k]);
       if (nx !== x) { out ??= { ...v }; out[k] = nx; }
     }
     return out ?? v;
   };
-  return walk(plan, plan0);
+  return walk(plan, plan0, []);
+}
+// 115 剪輯台每停手一秒就存一次：「剪下這句的詞」和「貼到隔壁句」常常分在兩次存檔。上一次收尾（settlePlan）換掉的位置，
+// 值還是當時寫進去的那個（沒被別的修改蓋掉）就換回收尾前的 "#N@詞"，這一次重播時詞才跟得過去（074）；跟不過去會再收尾一次
+export const getIn = (o, path) => path.reduce((v, k) => (v == null ? undefined : v[k]), o);
+function setIn(o, path, val) {
+  if (!path.length) return val;
+  const [k, ...rest] = path;
+  const cur = o?.[k];
+  const nx = setIn(cur, rest, val);
+  if (nx === cur) return o;
+  if (Array.isArray(o)) { const a = [...o]; a[k] = nx; return a; }
+  return { ...o, [k]: nx };
+}
+export function restoreSettled(plan, entries) {
+  let out = plan;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || !Array.isArray(e.path) || typeof e.from !== 'string' || getIn(out, e.path) !== e.to) continue;
+    out = setIn(out, e.path, e.from);
+  }
+  return out;
 }
 
 const TIME_KEYS = new Set(['from', 'to', 'at', 'until']);

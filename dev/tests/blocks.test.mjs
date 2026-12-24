@@ -359,7 +359,7 @@ function fakeRender({ film: D, failAt = {}, tooBig = () => false } = {}) {
     spans.push([r3(a), r3(b)]);
     if (tooBig(a, b)) return { code: 1, stdout: '', stderr: '   [plan] planDir size 3.30 GiB exceeds the configured ceiling 2.00 GiB (PLAN_TOO_LARGE).' };
     const html = fs.readFileSync(path.join(o.cwd, 'index.html'), 'utf8');
-    checks.push({ a, html, cap: fs.readFileSync(path.join(o.cwd, 'compositions', 'captions.html'), 'utf8'), env: o.env });
+    checks.push({ a, html, cap: fs.readFileSync(path.join(o.cwd, 'compositions', 'captions.html'), 'utf8'), env: o.env, args });
     const k = String(Math.round(a));
     if (failAt[k] > 0) { failAt[k]--; return { code: 1, stdout: '', stderr: `Error: capture_disk stalled（${k} 秒那一塊故意失敗）` }; }
     o.onPercent?.(50);
@@ -441,6 +441,43 @@ test('renderBlocks：第一次全部畫；再跑一次全部沿用；改一段�
     assert.equal(I.screenshotHint(page, { platform: 'darwin', env: {} }), page);
     assert.equal(I.screenshotHint(page, { platform: 'win32', env: { AUTO_EDIT_CAPTURE_HINT: 'off' } }), page);
     assert.equal(I.screenshotHint('<p>沒有 body</p>', { platform: 'win32', env: {} }), '<p>沒有 body</p>');
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});
+
+test('renderBlocks：4K 每個時間窗帶 --resolution，區塊和 1080p 的各存各的（不混用）；4K 再輸出全部沿用、改一段只畫那一塊；1080p 的鍵不變', { skip: ffSkip }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-blk-4k-'));
+  try {
+    const pj = fakeProject(root);
+    const cacheDir = path.join(root, 'cache'), dest = path.join(root, 'final.mp4');
+    const base = { hfDir: pj.hfDir, dest, cacheDir, run: runner, fps: 30, parallel: 2, blockOpts: OPT, browser: null };
+    // 先有 1080p 的區塊
+    let f = fakeRender({ film: 120 });
+    let r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render });
+    assert.equal(r.ok, true);
+    assert.ok(f.checks.every((c) => !c.args.includes('--resolution')), '1080p 不帶 --resolution');
+    // 4K：1080p 的區塊不能拿來用，全部畫；每個時間窗都帶 --resolution landscape-4k
+    const said = [];
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render, resolution: 'landscape-4k', say: (s) => said.push(s) });
+    assert.equal(r.ok, true);
+    assert.equal(f.spans.length, 4);
+    assert.ok(f.checks.length === 4 && f.checks.every((c) => c.args[c.args.indexOf('--resolution') + 1] === 'landscape-4k'));
+    assert.match(said[0], /^區塊輸出（4K）：4 個區塊/);
+    assert.equal(B.readCache(cacheDir).entries.length, 8, '1080p 四塊、4K 四塊都留著');
+    // 4K 再輸出：全部沿用；改 x0202：只畫那一塊（也帶 --resolution）
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render, resolution: 'landscape-4k' });
+    assert.deepEqual(f.spans, []);
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state({ 'compositions/x0202.html': 'new' }), render: f.render, resolution: 'landscape-4k' });
+    assert.deepEqual(f.spans, [[60, 100]]);
+    assert.equal(f.checks[0].args[f.checks[0].args.indexOf('--resolution') + 1], 'landscape-4k');
+    // 1080p 照舊沿用自己的（鍵沒有因為加了 4K 而變）
+    f = fakeRender({ film: 120 });
+    r = await B.renderBlocks({ ...base, state: pj.state(), render: f.render });
+    assert.deepEqual(f.spans, []);
+    assert.equal(B.blockExtra(null), 'shell');
+    assert.equal(B.blockExtra('C:\\chrome.exe', 'landscape-4k'), 'native|landscape-4k');
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
 
@@ -633,5 +670,46 @@ test('實跑（real-deliver）：區塊輸出的總格數、聲音和整支一�
     assert.equal(audioMd5(R.final), blocksAudio, '聲音逐位元相同');
     const db = psnr(R.final, first);
     assert.ok(db >= 40, `區塊和整支的畫面 PSNR ${db} dB`);
+  } finally { fs.rmSync(R.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+});
+
+test('實跑（real-deliver 4K）：4K 也走區塊——每塊都是 3840×2160；改第二段只重畫那一塊；和整支一次 4K render 的畫面 PSNR ≥ 40 dB', { skip: realSkip, timeout: 2400000 }, () => {
+  const R = realProject({ film: 20.5 });
+  const BLK = { AUTO_EDIT_CHUNK_MIN_FILM: '0', AUTO_EDIT_BLOCK_SEC: '8' };
+  const size = (f) => spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim();
+  try {
+    let r = cli(R, ['--resolution', '4k'], BLK);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /區塊輸出（4K）：(\d+) 個區塊（以段落為界），要重畫 \1 個/);
+    assert.match(r.stdout, /✓ 完成影片/);
+    assert.equal(size(R.final), '3840,2160');
+    const total = Number(/區塊輸出（4K）：(\d+) 個區塊/.exec(r.stdout)[1]);
+    const first = path.join(R.root, 'first.mp4');
+    fs.copyFileSync(R.final, first);
+    const v1 = frameMd5(first);
+    assert.equal(v1.length, 615);
+    // 改第二段：只重畫 13 秒那一塊，前面照搬
+    R.plan('**第二段**：字改過了');
+    r = cli(R, ['--resolution', '4k'], BLK);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const m = /區塊輸出（4K）：\d+ 個區塊（以段落為界），(\d+) 個沿用上次畫好的（[\d:]+），要重畫 (\d+) 個/.exec(r.stdout);
+    assert.ok(m, r.stdout);
+    assert.equal(Number(m[1]), total - 1);
+    assert.equal(Number(m[2]), 1);
+    assert.equal(size(R.final), '3840,2160');
+    assert.deepEqual(frameMd5(R.final).slice(0, 13 * 30), v1.slice(0, 13 * 30), '13 秒以前逐格相同（照搬）');
+    // 1080p 照常輸出（區塊各存各的，不拿 4K 的來接）
+    R.plan();
+    r = cli(R, [], BLK);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /區塊輸出：(\d+) 個區塊（以段落為界），要重畫 \1 個/);
+    assert.equal(size(R.final), '1920,1080');
+    // 和整支一次 4K render 比
+    r = cli(R, ['--resolution', '4k', '--force'], { AUTO_EDIT_CHUNK_SEC: '0' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /區塊輸出|分段輸出/);
+    assert.equal(size(R.final), '3840,2160');
+    const db = psnr(R.final, first);
+    assert.ok(db >= 40, `4K 區塊和整支的畫面 PSNR ${db} dB`);
   } finally { fs.rmSync(R.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });

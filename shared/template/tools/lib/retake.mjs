@@ -15,6 +15,7 @@
 //   addManual(P, { from: n, to: n }) → 手動加一處（剪輯台選幾句字幕按補錄）
 //   decide(P, id, body)             → { action: 'retake'|'text'|'cut'|'ok'|null, texts?, cut?, use? }：記決定（還沒套用）
 //   addTake(P, id, wavBuf, opts)    → 存一次錄音、處理（去頭尾、加速、對音量、對齊長度）、檢查 → take
+//   importTake(P, file, opts)       → 114 匯入錄好的音檔（手機、別的軟體錄的）：照聽寫找到是哪幾句（檔名＝完成影片時間），只講到一句的一部分就只換那一部分；處理同 addTake
 //   applyPending(P, opts)           → 套用所有決定好的：字幕、edit.cuts、補錄清單、逐字稿；回傳摘要
 //   revertItem(P, id)               → 還原一處（已套用的拿掉）
 //   appliedRetakes(project)         → build 用：[{ id, from, to, len, file }]
@@ -25,7 +26,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { parseSrt } from './srt.mjs';
-import { normText, r3 } from './time.mjs';
+import { normText, r3, clock1 } from './time.mjs';
+import { timeMap } from './edit.mjs';
 import { foldZh, toTrad } from './zh.mjs';
 import { envelope } from './speech.mjs';
 import { readCheck, speedOf, alignChars, charsOfCues, charsOfWords } from './voicecheck.mjs';
@@ -103,8 +105,17 @@ export function listItems(P) {
   const busy = (x) => x.state.takes.length || x.state.action || x.state.mark || x.state.status !== 'todo';
   // 也包括整個包在別處裡面的（例：#1077 已經在 #1076–#1077 一起處理）
   const inside = (x, y) => (x.ns || []).length && (x.ns || []).every((n) => (y.ns || []).includes(n));
-  const keep = out.filter((x) => !(x.kind === 'manual' && !busy(x) && out.some((y) => y !== x && (key(y) === key(x) || inside(x, y)))));
+  const keep = out.filter((x) => !(x.kind === 'manual' && !x.part && !busy(x) && out.some((y) => y !== x && (key(y) === key(x) || inside(x, y)))));   // 只換一部分的（114 匯入）不算重複
   out.length = 0; out.push(...keep);
+  // 收進這一處的已經套用的補錄：還在播、套用這一處時換掉（done＝已經換掉了；還原這一處會放回待套用）
+  const folded = Object.entries(st.items).filter(([, s]) => s.mergedInto && (s.applied?.retake || s.replaced));
+  for (const x of folded.length ? out : []) {
+    const r = folded.filter(([, s]) => s.mergedInto === x.id).map(([id, s]) => {
+      const def = vc?.items.find((v) => v.id === id) || s.item, y = def ? merge(def, s, cues) : null;
+      return { id, ns: y?.ns || [], done: !s.applied };
+    });
+    if (r.length) x.replaces = r;
+  }
   out.sort((a, b) => a.from - b.from);
   return { items: out, check: vc ? { createdAt: vc.createdAt, passes: vc.passes, total: vc.items.length } : null, speed: speedOf(P.project) };
 }
@@ -123,7 +134,11 @@ function merge(x, s, cues, words = []) {
   const cur = locate(cues, x);
   const k0 = cur.length ? cues.indexOf(cur[0]) : -1, k1 = cur.length ? cues.indexOf(cur[cur.length - 1]) : -1;
   const pick = (c) => (c ? { n: c.n, text: c.text, start: c.start, end: c.end } : null);
-  const now = cur.length ? { cues: [cur[0].n, cur[cur.length - 1].n], ns: cur.map((c) => c.n), from: cur[0].start, to: Math.max(cur[cur.length - 1].end, x.to ?? 0), textNow: cur.map((c) => c.text), prev: pick(cues[k0 - 1]), next: pick(cues[k1 + 1]) } : {};
+  // 114 只換一句的一部分（x.part，rough 秒數）：起點在第一句裡、終點在最後一句裡，其他照整句
+  const c0 = cur[0], c1 = cur[cur.length - 1], p = x.part;
+  const from = c0 && p?.from != null ? Math.min(Math.max(p.from, c0.start), c0.end) : c0?.start;
+  const to = c1 && p?.to != null ? Math.max(Math.min(p.to, c1.end), c1.start) : Math.max(c1?.end ?? 0, x.to ?? 0);
+  const now = cur.length ? { cues: [c0.n, c1.n], ns: cur.map((c) => c.n), from, to, textNow: cur.map((c) => c.text), prev: pick(cues[k0 - 1]), next: pick(cues[k1 + 1]) } : {};
   if (now.prev) now.beforeExtra = unsubtitled(words, now.prev.end, now.from);
   if (now.next) now.afterExtra = unsubtitled(words, now.to, now.next.start);
   return { ...x, ...now, state: s ? publicState(s) : { status: 'todo', action: null, takes: [] } };
@@ -131,18 +146,20 @@ function merge(x, s, cues, words = []) {
 const publicState = (s) => ({ mark: s.mark?.on ? { note: s.mark.note || '', at: s.mark.at } : null, status: s.status || 'todo', action: s.action ?? null, texts: s.texts ?? null, cut: s.cut ?? null, use: s.use ?? null, takes: s.takes || [], applied: s.applied ? { at: s.applied.at, baked: !!s.applied.retake?.baked, take: s.applied.retake?.take ?? null } : null, redo: !!s.redo, say: s.say ?? null, error: s.error ?? null });
 
 // 剪輯台選幾句字幕按「補錄」：手動加一處
-export function addManual(P, { from, to, mark = false, note = '' }) {
+// part（114 匯入音檔用）：{ from, to, text }＝只換第一句後半起、最後一句前半止（rough 秒數；text＝那一部分的字，聽寫檢查照它比），沒給＝整句
+export function addManual(P, { from, to, mark = false, note = '', part = null, why = null }) {
   const cues = cuesOf(P).filter((c) => c.n >= from && c.n <= (to ?? from));
   if (!cues.length) throw fail(`字幕沒有第 ${from} 句`);
   const text = cues.map((c) => c.text);
-  const same = listItems(P).items.find((x) => JSON.stringify(x.ns || [x.cues?.[0]]) === JSON.stringify(cues.map((c) => c.n)));
+  const same = part ? null : listItems(P).items.find((x) => !x.part && JSON.stringify(x.ns || [x.cues?.[0]]) === JSON.stringify(cues.map((c) => c.n)));
   if (same) { if (mark) setMark(P, same.id, { on: true, note }); return same.id; }   // 不重複加
-  const id = `m${createHash('sha1').update(text.join('／')).digest('hex').slice(0, 8)}`;
+  const id = `m${createHash('sha1').update(text.join('／') + (part ? `@${r3(part.from)}-${r3(part.to)}` : '')).digest('hex').slice(0, 8)}`;
   const st = readState(P.project);
   st.items[id] ??= { status: 'todo', takes: [] };
   delete st.items[id].mergedInto;   // 同一段字幕以前加過又收起來（移掉一句後再加回）：重新列出來
   if (mark) st.items[id].mark = { on: true, note: String(note || '').slice(0, 200), at: new Date().toISOString() };
-  st.items[id].item = { id, sig: id, cues: [cues[0].n, cues[cues.length - 1].n], ns: cues.map((c) => c.n), from: cues[0].start, to: cues[cues.length - 1].end, kind: 'manual', camera: false, text, heard: '', words: [], why: '在剪輯台選的', suggest: 'retake', cut: null, diff: text.map((t) => [{ t: '=', s: t }]) };
+  st.items[id].item = { id, sig: id, cues: [cues[0].n, cues[cues.length - 1].n], ns: cues.map((c) => c.n), from: part ? r3(part.from) : cues[0].start, to: part ? r3(part.to) : cues[cues.length - 1].end, kind: 'manual', camera: false, text, heard: '', words: [], why: why || '在剪輯台選的', suggest: 'retake', cut: null, diff: text.map((t) => [{ t: '=', s: t }]) };
+  if (part) st.items[id].item.part = { from: r3(part.from), to: r3(part.to), text: String(part.text || '') };
   writeState(P.project, st);
   return id;
 }
@@ -164,18 +181,58 @@ export function editSubtitle(P, { n, text }, deps) {
   return { n, text: cue?.text ?? t, anchors: r.anchors?.length || 0 };
 }
 
+// 已經套用的補錄（還在播的，包括收進別處、等新的那一處套用才換掉的）：[{ id, ns, from, to }]（rough 秒數；錄音的範圍可能比字幕寬，取兩者的聯集）
+function liveRetakes(P, st = readState(P.project)) {
+  const vc = readCheck(P.project), cues = cuesOf(P), out = [];
+  for (const [id, s] of Object.entries(st.items)) {
+    const r = s.applied?.retake;
+    if (!r) continue;
+    const def = vc?.items.find((x) => x.id === id) || s.item;
+    if (!def) continue;
+    const x = merge(def, s, cues);
+    if (!(x.ns || []).length) continue;
+    const a = r.baked ? x.from : Math.min(x.from, r.from ?? x.from), b = r.baked ? x.to : Math.max(x.to, r.to ?? x.to);
+    out.push({ id, ns: x.ns, from: a, to: b });
+  }
+  return out;
+}
+const COVER_TOL = 0.15;
+// y 整個在 nu 的範圍裡：句號都在裡面；nu 只換一句的一部分（part，114 匯入）時，時間也要在裡面
+function inside(y, nu) {
+  const ns = new Set(nu.ns || []);
+  if (!(y.ns || []).length || !y.ns.every((n) => ns.has(n))) return false;
+  return !nu.part || (y.from >= nu.from - COVER_TOL && y.to <= nu.to + COVER_TOL);
+}
+const touches = (y, nu) => (y.ns || []).some((n) => (nu.ns || []).includes(n));
+const nsLabel = (ns) => `#${ns[0]}${ns.length > 1 ? `–#${ns[ns.length - 1]}` : ''}`;
+const overlapMsg = (list) => `${list.map((y) => nsLabel(y.ns)).join('、')} 已經套用了補錄，這個範圍只包到它的一部分（套用會疊兩層聲音）→ 範圍要把它整個包進來，或先在補錄台還原那一處`;
+// 要加的範圍（句號 from–to；part＝只換一部分）只包到已經套用的補錄的一部分：擋下來（「＋ 一起錄」、匯入用；整個包住的沒關係，套用時換掉）
+export function checkApplied(P, { from, to = from, part = null }) {
+  const cs = cuesOf(P).filter((c) => c.n >= from && c.n <= to);
+  if (!cs.length) return;
+  const nu = { ns: cs.map((c) => c.n), from: part ? part.from : cs[0].start, to: part ? part.to : cs[cs.length - 1].end, part };
+  const bad = liveRetakes(P).filter((y) => touches(y, nu) && !inside(y, nu));
+  if (bad.length) throw fail(overlapMsg(bad), 409);
+}
+
 // 標記講錯（先不錄，之後匯出 txt 交給別人或 AI 重錄）
-// 「連上下句一起錄」：新的那一處包住的原本幾處收起來（不列、取消待套用；已套用的不動；錄音檔留著）
+// 「連上下句一起錄」：新的那一處包住的原本幾處收起來（不列、取消待套用；錄音檔留著）
+//   已經套用的補錄也收進來，但照常播：新的那一處錄好、套用時才換掉（applyPending）；改字幕、剪掉的套用不動
+//   nu 只換一部分（part）：時間沒整個在裡面的那幾處留著（那一句沒換到的部分可能還要處理）
 export function mergeInto(P, newId) {
   const { items } = listItems(P);
   const nu = items.find((x) => x.id === newId);
   if (!nu) return [];
   const range = new Set(nu.ns || []);
   const st = readState(P.project), done = [];
+  const live = new Map(liveRetakes(P, st).map((y) => [y.id, y]));
   for (const x of items) {
     if (x.id === newId || !(x.ns || []).length || !x.ns.every((n) => range.has(n))) continue;
     const s = st.items[x.id] ??= { status: 'todo', takes: [] };
-    if (s.status === 'applied') continue;
+    if (s.applied) {
+      if (!live.has(x.id) || !inside(live.get(x.id), nu)) continue;
+      if (s.redo) { delete s.redo; s.status = 'applied'; s.action = s.applied.action ?? 'retake'; s.use = s.applied.retake?.take ?? s.use; }   // 已套用又選了重錄的：改成一起錄，重錄取消
+    } else if (nu.part && !inside({ ns: x.ns, from: x.from, to: x.to }, nu)) continue;
     if (s.mark && !st.items[newId]?.mark) (st.items[newId] ??= { status: 'todo', takes: [] }).mark = s.mark;   // 標記帶過去
     s.mergedInto = newId; if (s.status === 'pending') { s.status = 'todo'; s.use = null; s.action = null; }
     done.push(x.id);
@@ -193,7 +250,7 @@ export function shrinkItem(P, id, end) {
   if (!x) throw fail('找不到這一處（重新整理補錄台再試）', 404);
   const ns = x.ns || [];
   if (ns.length < 2) throw fail('這一處只剩一句，不能再拿掉');
-  if (x.state.status === 'applied') throw fail('這一處已經套用了：先按「還原」再改範圍');
+  if (x.state.applied) throw fail('這一處已經套用了：要連上下句一起重錄按「＋ 一起錄」；要拿掉一句先按「還原」');
   const keep = end === 'first' ? ns.slice(1) : ns.slice(0, -1);
   const st = readState(P.project);
   const old = st.items[id] ??= { status: 'todo', takes: [] };
@@ -381,7 +438,7 @@ export function textCheck(say, heard, flagged = []) {
 
 // 聽寫檢查：file 轉文字和要念的字比，結果推進 checks → { heard, words }。辨識失敗不丟例外（寫一行「請自己聽一次」）
 async function textCheckOf(s, it, file, asrDir, transcribe, checks) {
-  const say = (s.say ?? it.text.join('')).trim();
+  const say = (s.say ?? (it.part?.text || it.text.join(''))).trim();
   let heard = '', words = null;
   try {
     const r = await transcribe(file, asrDir);
@@ -609,6 +666,165 @@ export function addPreparedTake(P, id, file, { srcA, srcB, label = '', heard = '
   return n;
 }
 
+// ---------- 114 匯入錄好的音檔 ----------
+// 使用者在手機、別的軟體錄好的重錄（例：0_29.aac、1851.aac），不用在補錄台對著麥克風再錄一次。
+// 檔名＝完成影片的時間（剪輯台、完成影片預覽看到的時間）：0_29、0-29、0:29＝0:29；1851＝18:51；001＝0:01；1_02_03＝1:02:03；只有一兩位數＝秒
+export function parseAt(s) {
+  const t = String(s ?? '').trim();
+  let m = /^(\d+)[_:-](\d{1,2})[_:-](\d{1,2}(?:\.\d+)?)$/.exec(t);
+  if (m) return +m[2] < 60 && +m[3] < 60 ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null;
+  m = /^(\d+)[_:-](\d{1,2}(?:\.\d+)?)$/.exec(t);
+  if (m) return +m[2] < 60 ? +m[1] * 60 + +m[2] : null;
+  m = /^(\d{1,3})(\d{2})$/.exec(t);
+  if (m) return +m[2] < 60 ? +m[1] * 60 + +m[2] : null;
+  return /^\d{1,2}(?:\.\d+)?$/.test(t) ? +t : null;
+}
+export const IMPORT = Object.freeze({
+  win: 20,       // 在指定時間前後幾秒的字幕裡找
+  partMin: 3,    // 一句的開頭（或結尾）少講了幾個字以上，才算「只換這一句的一部分」（少一兩個字多半是聽寫漏字）
+  matchMin: 0.6, // 聽寫的字至少要有這麼多比例對得上字幕
+  blipMax: 0.7,  // 頭尾短於這麼多秒的聲音……
+  blipGap: 0.5,  // ……又和講話隔這麼多秒以上：按下錄音、碰到手機、吸氣，拿掉
+  pauseMax: 0.4, // 中間停超過這麼多秒……
+  pauseKeep: 0.25, // ……縮成這麼多秒
+});
+// 聽寫的字（heard）在字幕裡是哪一段：rough 時間 t 前後 win 秒的字幕，局部對齊（對上 +2、換字／多字／少字 −1），同分取離 t 近的
+// → { cues（對到的那幾句）, i0（第一句從第幾個字開始）, tailSkip（最後一句後面還有幾個字沒講）, chars（對到的字幕字）, matched, heardLen } 或 null
+export function matchCues(cues, heard, t, { win = IMPORT.win } = {}) {
+  const H = [...normText(heard)];
+  const near = cues.filter((c) => c.end >= t - win && c.start <= t + win);
+  if (!H.length || !near.length) return null;
+  const W = charsOfCues(near), n = H.length, m = W.C.length;
+  if (!m) return null;
+  const S = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  const sc = (i, j) => (H[i - 1] === W.C[j - 1] ? 2 : -1);
+  let best = null;
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const v = Math.max(0, S[i - 1][j - 1] + sc(i, j), S[i - 1][j] - 1, S[i][j - 1] - 1);
+      S[i][j] = v;
+      if (v > 0 && H[i - 1] === W.C[j - 1]) { const d = Math.abs(W.T[j - 1] - t); if (!best || v > best.v || (v === best.v && d < best.d)) best = { v, i, j, d }; }
+    }
+  }
+  if (!best) return null;
+  let i = best.i, j = best.j, matched = 0;
+  while (i > 0 && j > 0 && S[i][j] > 0) {
+    const v = S[i][j];
+    if (v === S[i - 1][j - 1] + sc(i, j)) { if (H[i - 1] === W.C[j - 1]) matched++; i--; j--; }
+    else if (v === S[i - 1][j] - 1) i--;
+    else j--;
+  }
+  const j0 = j, j1 = best.j - 1, k0 = W.K[j0], k1 = W.K[j1];
+  const lenOf = (k) => W.K.filter((x) => x === k).length;
+  return { cues: near.slice(k0, k1 + 1), i0: W.I[j0], i1: W.I[j1], tailSkip: lenOf(k1) - 1 - W.I[j1], chars: W.C.slice(j0, j1 + 1).join(''), matched, heardLen: n };
+}
+// 一句字幕裡第 idx 個字（比對用的字，見 charsOfCues）前面（side＝'head'）或後面（'tail'）的交界在 rough 的第幾秒：
+// 照逐字稿（work/transcript.json）的字時間，取前後兩個字中間；對不到逐字稿就照字數比例
+function charEdge(P, cue, idx, side) {
+  const a = charsOfCues([cue]), N = a.C.length;
+  try {
+    const words = JSON.parse(fs.readFileSync(path.join(P.project, 'work', 'transcript.json'), 'utf8')).filter((w) => +w.end > cue.start - 1 && +w.start < cue.end + 1);
+    const b = charsOfWords(words);
+    if (b.C.length) {
+      const ops = alignChars(a.C, a.T, b.C, b.T, 30);
+      const at = (i) => ops.find((o) => (o.op === '=' || o.op === 's') && o.i === i)?.j;
+      if (side === 'head') {
+        const jj = at(idx), jp = at(idx - 1);
+        if (jj != null && jp != null && b.S[jj] >= b.E[jp]) return r3((b.E[jp] + b.S[jj]) / 2);
+        if (jj != null) return r3(b.S[jj] - 0.03);
+      } else {
+        const jj = at(idx), jn = at(idx + 1);
+        if (jj != null && jn != null && b.S[jn] >= b.E[jj]) return r3((b.E[jj] + b.S[jn]) / 2);
+        if (jj != null) return r3(b.E[jj] + 0.03);
+      }
+    }
+  } catch { /* 沒有逐字稿：照字數比例 */ }
+  return r3(cue.start + (cue.end - cue.start) * (side === 'head' ? idx : idx + 1) / Math.max(1, N));
+}
+// 字幕原文裡，比對用的第 i0..i1 個字（normText 之後）是哪一段原文（顯示用；對不起來就回傳比對用的字）
+function sliceText(text, i0, i1, fallback) {
+  let k = -1, a = null, b = null;
+  const chars = [...String(text)];
+  chars.forEach((ch, x) => { if (normText(ch)) { k++; if (k === i0) a = x; if (k === i1) b = x; } });
+  return a != null && b != null ? chars.slice(a, b + 1).join('').trim() : fallback;
+}
+// 匯入的錄音先整理（使用者 2026-12-21：「去除空白」）：
+//   頭尾離講話很遠的短聲音（按下錄音、碰到手機、吸氣：短於 IMPORT.blipMax 秒、和講話隔 IMPORT.blipGap 秒以上）拿掉——
+//   addTake 的去頭尾只拿掉 0.15 秒以下的按鍵聲，手機錄音開頭常有兩三個靠在一起的小聲音，加起來比較長，會被當成講話留下來，新錄音就變得太長、放不進原本的位置；
+//   中間停超過 IMPORT.pauseMax 秒的縮成 IMPORT.pauseKeep 秒。→ 寫 out，回傳 { before, after, gaps }（秒數、縮了幾個停頓）；聽不到講話＝null
+function tidyImport(file, out) {
+  const env = envelope(file), db = env.db, hop = env.hop, lt = levels(db);
+  const q = q3(db) ?? lt.floor, th = q + 0.35 * (lt.peak - q);
+  const segs = [];
+  for (let i = 0, s0 = null; i <= db.length; i++) {
+    const on = i < db.length && db[i] > th;
+    if (on && s0 == null) s0 = i;
+    if (!on && s0 != null) { const last = segs[segs.length - 1]; if (last && (s0 - last[1]) * hop < 0.25) last[1] = i; else segs.push([s0, i]); s0 = null; }
+  }
+  const sec = segs.map(([a, b]) => [a * hop, b * hop]);
+  const blip = (k) => sec[k][1] - sec[k][0] < IMPORT.blipMax;
+  while (sec.length > 1 && blip(0) && sec[1][0] - sec[0][1] >= IMPORT.blipGap) sec.shift();
+  while (sec.length > 1 && blip(sec.length - 1) && sec[sec.length - 1][0] - sec[sec.length - 2][1] >= IMPORT.blipGap) sec.pop();
+  if (!sec.length) return null;
+  const dur = db.length * hop, half = IMPORT.pauseKeep / 2, keep = [];
+  let a = Math.max(0, sec[0][0] - 0.3);
+  for (let k = 0; k + 1 < sec.length; k++) {
+    const g0 = sec[k][1], g1 = sec[k + 1][0];
+    if (g1 - g0 > IMPORT.pauseMax) { keep.push([a, g0 + half]); a = g1 - half; }
+  }
+  keep.push([a, Math.min(dur, sec[sec.length - 1][1] + 0.35)]);
+  const f = 0.01;
+  const parts = keep.map(([x, y], i) => `[0:a]atrim=start=${r3(x)}:end=${r3(y)},asetpts=PTS-STARTPTS${keep.length > 1 ? `,afade=t=in:d=${f},afade=t=out:st=${r3(Math.max(0, y - x - f))}:d=${f}` : ''}[k${i}]`);
+  ff(['-i', file, '-filter_complex', `${parts.join(';')};${keep.map((_, i) => `[k${i}]`).join('')}concat=n=${keep.length}:v=0:a=1[o]`, '-map', '[o]', '-ac', '1', '-ar', String(RT.rate), '-c:a', 'pcm_s16le', '-map_metadata', '-1', '-fflags', '+bitexact', out]);
+  return { before: r3(dur), after: r3(keep.reduce((n, [x, y]) => n + y - x, 0)), gaps: keep.length - 1 };
+}
+// 匯入一個音檔：轉成 WAV（48 kHz 單聲道，和補錄台錄的一樣）→ 整理（tidyImport）→ 聽寫 → 在完成影片時間 at（沒給就看檔名）前後找是哪幾句 →
+// 加一處（只講到一句的一部分就只換那一部分）→ 照補錄台的錄音處理（addTake：去頭尾空白和按鍵聲、變速放進原本的位置、音量對齊前後句、前後留 0.1 秒）→ 選用、待套用
+// transcribe(file, dir) → { words }（同補錄台）。回傳 { id, at, t, heard, cues, part, take, item }
+export async function importTake(P, file, { at = null, transcribe, now = new Date() } = {}) {
+  if (!file || !fs.existsSync(file)) throw fail(`找不到音檔：${file}`);
+  if (typeof transcribe !== 'function') throw fail('匯入要聽寫（找它講的是哪幾句）');
+  const name = path.basename(file), base = path.basename(file, path.extname(file));
+  const atSec = at != null && at !== '' ? parseAt(at) : parseAt(base);
+  if (atSec == null) throw fail(at != null ? `看不懂時間「${at}」：寫 18:51、0:29 這種完成影片的時間` : `不知道「${name}」要換哪裡：檔名寫完成影片的時間（0_29、1851＝18:51），或加 --at 18:51`);
+  const stat = fs.statSync(file);
+  const dir = path.join(retakeDir(P.project), '.import', createHash('sha1').update(`${path.resolve(file)}|${stat.size}|${stat.mtimeMs}`).digest('hex').slice(0, 10));
+  fs.mkdirSync(dir, { recursive: true });
+  const wav = path.join(dir, 'in.wav');
+  ff(['-i', file, '-vn', '-ac', '1', '-ar', String(RT.rate), '-c:a', 'pcm_s16le', '-map_metadata', '-1', '-fflags', '+bitexact', wav]);
+  const tidyFile = path.join(dir, 'tidy.wav'), tidy = tidyImport(wav, tidyFile);
+  if (!tidy) throw fail(`「${name}」聽不到講話 → 確認檔案有聲音`);
+  const r = await transcribe(wav, path.join(dir, 'asr'));
+  const heard = (r?.words || []).map((w) => toTrad(String(w.text))).join('').trim();
+  if (!normText(heard)) throw fail(`「${name}」聽不到任何字 → 確認檔案有聲音`);
+  // 完成影片的時間 → rough.mp4 的時間（剪輯台剪掉的、變速的都算進去）
+  let plan = {};
+  try { plan = JSON.parse(fs.readFileSync(P.plan, 'utf8')); } catch { plan = {}; }
+  // 影片長度給有限的數（Infinity 會讓最後一段的比例變成 Infinity/Infinity＝NaN）：比最後一句字幕晚一小時，夠用
+  const cues = cuesOf(P), endAll = cues.reduce((x, c) => Math.max(x, c.end), 0) + 3600;
+  const t = timeMap(plan.edit?.cuts || [], endAll, plan.edit?.stretch || []).unmapStart(atSec);
+  const hit = matchCues(cues, heard, t);
+  if (!hit || hit.matched < Math.max(2, Math.ceil(IMPORT.matchMin * hit.heardLen))) throw fail(`對不到字幕：完成影片 ${clock1(atSec)} 前後 ${IMPORT.win} 秒找不到「${heard}」→ 確認時間（檔名或 --at）`);
+  const c0 = hit.cues[0], c1 = hit.cues[hit.cues.length - 1];
+  const head = hit.i0 >= IMPORT.partMin, tail = hit.tailSkip >= IMPORT.partMin;
+  let part = null;
+  const keep = { head: head ? sliceText(c0.text, 0, hit.i0 - 1, '') : '', tail: tail ? sliceText(c1.text, hit.i1 + 1, [...normText(c1.text)].length - 1, '') : '' };
+  if (head || tail) {
+    const one = hit.cues.length === 1;
+    const text = one ? sliceText(c0.text, hit.i0, hit.i1, hit.chars)
+      : [sliceText(c0.text, hit.i0, [...normText(c0.text)].length - 1, ''), ...hit.cues.slice(1, -1).map((c) => c.text), sliceText(c1.text, 0, hit.i1, '')].filter(Boolean).join('');
+    part = { from: head ? charEdge(P, c0, hit.i0, 'head') : c0.start, to: tail ? charEdge(P, c1, hit.i1, 'tail') : c1.end, text: text || hit.chars };
+  }
+  checkApplied(P, { from: c0.n, to: c1.n, part });   // 只蓋到已經套用的補錄的一部分：擋下來（會疊兩層）
+  const id = addManual(P, { from: c0.n, to: c1.n, part, why: `匯入 ${name}` });
+  const before = readState(P.project).items;
+  const replacing = mergeInto(P, id).filter((x) => before[x]?.applied?.retake);   // 整個包住的已經套用的補錄：套用時換掉
+  const take = await addTake(P, id, fs.readFileSync(tidyFile), { device: `匯入：${name}`, transcribe, defer: false, now });
+  decide(P, id, { action: 'retake', use: take.n });
+  const item = findItem(P, id);
+  return { id, at: atSec, t, heard, cues: hit.cues, part, head, tail, keep, tidy, take, item, replacing: (item.replaces || []).filter((r) => replacing.includes(r.id)) };
+}
+
 export async function setTakeMode(P, id, n, mode, opts = {}) {
   if (!['fit', 'natural'].includes(mode)) throw fail('長度只有 fit（塞進原本長度）、natural（正常語速）');
   const st = readState(P.project), s = st.items[id];
@@ -769,27 +985,47 @@ export async function applyPending(P, deps, { now = new Date(), onProgress = () 
   // 重錄（已經套用過、又選了新錄的那一次；使用者 2026-12-04：「補錄完成確定的，可以自己再要求補錄」）：
   //   先備份，再換掉舊的：疊上去的先還原那一處（靜音、變速、字幕分句、逐字稿都放回去）；接進初剪的不用拆，新錄音直接疊在上面
   //   整批還原會回到重錄之前（舊的那一次還在）
-  const redo = todo.filter((x) => st.items[x.id].applied);
-  if (redo.length && !_backup) {
+  // 已經套用的補錄被這次要套用的補錄整個包住（「＋ 一起錄」連上下句重錄、匯入、剪輯台選了好幾句）：換掉舊的；
+  //   只包到一部分的不套用（會疊兩層聲音），寫在 skipped
+  const live = liveRetakes(P, st).filter((y) => !todo.some((x) => x.id === y.id));
+  const replace = [], skipped = [];
+  for (const x of todo) {
+    if (st.items[x.id].action !== 'retake') continue;
+    const bad = live.filter((y) => touches(y, x) && !inside(y, x));
+    if (bad.length) { skipped.push({ id: x.id, why: overlapMsg(bad) }); continue; }
+    for (const y of live) if (inside(y, x) && !replace.some((r) => r.id === y.id)) replace.push({ id: y.id, by: x.id });
+  }
+  const go = todo.filter((x) => !skipped.some((k) => k.id === x.id));
+  if (!go.length) return { applied: [], skipped, message: '沒有待套用的' };
+  const redo = go.filter((x) => st.items[x.id].applied);
+  if ((redo.length || replace.length) && !_backup) {
     onProgress({ step: '備份', pct: 0 });
     backup();
     const keep = {};
     for (const x of redo) {
       const s = st.items[x.id];
       keep[x.id] = { use: s.use, action: 'retake', history: [...(s.history || []), s.applied] };
-      if (!s.applied.retake?.baked) revertItem(P, x.id, deps);
+      if (!s.applied.retake?.baked) revertItem(P, x.id, deps, { keepReplaced: true });
+    }
+    // 被換掉的：收進新的那一處（不列）；記著原本用哪一次，新的那一處還原時放回待套用
+    for (const y of replace) {
+      const s = st.items[y.id];
+      keep[y.id] = { status: 'todo', action: null, use: null, mergedInto: y.by, replaced: { by: y.by, use: s.applied.retake?.take ?? s.use, at: now.toISOString() }, history: [...(s.history || []), s.applied] };
+      if (!s.applied.retake?.baked) revertItem(P, y.id, deps, { keepReplaced: true });
     }
     const st2 = readState(P.project);
-    for (const [id, k] of Object.entries(keep)) { const s = st2.items[id]; delete s.applied; delete s.redo; Object.assign(s, k, { status: 'pending' }); }
+    for (const [id, k] of Object.entries(keep)) { const s = st2.items[id]; delete s.applied; delete s.redo; Object.assign(s, { status: 'pending' }, k); }
     writeState(P.project, st2);
     return applyPending(P, deps, { now, onProgress, only, _backup: bdir });
   }
   const planText = fs.existsSync(P.plan) ? fs.readFileSync(P.plan, 'utf8') : `${JSON.stringify({ version: 1 }, null, 2)}\n`;
   const plan = JSON.parse(planText);
   let srtText = fs.readFileSync(P.srt, 'utf8');
-  const ops = [], cuts = [...(plan.edit?.cuts || [])], applied = [], skipped = [], ripple = [], overlays = [], stretch = [];
-  for (const it of todo) {
+  const ops = [], cuts = [...(plan.edit?.cuts || [])], applied = [], ripple = [], overlays = [], stretch = [];
+  for (const it of go) {
     const s = st.items[it.id];
+    // 改成改字幕、剪掉的：收進來的已經套用的補錄不換掉，放回清單（它還在播，要看得到）
+    if (s.action !== 'retake') for (const v of Object.values(st.items)) if (v.mergedInto === it.id && v.applied) delete v.mergedInto;
     const rec = { at: now.toISOString(), action: s.action, cuts: [], texts: null, retake: null, oldTexts: it.textNow ?? it.text, ns: it.ns };
     if (s.action === 'text') {
       s.texts.forEach((t, i) => { if (it.ns?.[i] != null && t !== (it.textNow ?? it.text)[i]) ops.push({ op: 'set', n: it.ns[i], text: t }); });
@@ -924,7 +1160,7 @@ export function undoLast(P) {
 }
 
 // 還原一處：拿掉它加的剪掉、補錄；字幕改回原本的字
-export function revertItem(P, id, deps) {
+export function revertItem(P, id, deps, { keepReplaced = false } = {}) {
   const st = readState(P.project), s = st.items[id];
   if (!s?.applied) {
     if (s) { s.status = 'todo'; s.action = null; st.ignored = (st.ignored || []).filter((x) => x !== (s.item?.sig ?? null)); }
@@ -966,8 +1202,18 @@ export function revertItem(P, id, deps) {
   }
   delete s.applied;
   s.status = 'todo';
+  // 這一處套用時換掉了別處已經套用的補錄（連上下句一起重錄）：那幾處放回清單、待套用（用回原本那一次），按套用就回到原本的樣子
+  //   keepReplaced：套用重錄時先還原舊的那一步（新的馬上又會套上去），不放回
+  const restored = [];
+  if (!keepReplaced) for (const [oid, v] of Object.entries(st.items)) {
+    if (v.replaced?.by !== id) continue;
+    delete v.mergedInto;
+    if ((v.takes || []).some((t) => t.n === v.replaced.use)) Object.assign(v, { status: 'pending', action: 'retake', use: v.replaced.use });
+    delete v.replaced;
+    restored.push(oid);
+  }
   writeState(P.project, st);
-  return { reverted: true };
+  return restored.length ? { reverted: true, restored } : { reverted: true };
 }
 
 // ---------- build ----------

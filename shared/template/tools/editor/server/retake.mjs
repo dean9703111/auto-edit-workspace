@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkTakeText, pendingChecks, mergeInto, shrinkItem, setTakeMode, readState, editSubtitle, setMark, exportMarks, listItems, decide, addTake, deleteTake, addManual, undoLast, revertItem, summary, takeFile, retakeDir, RT } from '../../lib/retake.mjs';
+import { checkTakeText, pendingChecks, mergeInto, checkApplied, shrinkItem, setTakeMode, readState, editSubtitle, setMark, exportMarks, listItems, decide, addTake, deleteTake, addManual, undoLast, revertItem, summary, takeFile, retakeDir, RT } from '../../lib/retake.mjs';
 import { whisper } from '../../lib/rough-flow.mjs';
 import { applySave, writeSrt, parseSrtBlocks } from './write.mjs';
 import { probeDuration } from '../../lib/ff.mjs';
@@ -102,9 +102,12 @@ export const retakeDeleteTake = (ctx, body) => ({ ok: true, state: deleteTake(ct
 export function retakeManual(ctx, body) {
   const from = Number(body?.from), to = Number(body?.to ?? body?.from);
   if (!Number.isInteger(from) || !Number.isInteger(to) || to < from) throw fail('要給字幕的句號 { from, to }');
+  if (body?.join) checkApplied(ctx.P, { from, to });   // 「＋ 一起錄」只包到別處已經套用的補錄的一部分：擋下來（套用會疊兩層聲音）
   const id = addManual(ctx.P, { from, to, mark: !!body?.mark, note: body?.note || '' });
+  const before = readState(ctx.P.project).items;
   const merged = body?.join ? mergeInto(ctx.P, id) : [];
-  return { ok: true, id, merged, summary: summary(ctx.P) };
+  const replacing = merged.filter((x) => before[x]?.applied?.retake);   // 收進來的已經套用的補錄：照常播，新的套用時換掉
+  return { ok: true, id, merged, replacing, summary: summary(ctx.P) };
 }
 
 // 「－上一句／－下一句」：一起錄的範圍從頭（first）或尾（last）拿掉一句

@@ -1,7 +1,8 @@
 // 輸出完成影片的共用流程：剪輯台按鈕（editor/server/export.mjs）和 CLI（deliver.mjs）走同一份。零依賴。
 //   重新產生 → 測試片段（4 秒，確認有畫面和聲音）→ 整支 render 到暫存檔 → 成功才換成 output/final.mp4 → qc.mjs final；失敗或取消不動舊檔。
 //   只改了幾段（lib/incremental.mjs 判定是局部改動）：跳過測試片段和整支，只重畫改到的時間窗、接回上一支；不是局部就印一行原因、照常整支。
-//   畫素與字幕（剪輯台的輸出選項、deliver.mjs --resolution 4k／--no-captions）：預設 1080p＋燒字幕；選了別的就不接手預先 render、不走增量，整支重新輸出。
+//   畫素與字幕（剪輯台的輸出選項、deliver.mjs --resolution 4k／--no-captions）：預設 1080p＋燒字幕；選了別的就不接手預先 render、不接上一支。
+//     4K＋燒字幕的長片也走區塊輸出（095；4K 的區塊另外存，改一段只重畫那一塊）；不燒字幕的整支重新輸出。
 //     4K：hyperframes render --resolution landscape-4k／portrait-4k（Chrome 用 2 倍 DPR 畫，不是放大）；不燒字幕：render 另外產生的 compositions/final-nocaps.html，
 //     字幕另存 output/final.srt（build.mjs --nocaps 照畫面上實際顯示的時間寫）
 //
@@ -34,7 +35,7 @@ import { speakerGate } from './speaker.mjs';
 import { designFileOf, isBlankDesign } from './custom-fill.mjs';
 import { storyboardDirty } from './storyboard-state.mjs';
 import { captureState, readState, writeState, diffStates, renderIncremental, renderChunked, parseIndex, CHUNK_MIN_FILM, NOT_IN_FINAL, MAX_DIRTY_SHARE } from './incremental.mjs';
-import { renderBlocks, planOnly, nativeBrowser } from './blocks.mjs';
+import { renderBlocks, planOnly, nativeBrowser, blockExtra } from './blocks.mjs';
 import { resolveFormat } from './canvas.mjs';
 
 const TOOLS =path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -573,6 +574,7 @@ export async function runDeliver(P, job, deps) {
   const say = deps.say || (() => {});
   const opts = { quality: deps.quality || QUALITY, fps: deps.fps || FPS, resolution: deps.resolution || RESOLUTIONS[0], captions: deps.captions || CAPTIONS[0] };
   const plain = isPlain(opts), nocaps = opts.captions === 'off', is4k = opts.resolution === '4k';
+  const hfRes = () => (is4k ? (resolveFormat({ projectDir: P.project, plan: readJson(P.plan) }).format === 'portrait' ? 'portrait-4k' : 'landscape-4k') : null);   // HyperFrames 的 --resolution
   job.options = { resolution: opts.resolution, captions: opts.captions };
   const addLog = (s) => { job.log = (job.log + s).slice(-LOG_KEEP); };
   const fail = (message, errors = [], fix = '') => { job.ok = false; job.message = message; job.errors = errors; job.fix = fix; };
@@ -613,13 +615,14 @@ export async function runDeliver(P, job, deps) {
     // 095 區塊輸出：長片照段落切成區塊，畫好的區塊留在 work/render-cache/blocks/。上次畫好的區塊大部分還能用（要重畫的不到四成）
     // 就直接走區塊，不拿上一支完成影片來接（那條路只要有一項比不出來就整支重來）。AUTO_EDIT_BLOCKS=off 關掉
     const envNum0 = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
-    const blocksOn = plain && process.env.AUTO_EDIT_BLOCKS !== 'off' && (deps.chunkSec ?? envNum0('AUTO_EDIT_CHUNK_SEC')) !== 0;
+    // 4K（燒字幕）也走區塊：區塊鍵多算畫素，和 1080p 的各存各的；不燒字幕的合成不一樣，照舊整支
+    const blocksOn = !nocaps && process.env.AUTO_EDIT_BLOCKS !== 'off' && (deps.chunkSec ?? envNum0('AUTO_EDIT_CHUNK_SEC')) !== 0;
     const blockMin = deps.chunkMinFilm ?? envNum0('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
     const blockBrowser = blocksOn ? (deps.browser !== undefined ? deps.browser : nativeBrowser()) : null;
     let blocksFirst = false;
     if (!job.source && !deps.force && blocksOn) {
       try {
-        const bp = planOnly({ hfDir: P.out, state: contentNow(P, opts), cacheDir: F.blocks, fps: opts.fps, extra: blockBrowser ? 'native' : 'shell' });
+        const bp = planOnly({ hfDir: P.out, state: contentNow(P, opts), cacheDir: F.blocks, fps: opts.fps, extra: blockExtra(blockBrowser, hfRes()) });
         blocksFirst = bp.film > blockMin && bp.missSec <= bp.film * MAX_DIRTY_SHARE;
       } catch { blocksFirst = false; }
     }
@@ -684,12 +687,12 @@ export async function runDeliver(P, job, deps) {
       // 測試用環境變數 AUTO_EDIT_CHUNK_SEC＝段長（0＝不分段）、AUTO_EDIT_CHUNK_MIN_FILM＝片長門檻；deps.chunkSec／chunkMinFilm 優先
       const envNum = (k) => (process.env[k] != null && process.env[k] !== '' && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : undefined);
       const chunkSec = deps.chunkSec ?? envNum('AUTO_EDIT_CHUNK_SEC'), chunkMin = deps.chunkMinFilm ?? envNum('AUTO_EDIT_CHUNK_MIN_FILM') ?? CHUNK_MIN_FILM;
-      const long = plain && chunkSec !== 0 && Number.isFinite(filmDur) && filmDur > chunkMin;
+      const long = !nocaps && chunkSec !== 0 && Number.isFinite(filmDur) && filmDur > chunkMin;
       // 095 區塊輸出：畫好的區塊留著，改一段只重畫那一塊；不行（讀不懂、聲音不能單獨做）才照 092 分段
       if (long && blocksOn) {
         const hfRun = (args, o) => { const parse = o.onPercent ? progressParser(o.onPercent) : null; return hfRender(P, run, { args, logFile: F.log, title: o.title, env: { ...deps.renderEnv, ...o.env }, kind: 'final', cwd: o.cwd, onChunk: (s) => { addLog(s); parse?.(s); } }); };
         chunked = await renderBlocks({
-          hfDir: P.out, dest: F.tmp, state: content, cacheDir: F.blocks, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, fresh: !!deps.force, browser: blockBrowser,
+          hfDir: P.out, dest: F.tmp, state: content, cacheDir: F.blocks, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, fresh: !!deps.force, browser: blockBrowser, resolution: hfRes(),
           onPercent: percent, isCanceled: () => job.canceled, say: (s) => say(`  ${s}`), render: hfRun,
         });
         rm(F.renderPid('final'));
@@ -698,7 +701,7 @@ export async function runDeliver(P, job, deps) {
         if (chunked.full) { say(`  不走區塊輸出：${chunked.full}`); chunked = null; }
         else job.blocks = { total: chunked.blocks, reused: chunked.reused, rendered: chunked.rendered, renderedSec: chunked.renderedSec };
       }
-      if (!chunked && long) {
+      if (!chunked && long && plain) {   // 092 分段只做 1080p；4K 區塊不行就整支一次
         chunked = await renderChunked({
           hfDir: P.out, dest: F.tmp, run, env: deps.renderEnv, quality: opts.quality, fps: opts.fps, cacheDir: F.parts, key: fp, chunkSec,
           onPercent: percent, isCanceled: () => job.canceled, say: (s) => say(`  ${s}`),
@@ -711,7 +714,7 @@ export async function runDeliver(P, job, deps) {
       }
       if (!chunked) {
         const parse = progressParser((p) => percent(p));
-        const resArg = is4k ? ['--resolution', resolveFormat({ projectDir: P.project, plan: readJson(P.plan) }).format === 'portrait' ? 'portrait-4k' : 'landscape-4k'] : [];
+        const resArg = is4k ? ['--resolution', hfRes()] : [];
         const rendered = await hfRender(P, run, { args: ['render', ...(nocaps ? ['-c', NOCAPS.comp] : []), '--sdr', '--fps', String(opts.fps), '--quality', opts.quality, ...resArg, '--output', F.tmp], logFile: F.log, title: '整支', env: deps.renderEnv, kind: 'final', onChunk: (s) => { addLog(s); parse(s); } });
         rm(F.renderPid('final'));
         if (job.canceled) return;

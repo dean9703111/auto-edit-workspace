@@ -12,7 +12,7 @@
 //   sanitizeEnding(v, plan, { motionDefault })        → { ending, errors }（第一層 ending：片尾金句的文字動畫 motion（077）、字 quote、位置字級 x／y／size（082））
 //   parseSrtBlocks(text) / writeSrt(srtText, cues)     → rough.srt 讀寫（保留 CRLF／LF、BOM；沒改的句子原封不動）
 //   字幕增刪與句號重新對應的規則在 ../subtitles.mjs（頁面也用同一份）
-import { replay, settlePlan, parseRef, refTime, RULES } from '../subtitles.mjs';
+import { replay, settlePlan, restoreSettled, getIn, parseRef, refTime, RULES } from '../subtitles.mjs';
 import { visibleLen, richPlain, splitItem, parseAttrs, findSceneDef, findFxDef } from '../text.mjs';
 import { LOOK_LIMITS } from '../../lib/look.mjs';
 import { sanitizeCaptionStyle, parseCaptionMarks, fmtCaptionMarks } from '../../lib/caption-style.mjs';
@@ -694,6 +694,8 @@ export function applySave(planText, body, ctx = {}) {
   let cues = srtIn ? srtIn.blocks.map(({ n, start, end, text }, i) => ({ n, start, end, text, src: i })) : [];
   const cues0 = cues;
   let planR = plan, anchors = [], srtChanged = false, structural = false;
+  // ctx.kwPending：上一次存檔收尾換掉的位置（editor.mjs 只在 plan.json 還是那次寫的內容時帶進來）
+  let kwPending = Array.isArray(ctx.kwPending) ? ctx.kwPending : [];
   if (body.srt != null) {
     const ops = isObj(body.srt) ? body.srt.ops : null;
     for (const k of Object.keys(isObj(body.srt) ? body.srt : {})) if (k !== 'ops') errors.push(`srt 只能寫 ops，不能寫「${k}」`);
@@ -701,10 +703,11 @@ export function applySave(planText, body, ctx = {}) {
     else if (ops.length) {
       if (!srtIn) errors.push('找不到 work/rough.srt → 沒有字幕可以改（請 AI 先完成剪乾淨的轉字幕）');
       else {
-        const r = replay(cues, plan, ops, { videoDur: ctx.videoDur ?? null });
+        // 115：上一次存檔收尾換掉的 #N@詞 先換回來（剪下、貼上分在兩次存檔時，詞這一次才跟得過去）
+        const r = replay(cues, restoreSettled(plan, kwPending), ops, { videoDur: ctx.videoDur ?? null });
         errors.push(...r.errors);
-        // 085：整串做完詞還是找不到的 #N@詞，綁留著的開頭幾個字或原本那一刻（settlePlan）
-        if (!r.errors.length) { cues = r.cues; planR = settlePlan(plan, r.plan, cues0, r.cues); anchors = r.anchors; structural = r.structural; srtChanged = true; }
+        // 085：整串做完詞還是找不到的 #N@詞，綁留著的開頭幾個字或原本那一刻（settlePlan；原本那一刻照檔案裡的寫法算）
+        if (!r.errors.length) { cues = r.cues; kwPending = []; planR = settlePlan(plan, r.plan, cues0, r.cues, kwPending); anchors = r.anchors; structural = r.structural; srtChanged = true; }
       }
     }
   }
@@ -842,7 +845,9 @@ export function applySave(planText, body, ctx = {}) {
     if (text === planText) text = null;
   }
   const srtText = srtChanged ? writeSrt(ctx.srtText, cues, { renumber: structural }) : null;
-  return { text, srtText: srtText === ctx.srtText ? null : srtText, plan: next, edit, cues: srtChanged ? cues.map(({ n, start, end, text: t }) => ({ n, start, end, text: t })) : cues0.map(({ n, start, end, text: t }) => ({ n, start, end, text: t })), memory: s.memory, anchors, notes, errors: [] };
+  // 115 還記著的：值還是收尾寫進去的那個才留（這次被剪輯改掉的位置就不再換回來）
+  kwPending = kwPending.filter((e) => getIn(next, e.path) === e.to);
+  return { kwPending, text, srtText: srtText === ctx.srtText ? null : srtText, plan: next, edit, cues: srtChanged ? cues.map(({ n, start, end, text: t }) => ({ n, start, end, text: t })) : cues0.map(({ n, start, end, text: t }) => ({ n, start, end, text: t })), memory: s.memory, anchors, notes, errors: [] };
 }
 
 // 032 B6 §4.7：字幕的結構操作（分割、插入、合併、刪除）存好 plan.json、rough.srt 之後呼叫（editor.mjs）：

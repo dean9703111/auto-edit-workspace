@@ -39,7 +39,7 @@
 | 6 | 聲音 | 整條重混（`makeAudio`；EP2 實測 93 秒，大半是限幅來回），和畫面同時做；混好的照內容存著（`audioKey`），聲音沒變就沿用 |
 | 7 | 接起來 | `concatParts` stream copy，檢查總格數 |
 | 8 | 和 094 怎麼分工 | 輸出先用 `planOnly` 看存檔：要重畫的不到四成就直接走區塊；否則先試 094（沿用上一支完成影片），它說整支才走區塊。`--force` 不用存檔、全部重畫。預先 render（`--prerender`）也走區塊、共用同一個存檔 |
-| 9 | 開關 | `AUTO_EDIT_BLOCKS=off` 改回 092 的分段；`AUTO_EDIT_CHUNK_SEC=0` 連分段也關；4K、`--no-captions` 照舊整支 |
+| 9 | 開關 | `AUTO_EDIT_BLOCKS=off` 改回 092 的分段；`AUTO_EDIT_CHUNK_SEC=0` 連分段也關；`--no-captions` 照舊整支。4K 從 2026-12-21 起也走區塊（區塊鍵多帶畫素，1080p 的鍵不變、兩種各存各的；`AUTO_EDIT_BLOCKS=off` 時 4K 整支，092 的分段只用在 1080p） |
 
 ## 檔案
 
