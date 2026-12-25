@@ -270,13 +270,13 @@ test('實跑（real-deliver）：分段輸出接起來的總格數、聲音和�
     const chunked = path.join(R.root, 'chunked.mp4');
     fs.copyFileSync(R.final, chunked);
     const v = frameMd5(chunked);
-    assert.equal(v.length, 615, '20.5 秒＝615 格，不多不少');
+    assert.equal(v.length, 645, '20.5 秒＋結尾漸隱多的 1 秒（118）＝645 格，不多不少');
     assert.deepEqual(fs.readdirSync(path.join(R.work, 'render-parts')), [], '接好了段落就清掉');
 
     r = cli(R, ['--force'], { AUTO_EDIT_CHUNK_SEC: '0' });
     ok(r);
     assert.doesNotMatch(r.stdout, /分段輸出/);
-    assert.equal(frameMd5(R.final).length, 615);
+    assert.equal(frameMd5(R.final).length, 645);
     assert.equal(audioMd5(R.final), audioMd5(chunked), '聲音逐位元相同');
     const db = psnr(R.final, chunked);
     assert.ok(db >= 40, `分段和整支的畫面 PSNR ${db} dB`);

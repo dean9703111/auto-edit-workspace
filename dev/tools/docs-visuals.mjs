@@ -54,7 +54,10 @@ for(const [name,body] of [['workflow.svg',workflow()],['workflow-mobile.svg',wor
 // --svg-only：只重產上面四張 SVG，不建示範專案、不重截介面
 if(process.argv.includes('--svg-only')){console.log('✓ dev/site/guides/：workflow、background-flow（含 -mobile）');process.exit(0);}
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'auto-edit-docs-'));
-const work=path.join(root,'projects','操作示範','work');fs.mkdirSync(path.join(work,'hyperframes'),{recursive:true});fs.mkdirSync(path.join(root,'shared'));fs.symlinkSync(TPL,path.join(root,'shared/template'));
+const work=path.join(root,'projects','操作示範','work');fs.mkdirSync(path.join(work,'hyperframes'),{recursive:true});fs.mkdirSync(path.join(root,'shared'));fs.symlinkSync(TPL,path.join(root,'shared/template'));fs.symlinkSync(path.join(WS,'shared/sfx'),path.join(root,'shared/sfx'));
+// 剪輯服務走這個連結，讀的是示範資料夾的 shared/：這台電腦自己的 setting.json（片尾圖、配樂、講者）不會進到公開截圖
+const DEMO_TPL=path.join(root,'shared/template');
+fs.symlinkSync(path.join(WS,'node_modules'),path.join(root,'node_modules'));fs.writeFileSync(path.join(root,'shared/setting.json'),JSON.stringify({speaker:{name:'林大寶',titles:['影音創作者','科技部落客','線上課程講師']}}));
 fs.writeFileSync(path.join(work,'hyperframes/plan.json'),JSON.stringify({version:1,look:false,rhythm:'spaced',frame:[144,81,1632,918],scenes:[]}));
 fs.writeFileSync(path.join(work,'rough.srt'),'1\n00:00:00,100 --> 00:00:03,800\n用自己的畫面預覽動畫\n');
 // 輕微平移讓工具能量出動作範圍；示範圖本身不變。
@@ -87,7 +90,7 @@ fs.writeFileSync(path.join(edWork,'hyperframes/plan.json'),JSON.stringify({versi
 ]}));
 let editor,cutsEditor,sbEditor,edEditor,browser;
 try{
-  editor=await startEditor({flags:{project:path.dirname(work),template:TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
+  editor=await startEditor({flags:{project:path.dirname(work),template:DEMO_TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
   const framingResponse=await fetch(new URL('/api/framing',editor.url));
   if(!framingResponse.ok)throw Error(`構圖分析：${await framingResponse.text()}`);
   console.log('✔ 暫存示範專案與構圖分析就緒');
@@ -118,7 +121,7 @@ try{
   // 取完整設定與前六個動畫，避免截斷操作區。
   await page.screenshot({path:path.join(OUT,'design.jpg'),type:'jpeg',quality:88,clip:design,captureBeyondViewport:true});
   await page.evaluate(()=>document.querySelectorAll('.docs-marker').forEach(e=>e.remove()));
-  cutsEditor=await startEditor({flags:{project:path.dirname(cutsWork),template:TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
+  cutsEditor=await startEditor({flags:{project:path.dirname(cutsWork),template:DEMO_TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
   await page.goto(new URL('/cuts',cutsEditor.url).href);await page.waitForSelector('.ct-row',{timeout:15000});
   await page.waitForFunction(()=>document.querySelector('#video').readyState>=2,{timeout:15000});
   await page.evaluate(()=>document.fonts.ready);
@@ -133,7 +136,7 @@ try{
   const cutsBottom=await page.$eval('.ct-main',e=>Math.ceil(e.getBoundingClientRect().bottom+scrollY));
   await page.screenshot({path:path.join(OUT,'cuts.jpg'),type:'jpeg',quality:88,clip:{x:0,y:0,width:1600,height:cutsBottom},captureBeyondViewport:true});
   await page.evaluate(()=>document.querySelectorAll('.docs-marker').forEach(e=>e.remove()));
-  sbEditor=await startEditor({flags:{project:path.dirname(sbWork),template:TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
+  sbEditor=await startEditor({flags:{project:path.dirname(sbWork),template:DEMO_TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
   await page.goto(new URL('/storyboard',sbEditor.url).href);await page.waitForSelector('#sec-s01 .sb-piece',{timeout:15000});
   await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(i=>{i.loading='eager';return i.complete?0:new Promise(r=>{i.onload=i.onerror=r;});}));});
   // 把畫面文字點進編輯中，截到實際的編輯框
@@ -155,7 +158,7 @@ try{
   if(mock.status!==0)throw Error(mock.stderr);
   const edVideo=spawnSync('ffmpeg',['-y','-v','error','-i',exVideo,'-vf','scale=1280:720','-c:v','libx264','-preset','ultrafast','-c:a','aac',path.join(edWork,'rough.mp4')],{encoding:'utf8'});
   if(edVideo.status!==0)throw Error(edVideo.stderr);
-  edEditor=await startEditor({flags:{project:edProject,template:TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
+  edEditor=await startEditor({flags:{project:edProject,template:DEMO_TPL},cwd:root,port:0,writeState:false,previewDir:path.join(root,'preview')});
   await page.setViewport({width:1600,height:1000,deviceScaleFactor:1.25});
   await page.evaluateOnNewDocument(()=>{for(const k of ['coach.v3','coach-final.v1','coach-rough.v1'])localStorage.setItem(`auto-edit-editor.${k}`,'1');});
   await page.goto(edEditor.url,{waitUntil:'domcontentloaded'});
@@ -166,7 +169,8 @@ try{
   await new Promise(r=>setTimeout(r,1500));
   await page.screenshot({path:path.join(WS,'dev/site/editor.jpg'),type:'jpeg',quality:88});
   const dimensions={storyboard:{width:1600,height:sbBottom},cuts:{width:1600,height:cutsBottom},framing:{width:1600,height:Math.ceil(bounds.bottom+16)},design:{width:design.width,height:design.height}};
-  fs.writeFileSync(path.join(OUT,'dimensions.json'),JSON.stringify(dimensions,null,2)+'\n');
+  const dimFile=path.join(OUT,'dimensions.json');   // 圖庫那張（pics）是 docs-figures.mjs 寫的，留著
+  fs.writeFileSync(dimFile,JSON.stringify({...JSON.parse(fs.readFileSync(dimFile,'utf8')),...dimensions},null,2)+'\n');
   console.log(JSON.stringify(dimensions));
   console.log(`✔ 文件圖解 4 張、介面截圖 4 張：${path.relative(WS,OUT)}；剪輯台截圖：dev/site/editor.jpg`);
   console.log('介面截圖使用內建示範講者；未讀寫使用者專案、共用模板或個人參考圖。');

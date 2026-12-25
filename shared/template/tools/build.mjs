@@ -622,7 +622,7 @@ function prepareMedia(items, out, log) {
   let made = 0;
   const swapLog = [];
   for (const it of media) {
-    const jobs = mediaJobs(it);
+    const jobs = mediaJobs(it, { have: (x) => idx[path.basename(x.rel)]?.key === JSON.stringify(x.key) && fs.existsSync(path.join(out, x.rel)) });
     const main = jobs.main;
     const abs = path.join(out, main.rel);
     const name = path.basename(main.rel);
@@ -1017,15 +1017,15 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     const roughEnd = last ? last.ms + (last.e - last.s) : outDur;
     const lookFoot = path.resolve(footSrc) !== path.resolve(P.video);
     const src = P.project && !lookFoot ? liveSource({ projectDir: P.project, roughEnd, dur: res.tail.dur }) : { why: lookFoot ? '講者用的是瘦臉底片，原始錄影接上去臉會變' : '沒有專案資料夾' };
-    const live = src.source ? { source: src.source, from: src.from, crop: frameCrop(plan, src.source), lut: look?.lut ?? null, canvas: C, gainDb: audioInfo?.gainDb ?? 0 } : null;
+    const live = src.source ? { source: src.source, from: src.from, avail: src.avail, crop: frameCrop(plan, src.source), lut: look?.lut ?? null, canvas: C, gainDb: audioInfo?.gainDb ?? 0 } : null;
     const base = { asset: assetVideo, outDir: P.out, at: r3(roughEnd - 1 / 30), dur: res.tail.dur };
     let made = prepareTail({ ...base, live });
     if (made.error && made.retry) { log(`⚠ 片尾接原始錄影做不出來（${made.error}）→ 改成最後一格定格再淡出`); made = prepareTail(base); }
     else if (!live) log(`⚠ 片尾接不上原始錄影（${src.why}）→ 最後一格定格再淡出`);
     if (made.error) { log(`⚠ 片尾做不出來（${made.error}）→ 這次照舊在片尾最後 ${res.tail.fade} 秒暗掉`); res.finalDur = r3(res.finalDur - res.tail.dur); res.tail = null; }
     else {
-      res.tail = { ...res.tail, live: made.live, voiceFade: made.live ? 0 : res.tail.voiceFade };
-      if (made.made) log(`片尾：${made.live ? `接原始錄影 ${res.tail.dur} 秒` : `最後一格定格 ${res.tail.dur} 秒`} → ${rel(path.join(P.out, made.file))}`);
+      res.tail = { ...res.tail, live: made.live, avail: made.live ? live.avail : 0, voiceFade: made.live ? 0 : res.tail.voiceFade };
+      if (made.made) log(`片尾：${made.live ? `接原始錄影 ${res.tail.avail} 秒${res.tail.avail < res.tail.dur ? '，再停在最後一格' : ''}` : `最後一格定格 ${res.tail.dur} 秒`} → ${rel(path.join(P.out, made.file))}`);
       tail = { ...res.tail, file: made.file };
     }
   }

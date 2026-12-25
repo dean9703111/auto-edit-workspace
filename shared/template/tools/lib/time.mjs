@@ -128,7 +128,8 @@ export function wordTime(words, c, kw, { end = false, guess = null, pad = 1.5 } 
         for (let j = 0; j < len && ok; j++) ok = win[i + j].ch === k[o + j];
         if (!ok) continue;
         // 逐字稿聽錯時，一整句可能擠在零點幾秒裡，這種時間不能信（一個字不到 0.04 秒，人講不了這麼快），當作找不到，退回字數比例
-        if ((win[i + len - 1].e - win[i].s) / len < 0.04) continue;
+        // 英文三個字母算一個字：「Python」0.23 秒是正常語速，當成聽錯就會抓到隔壁句的同一個詞
+        if ((win[i + len - 1].e - win[i].s) / k.slice(o, o + len).reduce((n, ch) => n + (/[a-z]/.test(ch) ? 1 / 3 : 1), 0) < 0.04) continue;
         const t = end ? win[i + len - 1].e + (k.length - o - len) * per : win[i].s - o * per;
         const d = guess == null ? 0 : Math.abs(t - guess);
         if (!best || d < best.d - 1e-9) best = { t, d };

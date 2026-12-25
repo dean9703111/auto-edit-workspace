@@ -311,10 +311,12 @@ export function refMapper(oldCues, newCues, { overrides = new Map(), segShift = 
     if (r.kw != null) {
       const k = normText(r.kw);
       const near = (c) => (c.end > o.start - 1e-6 && c.start < o.end + 1e-6 ? 0 : Math.min(Math.abs(c.start - o.start), Math.abs(c.end - o.end)));
-      const hit = newCues.filter((c) => k && normText(c.text).includes(k)).sort((x, y) => near(x) - near(y))[0];
-      if (hit && near(hit) < 15) return { ...r, n: hit.n };
       const tRaw = base ? refTime(fmtRef(r), base.cues) : null;
       const T = base ? (tRaw != null ? base.map(tRaw) : o.start) : refTime(fmtRef(r), oldCues) ?? o.start;
+      // 字幕一句接一句（首尾相碰），前後句也有同一個詞時距離都是 0 → 看那個詞的時間落在哪一句，再看和舊句重疊多的那一句
+      const away = (c) => Math.max(0, c.start - T, T - c.end), over = (c) => Math.min(c.end, o.end) - Math.max(c.start, o.start);
+      const hit = newCues.filter((c) => k && normText(c.text).includes(k)).sort((x, y) => near(x) - near(y) || r3(away(x) - away(y)) || over(y) - over(x))[0];
+      if (hit && near(hit) < 15) return { ...r, n: hit.n };
       notes.push(`${id}：${fmtRef(r)} 的「${r.kw}」在新字幕找不到 → 改成時間 ${fmtRef(asTime(T))}（到剪輯台或 plan.json 換成新字幕裡的詞）`);
       return asTime(T);
     }

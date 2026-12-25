@@ -26,7 +26,7 @@ export const VOLUME_KEYS = ['voice', 'sfx', 'media'];
 export const SFX_NAME = /^[a-z][a-z0-9-]*$/;   // 音效名稱＝檔名（shared/sfx、shared/sfx-local 的 <名稱>.wav）
 // 065 音效拖曳、裁前後：AI 配的那一顆用 id 指（"s05"＝s05 的主音效、"s05:ding"＝s05 的第一顆附加 ding、"s05:ding:2"＝第二顆、"mood:3"＝plan.json moods 第 3 個情緒點）
 export const SFX_ADJUST_ID = /^(?:[a-z][a-z0-9_]*(?::[a-z][a-z0-9-]*(?::[1-9]\d*)?)?|mood:[1-9]\d*)$/i;
-export const SFX_ADJUST_KEYS = ['id', 'shift', 'trimIn', 'trimOut'];
+export const SFX_ADJUST_KEYS = ['id', 'shift', 'trimIn', 'trimOut', 'off'];   // off: true＝不要這一顆（120）
 export const SFX_TRIM_MAX = 10;    // 裁前、裁後各最多幾秒
 export const SFX_SHIFT_MAX = 600;  // 位移最多幾秒（拖到別段、拖出影片 build 會 ⚠ 並略過位移）
 export const SFX_MIN_LEN = 0.1;    // 裁完至少要留幾秒
@@ -215,8 +215,9 @@ export function normalizeEdit(edit, { videoDur, cutpoints = [] } = {}) {
         if (typeof a.id !== 'string' || !SFX_ADJUST_ID.test(a.id)) { err(`sfxAdjust[${i}].id 要指到一顆音效："<段>"（主音效）、"<段>:<音效>"、"<段>:<音效>:<第幾顆>"（附加音效）或 "mood:<第幾個情緒點>"，現在是 ${JSON.stringify(a.id)}`); return; }
         if (a.shift != null && (!isNum(a.shift) || Math.abs(a.shift) > SFX_SHIFT_MAX)) { err(`sfxAdjust[${i}].shift 要是 −${SFX_SHIFT_MAX}～+${SFX_SHIFT_MAX} 的秒數（往後拖是正、往前是負），現在是 ${JSON.stringify(a.shift)}`); return; }
         for (const k of ['trimIn', 'trimOut']) if (!trimOk(a[k])) { err(`sfxAdjust[${i}].${k} 要是 0–${SFX_TRIM_MAX} 的秒數，現在是 ${JSON.stringify(a[k])}`); return; }
+        if (a.off != null && typeof a.off !== 'boolean') { err(`sfxAdjust[${i}].off 只能寫 true（不要這一顆）或拿掉，現在是 ${JSON.stringify(a.off)}`); return; }
         if (byId.has(a.id)) warn(`sfxAdjust[${i}]：和 sfxAdjust[${byId.get(a.id).i}] 都是 ${a.id}，只留後面這個`);
-        const o = { id: a.id, ...(a.shift ? { shift: r3(a.shift) } : {}), ...(a.trimIn > 0 ? { trimIn: r3(a.trimIn) } : {}), ...(a.trimOut > 0 ? { trimOut: r3(a.trimOut) } : {}) };
+        const o = { id: a.id, ...(a.shift ? { shift: r3(a.shift) } : {}), ...(a.trimIn > 0 ? { trimIn: r3(a.trimIn) } : {}), ...(a.trimOut > 0 ? { trimOut: r3(a.trimOut) } : {}), ...(a.off ? { off: true } : {}) };
         byId.set(a.id, { i, o });
       });
       const list = [...byId.values()].map((x) => x.o).filter((o) => Object.keys(o).length > 1).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

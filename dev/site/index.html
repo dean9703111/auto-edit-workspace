@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI 自動剪輯工作區：用白話文剪片、上字幕、加動畫｜auto-edit-workspace</title>
-<meta name="description" content="開源的 AI 自動剪輯工作區。放好影片、聲音、圖片，跟 Claude Code、Codex、MiniMax Code、Cursor 說「剪乾淨」「做出完成影片」，就能剪掉 NG、上字幕、加字卡與動畫、配音效。同頁構圖、換背景、預覽動畫，輸出 MP4 或剪映素材。">
+<title>AI 自動剪輯工具（免費開源）：用說的剪 NG、上字幕、加動畫｜auto-edit-workspace</title>
+<meta name="description" content="免費開源的 AI 自動剪輯工具，專剪教學、口播、線上課程。放好影片，跟 Claude Code、Codex、MiniMax Code 或 Cursor 說「剪乾淨」「做出完成影片」，就會剪掉 NG、上字幕、加動畫和音效，影片不用上傳。">
 <meta name="author" content="林鼎淵（Dean Lin）">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#070B14">
@@ -15,16 +15,19 @@
 <meta property="og:site_name" content="auto-edit-workspace">
 <meta property="og:locale" content="zh_TW">
 <meta property="og:url" content="https://deanlin.net/auto-edit-workspace/">
-<meta property="og:title" content="AI 自動剪輯工作區：用白話文剪片、上字幕、加動畫">
-<meta property="og:description" content="放好素材，跟 AI 說「剪乾淨」「做出完成影片」：剪掉 NG、照講稿上字幕、加字卡和情境動畫、配音效。同頁構圖、換背景、看動畫，滿意再套用。開源免費。">
+<meta property="og:title" content="AI 自動剪輯工具（免費開源）：用說的剪 NG、上字幕、加動畫">
+<meta property="og:description" content="放好素材，跟 AI 說「剪乾淨」「做出完成影片」：剪掉 NG、照講稿上字幕、加字卡和動畫、配音效。每一步停下來給你看，影片都在自己的電腦上處理。">
 <meta property="og:image" content="https://deanlin.net/auto-edit-workspace/og-image.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="auto-edit-workspace：放好素材，用白話文剪影片">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="AI 自動剪輯工作區：用白話文剪片、上字幕、加動畫">
-<meta name="twitter:description" content="放好素材，跟 AI 說「剪乾淨」「做出完成影片」，剪 NG、字幕、字卡、情境動畫、音效一次做好。同頁構圖、換背景、看動畫。開源免費。">
+<meta name="twitter:title" content="AI 自動剪輯工具（免費開源）：用說的剪 NG、上字幕、加動畫">
+<meta name="twitter:description" content="放好素材，跟 AI 說「剪乾淨」「做出完成影片」：剪掉 NG、照講稿上字幕、加字卡和動畫、配音效。每一步停下來給你看，影片都在自己的電腦上處理。">
 <meta name="twitter:image" content="https://deanlin.net/auto-edit-workspace/og-image.jpg">
+<link rel="preload" href="fonts/home-tc.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/home-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23F6630F'/%3E%3Cpath d='M25 19l21 13-21 13z' fill='%23fff'/%3E%3C/svg%3E">
 <script type="application/ld+json">
 {
@@ -42,12 +45,34 @@
    }
   },
   {
+   "@type": "WebPage",
+   "@id": "https://deanlin.net/auto-edit-workspace/#page",
+   "url": "https://deanlin.net/auto-edit-workspace/",
+   "name": "AI 自動剪輯工具（免費開源）：用說的剪 NG、上字幕、加動畫",
+   "description": "免費開源的 AI 自動剪輯工具，專剪教學、口播、線上課程。放好影片，跟 Claude Code、Codex、MiniMax Code 或 Cursor 說「剪乾淨」「做出完成影片」，就會剪掉 NG、上字幕、加動畫和音效，影片不用上傳。",
+   "inLanguage": "zh-Hant",
+   "isPartOf": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#website"
+   },
+   "about": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#app"
+   },
+   "mainEntity": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#app"
+   },
+   "author": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#author"
+   },
+   "primaryImageOfPage": "https://deanlin.net/auto-edit-workspace/og-image.jpg",
+   "dateModified": "2026-12-25"
+  },
+  {
    "@type": "SoftwareApplication",
    "@id": "https://deanlin.net/auto-edit-workspace/#app",
    "name": "auto-edit-workspace",
    "alternateName": "AI 自動剪輯工作區",
    "url": "https://deanlin.net/auto-edit-workspace/",
-   "description": "開源的 AI 自動剪輯工作區：放好影片、聲音、圖片，用白話文跟 AI Agent 說「剪乾淨」「做出完成影片」，就能剪掉 NG、上字幕、加字卡與情境動畫、配音效，輸出 MP4 或剪映素材。",
+   "description": "免費開源的 AI 自動剪輯工具，專剪一個人講解的影片（教學、口播、線上課程）：放好影片、聲音、圖片，用白話文跟 AI Agent 說「剪乾淨」「做出完成影片」，就能剪掉 NG、上字幕、加字卡與情境動畫、配音效，輸出 MP4 或剪映素材。",
    "applicationCategory": "MultimediaApplication",
    "applicationSubCategory": "AI 影片剪輯",
    "operatingSystem": "macOS, Windows",
@@ -67,7 +92,7 @@
     "照講稿對齊字幕（詞級時間）",
     "18 種情境模板、51 支情境動畫範例、40 種字卡動態",
     "音效自動對準畫面事件、人聲響度標準化",
-    "橫式長片與直式短影片",
+    "橫式長片與直式短影片，長片可以切成直式短片",
     "風格包：主色、背景、亮暗主題",
     "網頁版剪輯台：裁剪、音量、轉場、字幕、卡片文字即時改；螢幕錄影可以自己快轉、減速、定格；時間軸右鍵選單；音效可以拖曳、裁剪、換一顆或自己加；背景音樂軌",
     "字幕樣式整支一起換：五種樣式、思源黑體與五個開源字體、大小、粗細、上下位置",
@@ -81,7 +106,13 @@
     "構圖頁：拖框、選主色、上傳背景，用自己的畫面預覽動畫，全部自動存",
     "AI 背景設計：複製生圖指令，A／B／C 三組背景依全畫面、側邊欄、章節各自選圖，套用本集風格",
     "修改單：勾選想怎麼改，一行指令交給 AI 重做，改完標示可一鍵查看，不喜歡可以換回上一版",
-    "輸出 1080p／4K 的 MP4（字幕燒進影片或另存 SRT），或剪映素材（透明 MOV＋SRT）"
+    "輸出 1080p／4K 的 MP4（字幕燒進影片或另存 SRT），或剪映素材（透明 MOV＋SRT）",
+    "檢查聲音與補錄台：找出唸錯、多講、少講的地方，對著麥克風重念或匯入手機錄音，不重做初剪",
+    "輸出前逐格讀螢幕錄影上的字，露出 Email 或指定的字就停下來（macOS）",
+    "還沒錄音就能先做旁白動畫，錄完照字對時套用",
+    "長片分區塊輸出：改一段只重畫那一段",
+    "封面：去背＋內容、情境模擬、大塊圖示三種做法各一張",
+    "輸出預覽：在瀏覽器看輸出好的影片配字幕"
    ],
    "screenshot": [
     "https://deanlin.net/auto-edit-workspace/og-image.jpg",
@@ -93,7 +124,10 @@
    },
    "sameAs": [
     "https://github.com/dean9703111/auto-edit-workspace"
-   ]
+   ],
+   "subjectOf": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#video-ep1"
+   }
   },
   {
    "@type": "SoftwareSourceCode",
@@ -117,208 +151,32 @@
    "alternateName": "Dean Lin",
    "url": "https://deanlin.net/",
    "sameAs": [
+    "https://www.youtube.com/@dlcorner",
     "https://www.facebook.com/deanlinbao",
     "https://dean-lin.medium.com/",
     "https://github.com/dean9703111"
    ]
   },
   {
-   "@type": "FAQPage",
-   "@id": "https://deanlin.net/auto-edit-workspace/#faq",
-   "mainEntity": [
-    {
-     "@type": "Question",
-     "name": "auto-edit-workspace 是什麼？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "一個開源的 AI 自動剪輯工作區。把講解影片、旁白、螢幕錄影、圖片放進資料夾，用白話文跟 AI Agent 說「剪乾淨」「做出完成影片」，就會剪掉講錯的地方、照講稿上字幕、加字卡和情境動畫、配音效，輸出 MP4。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "需要會剪輯或寫程式嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "不用。所有操作都是跟 AI 用一句話說，例如「剪乾淨」「s05 往左移」「可以了，輸出完成影片」。AI 做到重要的地方會停下來給你看，你同意才往下。字幕、音量、卡片上的字也可以在網頁版剪輯台自己調。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "說不清楚要怎麼改，怎麼辦？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "打開剪輯台的修改單，在時間軸點那一段，勾「以圖像展示為主」「畫出關係」「更有質感」這類標籤，或寫一句描述，再複製一行指令貼給 AI。AI 每段派一個子代理一起改，改完那段標 ✓、列出做了什麼，按「看結果」就跳過去。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "AI 改完的段不喜歡，可以換回原本的嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。在剪輯台修改單的「已改完」分頁，那一列按「↩ 用上一版」（按兩次確認），剪輯台會在背景換回這一輪改之前的版本，約一分鐘好，預覽自動更新；想再換回 AI 改的那一版，按「↪ 改回」。也可以跟 AI 說「s12 用 v1」。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "人不在電腦前，可以用手機確認嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。跟 AI 說「手機確認頁」，它會把每一段的最後一格做成一頁網頁，發布後用手機打開。每段有段號、最後一格的畫面、和剪輯台修改單同一套的選項與輸入框；填好按最下面「複製提示詞」，貼給 AI 就照修改單改。填的內容存在那支手機的瀏覽器裡。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "構圖與背景改好後，要按儲存嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "不用，都會自動存，也馬上套用到這一集。還沒有完成影片時，後續製作會直接使用；已有完成影片時，頁面會出現「更新預覽」，按了才重新處理底片（長片要十幾分鐘）。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "背景一定要自己準備嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "不用。有圖可以在構圖頁直接上傳；沒有就選主色、設計風格和描述，按「複製生圖指令」貼給 AI，產生 A／B／C 三組、共 9 張背景。回構圖頁分別挑全畫面、側邊欄、章節的圖，同頁看動畫效果，選了就自動套用。頁面會準備指令，生圖由你使用的 AI 工具完成。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "要付費嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "工作區本身免費開源（程式碼 MIT 授權），用到的 ffmpeg、whisper、auto-editor、HyperFrames 也都免費。AI Agent 與選用的生圖服務，依你使用的方案計費。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "可以配背景音樂嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以，這是選配，預設沒有。說「用我自己的音樂」就能把手邊的曲子當整支片的底樂，音量、淡入淡出、講話時壓低都自動處理。想在電腦上生成，可以選裝開源的 ACE-Step 1.5：約需 14 GB 磁碟空間，Apple 晶片的 Mac 或有 NVIDIA 顯卡的電腦才跑得動；AI 會先告訴你容量、你同意才裝。裝好後說「生成配樂」，一次出 3 首純音樂讓你試聽。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "支援哪些 AI Agent？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "Claude Code、ChatGPT（Codex）、MiniMax Code、Cursor，以及其他能在你的電腦上執行指令、讀寫檔案、會讀 AGENTS.md 的 Agent。ChatGPT 網頁版不能在電腦上執行指令，要用 Codex。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "可以剪直式短影片嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以，請準備直拍素材，並說「做成直式短影片」。畫布是 1080×1920，字幕、版面、卡片位置都用直式規格，適合 YouTube Shorts、Instagram Reels、抖音。橫拍的長片可以說「從這支長片切短片」：AI 列出可以單獨成片的段落給你選，裁成直的、開成新專案接著剪。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "字幕準確嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "先用 whisper 轉詞級逐字稿；有講稿時，字幕一行就是講稿的一行，時間自動對到講話的那一刻，錯字以講稿為準。沒有講稿時照語音斷句、轉成繁體中文。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "字幕可以換樣式和字體嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以，整支影片的字幕一起換：深底白字（預設）、白字黑框、黃字黑框、白底黑字、主色底五種樣式；字體有思源黑體和五個 Google Fonts 上的開源字體（思源宋體、霞鶩文楷、jf open 粉圓、霞鶩漫黑、芫荽，可以商用，都已經放在工作區裡）；大小 60–96 px、粗細五級；上下位置也可以調，橫式、直式分開記（短影音可以避開平台按鈕）。在剪輯台「整支 → 字幕」邊看邊調、在預覽畫面上直接拖字幕，或跟 AI 說「字幕改白字黑框」。設一次以後每集都照它，也可以只改這一集。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "影片會上傳到雲端嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "轉檔、轉字幕、剪接、render 完成影片都在你的電腦上做，影片檔不會上傳。AI Agent 會讀逐字稿、分鏡截圖這些內容來判斷怎麼剪，這些內容會送到你使用的 Agent 服務。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "可以搭配剪映繼續剪嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。說「輸出剪映素材」，會拆成主軌、每段一支有透明通道的 MOV、字幕檔和排法清單，拖進剪映照時間排好就能繼續調整。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "可以輸出 4K，或不要把字幕燒進影片嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。在剪輯台按「輸出完成影片」，先選 1080p 或 4K，字幕選燒進影片或另存字幕檔 final.srt（上傳 YouTube 時當 CC 字幕），也可以直接跟 AI 說。4K 的字和線條更銳利，但輸出時間和檔案大小都會多好幾倍。輸出中看得到整體進度百分比，輸出好了按「打開資料夾」就找得到檔案。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "Mac 和 Windows 都能用嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "有 Mac 和 Windows 的安裝手冊。說「幫我檢測環境」，AI 會列出缺的工具，你同意後一步一步裝好；作者目前在 Mac 上實測，Windows 歡迎回報使用結果。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "只有旁白、沒有畫面的段落怎麼辦？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "AI 會先找對得上講解的螢幕錄影或圖片蓋上去；找不到素材，就照講解畫成全畫面的示意動畫，不會留黑畫面。這些段沒有講者，動畫會用滿整個畫面：左右和縮到 87% 的螢幕錄影對齊，下方留給字幕，右上角留給小節角標，錄影和動畫接起來不會跳。金句、問答、名詞定義、總結這幾種字卡落在這裡，會自動換成整張畫面的版本（大字逐詞壓印、問題卡翻面、花括號彈開、大圓圈打勾）；新小節開頭整頁往上推，情緒點改成整個畫面推近一下。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "AI 怎麼分析我放的素材？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "工具先認主軌（真人錄影、旁白、邊錄邊講的螢幕錄影），找出沒有講者的句子，再掃每支螢幕錄影：哪一秒切頁、開視窗、哪裡在等待、哪裡在捲動。接著 AI 看過每支錄影和每批圖片、寫下內容和關鍵字，工具用關鍵字把素材對到字幕，寫分鏡時就知道哪一句可以配哪一段。預覽時會報告素材用了幾支、哪些沒用到。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "只有開頭結尾露臉，中間都是螢幕錄影可以嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。開頭結尾的錄影放 camera、中間的旁白放 voice，檔名照順序編號；如果中間是邊錄邊講的螢幕錄影，放 screen 也會自動接進主軌。工具會認出中間沒有講者，不放小視窗，動畫改用全螢幕。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "螢幕錄影和講者小視窗會互相擋到嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "橫式的錄影段預設不放講者小視窗，錄影整個看得清楚。想露臉跟 AI 說，小視窗會自動移進錄影的右下角，不會凸出錄影外面，也不用自己算位置；手機直式、正方形這種窄的素材，小視窗留在旁邊。重點剛好被擋到時工具會提醒，可以推近那一塊，或讓那一段不露臉。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "螢幕錄影太慢、太快怎麼辦？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "AI 會把等待的地方快轉、要看清楚的地方放慢或定格，並用紅框、箭頭、放大指出重點，露出金鑰或個資的地方打碼。這些都會顯示在剪輯台：點一段錄影，色條上每一區一個速度，你也可以自己切開、改成定格、減速或快轉（最快 8 倍）。講話的時間不變，只改畫面走多快。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "觀眾怎麼知道現在講到哪一段？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "講稿用 ## 分章、### 分小節，完成影片右上角會一直顯示「章號＋目前小節」，子母畫面、全畫面動畫和螢幕錄影都看得到；多步驟的操作，錄影角落另外有 STEP 膠囊標出第幾步。"
-     }
-    },
-    {
-     "@type": "Question",
-     "name": "素材很大，可以放在外接硬碟嗎？",
-     "acceptedAnswer": {
-      "@type": "Answer",
-      "text": "可以。專案資料夾放在外接硬碟，在 projects/ 底下建一個捷徑指過去，提示詞照樣寫 @projects/<專案>。工具會照常讀寫硬碟上的素材和完成影片。"
-     }
-    }
-   ]
+   "@type": "VideoObject",
+   "@id": "https://deanlin.net/auto-edit-workspace/#video-ep1",
+   "name": "AI 自動剪輯 EP1：用 MiniMax Code 把口播剪成有字幕、動畫、音效的影片",
+   "description": "18 分鐘的操作示範：裝好環境、找出 NG 剪乾淨、確認分鏡、加上字幕動畫音效，做到完成影片。這支影片本身就是用 auto-edit-workspace 剪的。",
+   "thumbnailUrl": [
+    "https://i.ytimg.com/vi/6XuU0K1WHOk/maxresdefault.jpg",
+    "https://deanlin.net/auto-edit-workspace/guides/ep1.webp"
+   ],
+   "uploadDate": "2026-11-30T20:16:58-08:00",
+   "duration": "PT18M43S",
+   "inLanguage": "zh-Hant",
+   "embedUrl": "https://www.youtube-nocookie.com/embed/6XuU0K1WHOk",
+   "url": "https://youtu.be/6XuU0K1WHOk",
+   "author": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#author"
+   },
+   "about": {
+    "@id": "https://deanlin.net/auto-edit-workspace/#app"
+   }
   }
  ]
 }
@@ -326,8 +184,6 @@
 <!-- 官網首頁（dev/tools/build-site.mjs 組站時放在網站根目錄）。主色跟著情境庫的 kit/brand.css 走 -->
 <link rel="stylesheet" href="shared/template/kit/brand.css">
 <style>
-  @font-face { font-family: "Noto Sans TC"; src: url("shared/template/kit/fonts/NotoSansTC-VF.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-  @font-face { font-family: "Google Sans Flex"; src: url("shared/template/kit/fonts/GoogleSansFlex-VF.woff2") format("woff2"); font-weight: 100 1000; font-display: swap; }
   :root {
     --page: #070B14;
     --card: #0B1020;
@@ -365,6 +221,7 @@
   .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 999px; font-weight: 900; font-size: 16px; text-decoration: none; white-space: nowrap; border: 1px solid var(--line); color: var(--text); background: var(--card); }
   .btn:hover { border-color: var(--accent); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary { font-size: 19px; }
   .btn.primary:hover { filter: brightness(1.08); }
   .nav .btn { padding: 7px 16px; font-size: 16px; }
   /* 窄螢幕：導覽列換成第二排、可以左右滑的目錄（連結多，1240 以下就換） */
@@ -379,14 +236,14 @@
 
   /* 字級：小字（13–15）標籤 ↔ 內文（17–20）↔ 大標（40–80）↔ 首屏（最大 136），落差拉開做出層次 */
   /* 首屏 */
-  .hero { padding: clamp(48px, 9vw, 112px) 0 56px; position: relative; overflow: hidden; }
+  .hero { padding: clamp(36px, 5vw, 72px) 0 56px; position: relative; overflow: hidden; }
   .hero::before { content: ""; position: absolute; right: -10%; top: -20%; width: 70%; height: 90%; background: radial-gradient(closest-side, rgba(246, 99, 15, 0.18), transparent); pointer-events: none; }
   .hero .wrap { position: relative; }
   .eyebrow, .kicker { margin: 0; color: var(--accent-text); font-weight: 800; font-size: clamp(16px, 1.4vw, 18px); letter-spacing: 0.16em; }
-  h1 { margin: 18px 0 clamp(32px, 5vw, 56px); font-weight: 900; line-height: 1.02; letter-spacing: -0.02em; }
+  h1 { margin: 12px 0 clamp(26px, 3vw, 40px); font-weight: 900; line-height: 1.02; letter-spacing: -0.02em; }
   h1 span { display: block; }
-  h1 .l1 { font-size: clamp(30px, 6vw, 76px); color: var(--muted); font-weight: 800; letter-spacing: -0.01em; }
-  h1 .l2 { font-size: clamp(44px, 11vw, 136px); color: var(--text); margin-top: 0.06em; }
+  h1 .l1 { font-size: clamp(30px, 4.6vw, 64px); color: var(--muted); font-weight: 800; letter-spacing: -0.01em; }
+  h1 .l2 { font-size: clamp(44px, 9.2vw, 128px); color: var(--text); margin-top: 0.06em; }
   .hero-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 64px); align-items: start; }
   .lead { margin: 0 0 32px; max-width: 30em; font-size: clamp(19px, 1.7vw, 22px); line-height: 1.85; color: var(--muted); }
   .lead b { color: var(--text); }
@@ -410,9 +267,35 @@
   .pv { position: relative; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
   .pv iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; pointer-events: none; }
   /* 首屏影片教學（YouTube 要能點，不能沿用 .pv 的 pointer-events: none） */
-  .yt { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px -30px rgba(246, 99, 15, 0.35); }
-  .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  .yt { display: block; position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px -30px rgba(246, 99, 15, 0.35); }
+  .yt iframe, .yt img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  .yt-play { position: absolute; left: 50%; top: 50%; width: clamp(64px, 7vw, 88px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: var(--accent); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); transition: transform 0.2s; }
+  .yt-play::before { content: ""; position: absolute; left: 40%; top: 29%; border-style: solid; border-width: clamp(13px, 1.45vw, 18px) 0 clamp(13px, 1.45vw, 18px) clamp(21px, 2.3vw, 29px); border-color: transparent transparent transparent #fff; }
+  .yt:hover .yt-play { transform: translate(-50%, -50%) scale(1.08); }
+  .yt:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
   .player figcaption { margin-top: 12px; font-size: 17px; color: var(--muted); }
+  .player figcaption b { color: var(--text); }
+
+  /* 一分鐘看懂 */
+  .head p b { color: var(--text); }
+  .facts { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px clamp(20px, 4vw, 48px); align-items: stretch; }
+  .facts dl { margin: 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+  .facts dl > div { flex: 1; display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 4px 20px; align-content: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .facts dt { font-weight: 900; font-size: 19px; color: var(--text); }
+  .facts dd { margin: 0; font-size: 18px; color: var(--muted); }
+  .fit { display: grid; gap: 14px; }
+  .fit > div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
+  .fit h3 { margin: 0 0 12px; font-size: 22px; font-weight: 900; }
+  .fit ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .fit li { position: relative; padding-left: 24px; font-size: 17px; line-height: 1.7; color: #DCE1EC; }
+  .fit li::before { content: ""; position: absolute; left: 0; top: 0.58em; width: 10px; height: 10px; border-radius: 3px; background: var(--good); }
+  .fit .no li::before { background: var(--faint); }
+  .en { margin: 28px 0 0; max-width: 60em; font-size: 17px; color: var(--faint); }
+  .en b { color: var(--muted); }
+  @media (max-width: 900px) { .facts { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) { .facts dl > div { grid-template-columns: 1fr; } }
+  /* 最近更新 */
+  .news time { display: block; margin-top: 2px; font-size: 15px; font-weight: 700; color: var(--accent-text); }
 
   /* 數字 */
   .stats { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--card); }
@@ -592,7 +475,7 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <p class="eyebrow">開源 · AI 自動剪輯工作區</p>
+    <p class="eyebrow">免費開源 · AI 自動剪輯工具</p>
     <h1><span class="l1">放好素材，</span><span class="l2">用白話文剪影片</span></h1>
     <div class="hero-body">
       <div>
@@ -602,11 +485,11 @@
           <a class="btn big" href="shared/template/index.html">看完整情境庫 →</a>
         </div>
         <p class="agents-line">支援 <b>Claude Code</b> · <b>ChatGPT（Codex）</b> · <b>MiniMax Code</b> · <b>Cursor</b>，以及其他會讀 <code>AGENTS.md</code> 的 Agent</p>
-        <a class="course-line" href="https://academy.aiposthub.com/p/skill-shot-27-ai-auto-video-editing">線上課程 <b>AI 負責剪片，你負責驗收</b><span>12/9 前早鳥優惠 300 元 →</span></a>
+        <a class="course-line" href="https://academy.aiposthub.com/p/skill-shot-27-ai-auto-video-editing">線上課程 <b>AI 負責剪片，你負責驗收</b><span>已上架，看內容 →</span></a>
       </div>
       <figure class="player" id="video" style="margin:0">
-        <div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/6XuU0K1WHOk" title="影片教學：AI 自動剪輯 EP1" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
-        <figcaption>影片教學「AI 自動剪輯 EP1」：用 MiniMax Code 從素材剪到完成影片，影片裡貼的提示詞都在 <a href="https://github.com/dean9703111/auto-edit-workspace/blob/main/PROMPTS.md">PROMPTS.md</a>。</figcaption>
+        <a class="yt" href="https://youtu.be/6XuU0K1WHOk" data-yt="6XuU0K1WHOk" aria-label="播放影片教學：AI 自動剪輯 EP1（18 分 43 秒）"><img src="guides/ep1.webp" width="1120" height="630" alt="影片教學「AI 自動剪輯 EP1」封面：左邊是素材，右邊是剪好的影片，橫式、直式都能做" fetchpriority="high"><span class="yt-play" aria-hidden="true"></span></a>
+        <figcaption><b>這支影片，就是用它剪的。</b>18 分鐘從素材剪到完成影片：<a href="https://youtu.be/6XuU0K1WHOk?t=106">1:46 裝環境</a>、<a href="https://youtu.be/6XuU0K1WHOk?t=401">6:41 剪乾淨</a>、<a href="https://youtu.be/6XuU0K1WHOk?t=597">9:57 剪好看</a>。想看文字有<a href="https://deanlin.net/blog/202611/minimax-code-ai-video-editing/">部落格版</a>，提示詞都在 <a href="https://github.com/dean9703111/auto-edit-workspace/blob/main/PROMPTS.md">PROMPTS.md</a>。</figcaption>
       </figure>
     </div>
   </div>
@@ -624,9 +507,31 @@
 
 <main class="wrap">
 
+<section class="block" id="what">
+  <div class="head">
+    <p class="kicker">01 · 一分鐘看懂</p>
+    <h2>AI 剪片，你把關</h2>
+    <p><b>auto-edit-workspace 是免費開源的 AI 自動剪輯工具，專剪「一個人講解」的影片：教學、口播、線上課程、產品示範。</b>它是一個資料夾，用 Claude Code 這類 AI Agent 打開就能用。AI 判斷哪裡要剪、畫面放什麼；算時間、排版面、輸出交給資料夾裡的程式。做到重要的地方會停下來，你說可以才往下。</p>
+  </div>
+  <div class="facts">
+    <dl>
+      <div><dt>費用</dt><dd>免費，程式碼 MIT 授權。AI Agent 依你使用的方案計費</dd></div>
+      <div><dt>放進去</dt><dd>講解影片、旁白、螢幕錄影、圖片；有講稿字幕更準，沒有也可以</dd></div>
+      <div><dt>拿到</dt><dd>MP4（1080p 或 4K，橫式或直式）、字幕檔、封面，或拆成剪映素材</dd></div>
+      <div><dt>要有</dt><dd>一台 Mac 或 Windows 電腦，加上 Claude Code、ChatGPT（Codex）、MiniMax Code、Cursor 其中一個</dd></div>
+      <div><dt>影片檔</dt><dd>都在你的電腦上處理，不上傳。逐字稿和截圖會送到你用的 AI Agent</dd></div>
+    </dl>
+    <div class="fit">
+      <div><h3>適合你，如果</h3><ul><li>常拍教學、口播、課程，剪 NG 和上字幕花掉很多時間</li><li>講解要配很多螢幕錄影、圖片和字卡</li><li>想要每一集風格一致，改過的地方下一集照用</li></ul></div>
+      <div class="no"><h3>先不用裝，如果</h3><ul><li>剪的是劇情片、MV，或多機位切換</li><li>想按一個鍵就拿到成品，中間都不想看</li><li>只想在手機上剪片</li></ul></div>
+    </div>
+  </div>
+  <p class="en" lang="en"><b>In English:</b> auto-edit-workspace is a free, open-source AI video editing workspace for talking-head videos, tutorials and online courses. Open the folder in Claude Code, Codex, MiniMax Code or Cursor and say what you want in plain language: it cuts flubbed takes, aligns subtitles to your script, adds cards, scene animations and sound effects, then renders an MP4 on your own computer. Docs are in Traditional Chinese.</p>
+</section>
+
 <section class="block" id="use">
   <div class="head">
-    <p class="kicker">01 · 怎麼用</p>
+    <p class="kicker">02 · 怎麼用</p>
     <h2>用說的就能剪片</h2>
     <p>不用學剪輯軟體，也不用寫程式。放好素材，用平常說話的方式告訴 AI 要做什麼。</p>
   </div>
@@ -647,6 +552,8 @@
     <li><b>「配螢幕錄影」</b><span>把操作畫面插到講到的那一段：等待的地方快轉（沒人講話的長等待自動放等待卡：計時圈、在等什麼、快轉幾倍）、要看清楚的地方放慢或定格，用放大、紅框、箭頭、說明卡指出重點，金鑰和個資打碼；橫式先看全景再推近，步驟標籤貼在正在操作的東西旁邊，畫面整個換掉的地方自動疊化；橫式錄影段預設不放講者小視窗</span></li>
     <li><b>「可以了，輸出完成影片」</b><span>輸出 final.mp4，附上驗收截圖；在剪輯台按輸出可以先選 1080p 或 4K、字幕燒進影片或另存 SRT</span></li>
     <li><b>「輸出剪映素材」</b><span>拆成主軌、透明背景的動畫片段和字幕檔，帶去剪映繼續剪</span></li>
+    <li><b>「檢查聲音」</b><span>人聲辨識兩次、逐字對照字幕，找出唸錯、多講、少講的地方；開補錄台對著麥克風重念，或匯入手機錄的音檔，整支不用重剪</span></li>
+    <li><b>「做封面」</b><span>照影片內容出三張不同做法的封面：你去背站在內容前面、把觀眾遇到的情境做成畫面、一個大圖示；挑表情、改字都在網頁上</span></li>
   </ul>
   <h3 class="sub">剪之前，先在網頁勾一次</h3>
   <p>說「剪乾淨」後，AI 會先列出要剪的地方，給你一個網址。每一列可以試聽，不想剪的取消勾選就好，勾了就存；確認後才真的剪。</p>
@@ -664,7 +571,7 @@
 
 <section class="block" id="scenes">
   <div class="head">
-    <p class="kicker">02 · 情境動畫</p>
+    <p class="kicker">03 · 情境動畫</p>
     <h2>講解講什麼，<br>畫面就演什麼</h2>
     <p>AI 照講解的內容挑情境，從現成的模板改，不從零寫。每張卡都是即時預覽，點進去看全尺寸。</p>
   </div>
@@ -744,7 +651,7 @@
 
 <section class="block" id="fix">
   <div class="head">
-    <p class="kicker">03 · 剪輯與修改單</p>
+    <p class="kicker">04 · 剪輯與修改單</p>
     <h2>不滿意，<br>有三種改法</h2>
     <p>AI 先做一版，你決定要不要改。知道怎麼改就說一句話；字幕、音量、音效、錄影的畫面速度、卡片上的字在剪輯台自己調；說不清楚怎麼改的，勾在修改單上交給 AI 重做。說「打開剪輯台」就能開啟，上方可以切換「剪輯台」與「構圖」；同時剪好幾支影片時，點專案名稱就能切到另一支。</p>
   </div>
@@ -769,22 +676,24 @@
     <div class="tune"><q>調好了</q><h3>畫面放大</h3><p>在「構圖」拖框決定放大多少、講者放哪裡；同頁看字幕、字卡與動畫，拖好就自動存。</p></div>
     <div class="tune"><q>s05 往左移</q><h3>某一段的卡片</h3><p>移位置、改字、換情境，只動那一段，改前改後都存版本。</p></div>
     <div class="tune"><q>s12 重新設計</q><h3>某一段的動畫</h3><p>先出新的動畫分鏡給你確認；不喜歡可以退回舊版，還有左右對照影片。</p></div>
-    <div class="tune"><q>s08 不要音效</q><h3>音效、配樂</h3><p>從內建音效庫挑，關掉某一段、調音量、片尾加配樂；一分鐘以上沒音效會自動補。剪輯台也能拖曳換位置、裁掉前後、換一顆或自己加一顆。想用自己的音色，把同名的音效檔放進 <code>shared/sfx-local/</code>，工具自動對準、調好音量。</p></div>
+    <div class="tune"><q>s08 不要音效</q><h3>音效、配樂</h3><p>從內建音效庫挑，關掉某一段、調音量、片尾加配樂；一分鐘以上沒音效會自動補。剪輯台也能拖曳換位置、裁掉前後、換一顆、刪一顆或自己加一顆。想用自己的音色，把同名的音效檔放進 <code>shared/sfx-local/</code>，工具自動對準、調好音量。</p></div>
     <div class="tune"><q>生成配樂</q><h3>背景音樂（選配）</h3><p>整支片墊一首很小聲的底樂，講話時自動壓低、比影片短就無縫循環；剪輯台有一條背景音樂軌，拉滑桿調大小聲。可以放自己的音樂；想在電腦上生成，再選裝 ACE-Step 1.5（約 14 GB，AI 會先問你），一次出 3 首讓你試聽挑選。預設沒有，不用就不必裝。</p></div>
     <div class="tune"><q>這集要調光</q><h3>講者畫面</h3><p>調光、瘦臉、美顏（磨皮、膚色提亮、淡化黑眼圈）、瘦小腹預設關閉，構圖時同一頁就能開；剪輯台也有開關和強度滑桿。</p></div>
     <div class="tune"><q>這集換暗色</q><h3>主色、背景、亮暗</h3><p>在「構圖」選主色、上傳或挑選 AI 生成的背景，套用這一集；常用的搭配也能做成風格包。</p></div>
     <div class="tune"><q>講者設定成林大寶</q><h3>講者名字</h3><p>講者介紹卡顯示名字和頭銜、金句卡署名；設定一次，每一集都用。</p></div>
-    <div class="tune"><q>做封面</q><h3>封面圖、說明欄</h3><p>給一句標題，AI 從影片抓一格你的畫面、去背，排成三種版型的封面圖給你挑。有 3 個以上章節時，輸出會附一份章節時間戳，整段貼到 YouTube 說明欄。</p></div>
+    <div class="tune"><q>做封面</q><h3>封面圖、說明欄</h3><p>一次出三種做法給你挑：去背＋內容、情境模擬、大塊圖示。在剪輯台按「做封面」可以挑表情、改描述，出好的圖直接改字。有 3 個以上章節時，輸出會附一份章節時間戳，整段貼到 YouTube 說明欄。</p></div>
     <div class="tune"><q>做成直式短影片</q><h3>橫式／直式</h3><p>直拍素材可做 Shorts、Reels、抖音，字幕和版面用直式規格，情境動畫在直式有自己的排法。橫拍的長片說「從這支長片切短片」，AI 列出可以單獨成片的段落給你選，裁成直的接著剪。</p></div>
     <div class="tune"><q>這句標成重點</q><h3>重點字幕</h3><p>也可以在剪輯台點一句字幕右邊的「重點」或按 H，那一則換成主色底、粗體；也可以只標一句裡的幾個字。直式短影片 AI 會先標幾則，你再增減。</p></div>
-    <div class="tune"><q>檢查聲音</q><h3>唸錯的地方</h3><p>人聲辨識兩次逐字對照字幕，唸錯、多講、少講的列在補錄台，對著麥克風重念、放進前後文比較再取代。不重做初剪：新錄音疊上去、音量照響度對齊；比原本長或短時那一句的畫面照比例變速，字幕分句和動畫照新錄音重新對時，套用幾秒就好。</p></div>
+    <div class="tune"><q>檢查聲音</q><h3>唸錯的地方</h3><p>人聲辨識兩次逐字對照字幕，唸錯、多講、少講的列在補錄台，對著麥克風重念，或匯入手機錄好的音檔，放進前後文比較再取代。不重做初剪：新錄音疊上去、音量照響度對齊；比原本長或短時那一句的畫面照比例變速，字幕分句和動畫照新錄音重新對時，套用幾秒就好。</p></div>
     <div class="tune"><q>手機確認頁</q><h3>不在電腦前</h3><p>每一段的最後一格做成一頁網頁，發布後用手機看。選項和修改單同一套，填好按「複製提示詞」貼給 AI 就照著改。</p></div>
+    <div class="tune"><q>輸出預覽</q><h3>看輸出好的影片</h3><p>在瀏覽器直接播完成影片，字幕另存時會疊在畫面上、可以開關；左上角切換每一集，不用先打開剪輯台。</p></div>
+    <div class="tune"><q>還沒錄音，先把旁白的動畫做好</q><h3>錄音前先開工</h3><p>講稿定稿就能做：電腦語音先念一遍、排好時間，AI 把旁白的動畫做出來給你看。真人錄完、剪乾淨後，工具照字把時間換過去。</p></div>
   </div>
 </section>
 
 <section class="block" id="yours">
   <div class="head">
-    <p class="kicker">04 · 剪得像你</p>
+    <p class="kicker">05 · 剪得像你</p>
     <h2>剪得出來之後，<br>怎麼剪得像你</h2>
     <p>三步驟剪出第一支片不難，難的是下一支還像你。只跟 AI 說「剪好一點」，它不知道要動哪裡。這個工作區把一支片拆成五層，每一層都是你打得開、改得動的檔案，說一句話就能換；你改過的地方，下一集照用。</p>
   </div>
@@ -801,7 +710,7 @@
 
 <section class="block" id="how">
   <div class="head">
-    <p class="kicker">05 · 運作方式</p>
+    <p class="kicker">06 · 運作方式</p>
     <h2>AI 判斷，程式計算</h2>
     <p>AI 不自己算秒數，也不從零寫動畫。它看逐字稿決定每一段要怎麼呈現，剩下的時間、版面、響度都交給工作區裡的程式。同樣的素材和分鏡，換哪個 Agent 來做，剪出來都一樣。</p>
   </div>
@@ -853,7 +762,7 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
 
 <section class="block" id="style">
   <div class="head">
-    <p class="kicker">06 · 換風格</p>
+    <p class="kicker">07 · 換風格</p>
     <h2>把自己的畫面，<br>放進動畫裡看</h2>
     <p>在「構圖」同一頁拖框、調光、選主色與背景，下方動畫直接套入目前播放頭的畫面。選了就自動存，這一集就用你選的風格；調好回對話說「調好了」。</p>
   </div>
@@ -910,7 +819,7 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
 
 <section class="block" id="capcut">
   <div class="head">
-    <p class="kicker">07 · 搭配剪映</p>
+    <p class="kicker">08 · 搭配剪映</p>
     <h2>習慣剪映？<br>拆成素材帶過去</h2>
     <p>說 <span class="say">「輸出剪映素材」</span>，完成影片會拆成主軌、每段一支有透明通道的 MOV、字幕檔和排法清單，拖進剪映照時間排好，就能接著用你熟悉的方式調整。</p>
   </div>
@@ -925,7 +834,7 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
 
 <section class="block" id="agents">
   <div class="head">
-    <p class="kicker">08 · 支援的 Agent</p>
+    <p class="kicker">09 · 支援的 Agent</p>
     <h2>換哪個 Agent 都能用</h2>
     <p>守則寫在 <code>AGENTS.md</code>，流程寫成 10 支 Skill，每一步都寫成照著做就會的指令。Agent 只要能在你的電腦上執行指令、讀寫檔案就行。</p>
   </div>
@@ -938,9 +847,27 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
   <p class="note">其他 Agent：開工時先跟它說「先讀 AGENTS.md」。ChatGPT 網頁版沒辦法在你的電腦上跑指令，要用 Codex。</p>
 </section>
 
+<section class="block" id="news">
+  <div class="head">
+    <p class="kicker">10 · 最近更新</p>
+    <h2>邊剪邊改的工具</h2>
+    <p>作者的影片也是用它剪的，剪到卡住的地方就做進工具。</p>
+  </div>
+  <ul class="rows news">
+    <li><b>還沒錄音，先做旁白的動畫<time datetime="2026-12-25">2026-12-25</time></b><span>講稿寫好就能開工，錄完照字對時、直接套用。</span></li>
+    <li><b>輸出前檢查個資（macOS）<time datetime="2026-12-25">2026-12-25</time></b><span>螢幕錄影逐格讀字，露出 Email、用量通知或你列的字就先停下來，告訴你是哪一秒、哪一塊要打碼。</span></li>
+    <li><b>輸出預覽<time datetime="2026-12-24">2026-12-24</time></b><span>在瀏覽器看輸出好的影片配字幕，左上角切換每一集。</span></li>
+    <li><b>補錄可以用手機錄<time datetime="2026-12-22">2026-12-22</time></b><span>檔名寫時間（例如 <code>0_29.m4a</code>）交給 AI，它找出是哪一句放回去，音量對齊前後句。</span></li>
+    <li><b>長片改一段，只重畫那一段<time datetime="2026-12-05">2026-12-05</time></b><span>實測 51 分 34 秒的影片：整支輸出 47 分 38 秒，改一段動畫再輸出只要 168 秒（20 核心、64 GB 記憶體的 Windows 筆電）。</span></li>
+    <li><b>檢查聲音與補錄台<time datetime="2026-12-04">2026-12-04</time></b><span>唸錯一句不用重剪整支：重念那一句，畫面、字幕、動畫照新錄音對時。</span></li>
+    <li><b>封面台<time datetime="2026-11-26">2026-11-26</time></b><span>三種做法各出一張，網頁上挑表情、改字、選定。</span></li>
+  </ul>
+  <div class="more"><a class="btn" href="https://github.com/dean9703111/auto-edit-workspace/commits/main">看完整更新紀錄 ↗</a></div>
+</section>
+
 <section class="block" id="start">
   <div class="head">
-    <p class="kicker">09 · 開始</p>
+    <p class="kicker">11 · 開始</p>
     <h2>開始使用</h2>
     <p>工具缺什麼，AI 會照手冊幫你裝，Mac 和 Windows 都有。內建一個範例專案，第一次照著做就有完成影片。</p>
   </div>
@@ -953,7 +880,7 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
   <div class="course-box">
     <div>
       <h3>想跟著影片做一遍？</h3>
-      <p>線上課程「AI 負責剪片，你負責驗收」：從建立工作區、剪乾淨、剪好看，到橫式與直式實戰、把流程調成自己的風格，也會講每一道關卡為什麼這樣設計。<b>12/9 前早鳥優惠 300 元</b>（原價 500 元）。工作區本身免費，不買課也能用。</p>
+      <p>線上課程「AI 負責剪片，你負責驗收」：從建立工作區、剪乾淨、剪好看，到橫式與直式實戰、把流程調成自己的風格，也會講每一道關卡為什麼這樣設計。課程已經上架，價格看課程頁。工作區本身免費，不買課也能用。</p>
     </div>
     <a class="btn primary" href="https://academy.aiposthub.com/p/skill-shot-27-ai-auto-video-editing">看課程內容 →</a>
   </div>
@@ -961,13 +888,15 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
 
 <section class="block" id="faq">
   <div class="head">
-    <p class="kicker">10 · FAQ</p>
+    <p class="kicker">12 · FAQ</p>
     <h2>常見問題</h2>
     <p>第一次用之前大家最常問的幾件事。</p>
   </div>
   <div class="faq">
     <details><summary><h3>auto-edit-workspace 是什麼？</h3></summary><p>一個開源的 AI 自動剪輯工作區。把講解影片、旁白、螢幕錄影、圖片放進資料夾，用白話文跟 AI Agent 說「剪乾淨」「做出完成影片」，就會剪掉講錯的地方、照講稿上字幕、加字卡和情境動畫、配音效，輸出 MP4。</p></details>
     <details><summary><h3>需要會剪輯或寫程式嗎？</h3></summary><p>不用。所有操作都是跟 AI 用一句話說，例如「剪乾淨」「s05 往左移」「可以了，輸出完成影片」。AI 做到重要的地方會停下來給你看，你同意才往下。字幕、音量、卡片上的字也可以在網頁版剪輯台自己調。</p></details>
+    <details><summary><h3>AI 會不會把重要的內容當成 NG 剪掉？</h3></summary><p>剪之前會先給你一份剪輯清單。每一個要剪的地方都寫了原因、可以試聽，AI 不確定的標成黃色請你先聽；取消勾選就保留，你說「可以」才真的剪。原始素材只會讀取，不會被改或刪掉，剪錯了隨時能重來。</p></details>
+    <details><summary><h3>和剪映（CapCut）這類剪輯軟體有什麼不同？</h3></summary><p>剪輯軟體是你自己動手剪；這個工作區是你用說的，AI Agent 剪好一版給你看，你再說哪裡要改。字卡、動畫、音效的規則都寫在檔案裡，改過的地方下一集照用。兩邊可以搭配：說「輸出剪映素材」，就能把主軌、透明背景的動畫和字幕帶去剪映繼續調。</p></details>
     <details><summary><h3>說不清楚要怎麼改，怎麼辦？</h3></summary><p>打開剪輯台的修改單，在時間軸點那一段，勾「以圖像展示為主」「畫出關係」「更有質感」這類標籤，或寫一句描述，再複製一行指令貼給 AI。AI 每段派一個子代理一起改，改完那段標 ✓、列出做了什麼，按「看結果」就跳過去。</p></details>
     <details><summary><h3>AI 改完的段不喜歡，可以換回原本的嗎？</h3></summary><p>可以。在剪輯台修改單的「已改完」分頁，那一列按「↩ 用上一版」（按兩次確認），剪輯台會在背景換回這一輪改之前的版本，約一分鐘好，預覽自動更新；想再換回 AI 改的那一版，按「↪ 改回」。也可以跟 AI 說「s12 用 v1」。</p></details>
     <details><summary><h3>人不在電腦前，可以用手機確認嗎？</h3></summary><p>可以。跟 AI 說「手機確認頁」，它會把每一段的最後一格做成一頁網頁，發布後用手機打開。每段有段號、最後一格的畫面、和剪輯台修改單同一套的選項與輸入框；填好按最下面「複製提示詞」，貼給 AI 就照修改單改。填的內容存在那支手機的瀏覽器裡。</p></details>
@@ -982,12 +911,15 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
     <details><summary><h3>影片會上傳到雲端嗎？</h3></summary><p>轉檔、轉字幕、剪接、render 完成影片都在你的電腦上做，影片檔不會上傳。AI Agent 會讀逐字稿、分鏡截圖這些內容來判斷怎麼剪，這些內容會送到你使用的 Agent 服務。</p></details>
     <details><summary><h3>可以搭配剪映繼續剪嗎？</h3></summary><p>可以。說「輸出剪映素材」，會拆成主軌、每段一支有透明通道的 MOV、字幕檔和排法清單，拖進剪映照時間排好就能繼續調整。</p></details>
     <details><summary><h3>可以輸出 4K，或不要把字幕燒進影片嗎？</h3></summary><p>可以。在剪輯台按「輸出完成影片」，先選 1080p 或 4K，字幕選燒進影片或另存字幕檔 final.srt（上傳 YouTube 時當 CC 字幕），也可以直接跟 AI 說。4K 的字和線條更銳利，但輸出時間和檔案大小都會多好幾倍。輸出中看得到整體進度百分比，輸出好了按「打開資料夾」就找得到檔案。</p></details>
-    <details><summary><h3>Mac 和 Windows 都能用嗎？</h3></summary><p>有 Mac 和 Windows 的安裝手冊。說「幫我檢測環境」，AI 會列出缺的工具，你同意後一步一步裝好；作者目前在 Mac 上實測，Windows 歡迎回報使用結果。</p></details>
+    <details><summary><h3>改了一小段，要整支重新輸出嗎？</h3></summary><p>不用。只改了幾段時，只重畫改到的地方、接回上一支。超過 10 分鐘的長片會切成約 90 秒一塊，畫好的區塊留著。實測 51 分 34 秒的影片，整支輸出 47 分 38 秒，改一段動畫再輸出 168 秒（20 核心、64 GB 記憶體的 Windows 筆電）。</p></details>
+    <details><summary><h3>Mac 和 Windows 都能用嗎？</h3></summary><p>有 Mac 和 Windows 的安裝手冊。說「幫我檢測環境」，AI 會列出缺的工具，你同意後一步一步裝好；作者主要在 Mac 上用，也在 Windows 筆電上輸出過 51 分鐘的長片；從零安裝的步驟還沒在全新的 Windows 上走過一遍，遇到問題歡迎回報。</p></details>
     <details><summary><h3>只有旁白、沒有畫面的段落怎麼辦？</h3></summary><p>AI 會先找對得上講解的螢幕錄影或圖片蓋上去；找不到素材，就照講解畫成全畫面的示意動畫，不會留黑畫面。這些段沒有講者，動畫會用滿整個畫面：左右和縮到 87% 的螢幕錄影對齊，下方留給字幕，右上角留給小節角標，錄影和動畫接起來不會跳。金句、問答、名詞定義、總結這幾種字卡落在這裡，會自動換成整張畫面的版本（大字逐詞壓印、問題卡翻面、花括號彈開、大圓圈打勾）；新小節開頭整頁往上推，情緒點改成整個畫面推近一下。</p></details>
     <details><summary><h3>AI 怎麼分析我放的素材？</h3></summary><p>工具先認主軌（真人錄影、旁白、邊錄邊講的螢幕錄影），找出沒有講者的句子，再掃每支螢幕錄影：哪一秒切頁、開視窗、哪裡在等待、哪裡在捲動。接著 AI 看過每支錄影和每批圖片、寫下內容和關鍵字，工具用關鍵字把素材對到字幕，寫分鏡時就知道哪一句可以配哪一段。預覽時會報告素材用了幾支、哪些沒用到。</p></details>
     <details><summary><h3>只有開頭結尾露臉，中間都是螢幕錄影可以嗎？</h3></summary><p>可以。開頭結尾的錄影放 camera、中間的旁白放 voice，檔名照順序編號；如果中間是邊錄邊講的螢幕錄影，放 screen 也會自動接進主軌。工具會認出中間沒有講者，不放小視窗，動畫改用全螢幕。</p></details>
     <details><summary><h3>螢幕錄影和講者小視窗會互相擋到嗎？</h3></summary><p>橫式的錄影段預設不放講者小視窗，錄影整個看得清楚。想露臉跟 AI 說，小視窗會自動移進錄影的右下角，不會凸出錄影外面，也不用自己算位置；手機直式、正方形這種窄的素材，小視窗留在旁邊。重點剛好被擋到時工具會提醒，可以推近那一塊，或讓那一段不露臉。</p></details>
     <details><summary><h3>螢幕錄影太慢、太快怎麼辦？</h3></summary><p>AI 會把等待的地方快轉、要看清楚的地方放慢或定格，並用紅框、箭頭、放大指出重點，露出金鑰或個資的地方打碼。這些都會顯示在剪輯台：點一段錄影，色條上每一區一個速度，你也可以自己切開、改成定格、減速或快轉（最快 8 倍）。講話的時間不變，只改畫面走多快。</p></details>
+    <details><summary><h3>螢幕錄影露出 Email 或帳號怎麼辦？</h3></summary><p>AI 盤點錄影時會記下帳號、通知、金鑰出現在哪裡，剪的時候打碼。在 Mac 上，輸出前還會把每一格錄影上的字讀過一遍，看到 Email、用量通知或你指定要遮的字，就停下來告訴你是哪一秒、哪一塊；你也可以指定哪些字可以露出。Windows 沒有這道讀字檢查，輸出前請自己看過錄影段。</p></details>
+    <details><summary><h3>還沒錄音，可以先做動畫嗎？</h3></summary><p>可以。講稿寫好後說「還沒錄音，先把旁白的動畫做好」，工具用電腦語音念出講稿、排好時間，AI 就能先把旁白的動畫做出來給你看。真人錄完、剪乾淨後，每一拍會照字對到你的聲音上；講稿後來改過，也會列出哪幾段要更新。</p></details>
     <details><summary><h3>觀眾怎麼知道現在講到哪一段？</h3></summary><p>講稿用 ## 分章、### 分小節，完成影片右上角會一直顯示「章號＋目前小節」，子母畫面、全畫面動畫和螢幕錄影都看得到；多步驟的操作，錄影角落另外有 STEP 膠囊標出第幾步。</p></details>
     <details><summary><h3>素材很大，可以放在外接硬碟嗎？</h3></summary><p>可以。專案資料夾放在外接硬碟，在 projects/ 底下建一個捷徑指過去，提示詞照樣寫 @projects/&lt;專案&gt;。工具會照常讀寫硬碟上的素材和完成影片。</p></details>
   </div>
@@ -998,11 +930,26 @@ P.sfx(<span class="s">'success'</span>, <span class="s">'#41'</span>);</pre>
 <footer>
   <div class="wrap">
     <p>程式碼採 MIT；情境模板、情境動畫範例與字卡動態採 CC BY 4.0；音效為 AI 生成或 Kenney 的 CC0 素材；片尾配樂〈Cylinder Five〉（Chris Zabriskie）採 CC BY 4.0。詳見 <a href="NOTICE.md">NOTICE.md</a>。</p>
-    <p>作者：林鼎淵（Dean Lin）· YouTube 頻道「工程師下班有約」 · <a href="https://www.facebook.com/deanlinbao">Facebook</a> · <a href="https://dean-lin.medium.com/">Medium</a> · <a href="https://github.com/dean9703111/auto-edit-workspace">GitHub</a></p>
+    <p>作者：林鼎淵（Dean Lin）· YouTube 頻道「<a href="https://www.youtube.com/@dlcorner">工程師下班有約</a>」 · <a href="https://www.facebook.com/deanlinbao">Facebook</a> · <a href="https://dean-lin.medium.com/">Medium</a> · <a href="https://github.com/dean9703111/auto-edit-workspace">GitHub</a></p>
   </div>
 </footer>
 
 <script>
+  // 影片點了才載入 YouTube，不拖慢首頁；沒有 JS 就連到 YouTube
+  for (const a of document.querySelectorAll('a[data-yt]')) a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    const box = document.createElement('div'), f = document.createElement('iframe');
+    box.className = 'yt';
+    f.src = `https://www.youtube-nocookie.com/embed/${a.dataset.yt}?autoplay=1`;
+    f.title = '影片教學：AI 自動剪輯 EP1';
+    f.allow = 'autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share';
+    f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.allowFullscreen = true;
+    box.append(f);
+    a.replaceWith(box);
+    f.focus();
+  });
   // 示範頁用到才載入，不拖慢首頁；沒有 JS、手機都維持截圖
   for (const fig of document.querySelectorAll('figure[data-demo]')) {
     const shot = fig.querySelector('a');

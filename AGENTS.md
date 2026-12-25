@@ -8,6 +8,7 @@
 |---|---|
 | 「剪這支影片」「繼續」「做到哪了」「做直式」 | `auto-edit-longform` |
 | 「開一個新專案 <名稱>」「分類素材」「從這支長片切短片」「切 Shorts」 | `auto-edit-longform`（`references/new-project.md`、`sort-assets.md`、`shorts.md`） |
+| 「還沒錄音，先把旁白的動畫做好」「講稿改了，更新預製的動畫」「套用預製的動畫」 | `auto-edit-longform` 的 `references/pre-design.md` |
 | 「幫我檢測環境」「安裝環境」「裝工具」 | `auto-edit-setup` |
 | 「剪乾淨」 | `auto-edit-rough` |
 | 「剪好看」「做出完成影片」 | 依序 `auto-edit-storyboard` → `auto-edit-motion`（有內容設計動畫）→ `auto-edit-review` → `auto-edit-deliver`；有素材先 `auto-edit-screen` 盤點 |
@@ -23,6 +24,7 @@
 | 「生成配樂」「換配樂」「這集不要底樂」「用我自己的音樂」「片尾配樂」 | `auto-edit-style` 的 `references/music.md` |
 | 「拆這支參考片」（要給影片檔的路徑） | `auto-edit-style` 的 `references/reference-video.md` |
 | 「子代理一次派 N 個」 | 不用 Skill：`node shared/template/tools/status.mjs --agents <N>` |
+| 「字幕的『A』以後都寫『B』」 | 不用 Skill：`node shared/template/tools/status.mjs --wording "A=B"`（之後字幕出現 A，`build.mjs --check` 就 ⚠；不自動改） |
 | 「暫存放外接硬碟」「暫存放到 <資料夾>」「暫存改回系統」 | 不用 Skill：`node shared/template/tools/status.mjs --tmp <資料夾>`（資料夾在映像檔裡加 `--tmp-image <映像檔>`；改回系統 `--tmp off`） |
 
 **讀文件要分層**：開工只讀本檔，和 `status.mjs` 印的那支 Skill 的那一步；Skill 指到的 references、`shared/` 的文件（`USAGE*.md`、`SITUATIONS.md`、`BEATS.md`、`style.md`、`EDITOR.md`、`REVIEW.md`）用到才讀，而且只讀指到的那一節（用標題或 `grep -n` 找）。`shared/偏好.md` 存在的話，寫分鏡、改段落前讀它的「照做」那一節。

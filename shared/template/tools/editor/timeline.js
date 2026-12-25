@@ -557,7 +557,7 @@ export class Timeline {
         const w = this.sfxW(m);
         // 050 自己加的（m.user＝edit.sfx 的第幾個）：空心、白色虛線框、名稱前面一個「＋」；AI 放的是綠色實心；065 情緒點的音效（m.mood）用情緒點的顏色
         const own = m.user != null, mc = m.mood != null ? MOOD_COL[m.moodKind] || C.sfx : null;
-        const sel = own ? A.isSelected('usfx', m.user) : m.mood != null ? false : A.isSelected('sfx', m.segId);
+        const sel = own ? A.isSelected('usfx', m.user) : m.mood != null ? A.isSelected('msfx', m.key) : A.isSelected('sfx', m.segId) && (!A.selection.key || A.selection.key === m.key);
         rr(x, y, w, h, 3);
         g.fillStyle = own ? 'rgba(255,255,255,0.04)' : m.muted ? 'rgba(255,255,255,0.08)' : mc ? 'rgba(255,255,255,0.10)' : m.main ? 'rgba(74,222,155,0.30)' : 'rgba(74,222,155,0.16)'; g.fill();
         g.strokeStyle = sel ? '#FFD400' : own ? C.own : m.muted ? 'rgba(255,255,255,0.35)' : mc || C.sfx; g.lineWidth = sel ? 2 : own ? 1.3 : 1;
@@ -582,7 +582,7 @@ export class Timeline {
       for (const m of A.moodView || []) {
         if (!vis(m.at - 1, m.at + 1)) continue;
         any = true;
-        const block = !!m.cue?.key;
+        const block = !!(m.cue || m.cueOff)?.key;
         const x = X(m.at), cy = block ? y + 1 : y + h / 2, r = block ? 4 : Math.min(7, h / 2 - 1), col = MOOD_COL[m.kind] || C.sfx;
         g.beginPath(); g.moveTo(x, cy - r); g.lineTo(x + r, cy); g.lineTo(x, cy + r); g.lineTo(x - r, cy); g.closePath();
         g.fillStyle = m.sfx ? col : 'rgba(0,0,0,0)'; g.fill();

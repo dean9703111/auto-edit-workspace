@@ -37,6 +37,10 @@
  *       紅框總表（096）：每個螢幕錄影段的每個紅框（marks），截「出現後 0.4 秒」那一格，拼成 work/marks-check/sheet-NN.jpg（一頁 12 格，
  *       格下印「時間｜段 id｜第幾個框｜那一刻的字幕」）。框有沒有框到講的那個東西只能看圖：配完螢幕錄影、輸出前各看一次。
  *       build 對紅框、打碼的 ⚠（缺一邊、框在打碼上、被上一段的退場蓋住、錄影捲走）印在最後。--only 只截那幾段（存成 only-<段>-NN.jpg，不清舊的）。
+ *   node shared/template/tools/qc.mjs screen --project projects/<專案> [--only m0416] [--json]
+ *       露出檢查（121）：打好碼的錄影逐格做文字辨識，還讀得到 Email（example 網域不算）、用量通知、自己列的字就 ✖，並印出要加或要補時間的那一塊 redact。
+ *       deliver.mjs 輸出前自己會跑，有 ✖ 不輸出。讀過的檔有快取，改一段只重讀那一段。只有 macOS 能跑（內建的文字辨識），別的系統印 ⚠ 略過。
+ *       --hide "<字>"：以後每支影片都要遮這個字（記在 shared/setting.json 的 privacy.words）；--allow "<字>"：這支影片可以露出（記在這支的 setting.json）。
  *   node shared/template/tools/qc.mjs storyboard --project projects/<專案> [--only s05,s12] [--sheet] [--jobs N] [--verbose] [--json]
  *       --only：只重截這幾段（其他段的截圖不動；其他段的 ✖ 不擋；上次有拼圖就順便重做有動到的頁）。--sheet：另外拼成 work/storyboard-preview/sheet-NN.jpg（每頁 12 張，每格標時間、段 id、為什麼），印頁面清單；
  *       整支重截沒加 --sheet 時舊頁清掉（不留過期的圖）。
@@ -91,11 +95,12 @@ import { markShots } from './lib/media.mjs';
 import { missingPips } from './lib/pip-check.mjs';
 import { driftRuns, driftText } from './lib/caption-sync.mjs';
 import { speechPauses } from './lib/speech.mjs';
+import { addPrivacy, ocrTool, screenRun } from './lib/screen-read.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LAND = canvasOf('landscape');   // 橫式畫布 1920×1080（032 C7：尺寸只寫在 lib/canvas.mjs）
 // Windows 的 npx 是 npx.cmd，要經過 shell 才叫得起來（其他平台不變）
-const VALUE_FLAGS = ['project', 'template', 'file', 'zooms', 'from', 'to', 'offset', 'chrome', 'format', 'only', 'jobs', 'scale'];
+const VALUE_FLAGS = ['project', 'template', 'file', 'zooms', 'from', 'to', 'offset', 'chrome', 'format', 'only', 'jobs', 'scale', 'hide', 'allow'];
 const r1 = (n) => Number(n).toFixed(1);
 const r2 = (n) => Number(n).toFixed(2);
 // 工作區（目前資料夾）外的路徑印絕對路徑（cli-004 §1）
@@ -103,7 +108,7 @@ const rel = (p) => { const r = path.relative(process.cwd(), p); return !r ? '.' 
 const tail = (s, n = 400) => String(s ?? '').trim().slice(-n);
 
 // 判斷門檻
-export const LIMITS = { width: LAND.W, height: LAND.H, fps: 30, durTol: 0.1, lufsMin: -15.5, lufsMax: -12.5, tpMax: -1.0, freeze: 3, black: 0.5, silence: 4, sheetStep: 10, sheetMax: 80 };
+export const LIMITS = { width: LAND.W, height: LAND.H, fps: 30, durTol: 0.1, lufsMin: -15.5, lufsMax: -12.5, tpMax: -1.0, freeze: 3, black: 0.5, silence: 4, sheetStep: 10, sheetMax: 80, endLuma: 20 };
 // 併發：--jobs 預設與上限（storyboard 的截圖行程）；ffmpeg 抽格、Chrome 排版同時幾個
 export const JOBS = { default: 4, max: 8, ffmpeg: 6, chrome: 4 };
 export function jobsOf(v) {
@@ -317,9 +322,17 @@ export function freezeIssues(freezes, items, cuts = [], minDur = LIMITS.freeze, 
   return out;
 }
 
+// 最後一格的平均亮度（0–255）；量不到＝null
+export function endLumaOf(file) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-sseof', '-0.5', '-i', file, '-an', '-vf', 'scale=32:18:out_range=pc,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
+  const n = 32 * 18, b = r.stdout;
+  if (r.status !== 0 || !b || b.length < n) return null;
+  return b.subarray(b.length - n).reduce((s, v) => s + v, 0) / n;
+}
+
 // ---------- 純函式：判定 ----------
 
-// facts：{ width, height, fps, vfr, hasAudio, dur, expected, loud:{i,tp}, freezes, blacks, silences, items, cuts, tail }
+// facts：{ width, height, fps, vfr, hasAudio, dur, expected, loud:{i,tp}, freezes, blacks, silences, items, cuts, tail, endLuma }
 // tail＝片尾卡 { at, dur }（033；build --check --json 的 ending）：從講者淡出到黑（at − 0.5）到片尾，本來就靜止、黑底、可能沒聲音，凍結／黑畫面／無聲都不判
 // 回傳 { checks:[{ key, level:'ok'|'warn'|'error', text }], errors, warnings, ok }
 export function judge(f) {
@@ -391,6 +404,12 @@ export function judge(f) {
   const bl = notTail(f.blacks || []).filter(([a, b]) => b - a >= L.black - 1e-6);
   if (!bl.length) add('black', 'ok', `沒有 ≥ ${L.black} 秒的黑畫面`);
   for (const rg of bl) add('black', 'warn', `${rng(rg)} 黑畫面 ${r1(rg[1] - rg[0])} 秒${where(rg)} → 可能掉圖，或只有聲音的區間沒用 media 段蓋住；截該段確認`);
+
+  // 118 結尾一律漸隱：最後一格要暗下來（有片尾卡的不看）。endLuma＝最後一格的平均亮度 0–255
+  if (f.endLuma != null && !(f.tail?.dur > 0)) {
+    if (f.endLuma <= L.endLuma) add('ending', 'ok', '結尾有漸暗到全黑');
+    else add('ending', 'error', `結尾沒有漸暗：最後一格還亮著（亮度 ${Math.round(f.endLuma)}，要 ≤ ${L.endLuma}），畫面會突然切掉 → 重跑 build.mjs 再輸出一次；還在就到剪輯台設片尾淡出 1 秒`);
+  }
 
   const sl = notTail(f.silences || []).filter(([a, b]) => b - a >= L.silence - 1e-6);
   if (!f.hasAudio) { /* 沒音軌已在格式判成 ✖ */ }
@@ -724,7 +743,7 @@ export async function finalCheck(P, flags) {
   } finally { if (S) await S.close(); }
   const theme = themeOf(P);
   const { statics, frames, ...measured } = det;
-  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
+  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, endLuma: endLumaOf(file), pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
   const verdict = judge(facts);
   if (exp.error) verdict.checks.splice(2, 0, { key: 'build', level: 'warn', text: `${exp.error} → 時間對不到段落、長度也沒有預期值，先修好專案再重跑 qc` }), verdict.warnings++;
   let sheet = null;
@@ -1946,13 +1965,33 @@ function printMarks(P, r) {
   if (r.warnings.length) { console.log(`build 對紅框、打碼的 ⚠（${r.warnings.length} 條，先看這幾段）：`); for (const w of r.warnings) console.log(`  ⚠ ${w}`); }
 }
 
+// ---------- screen：錄影露出檢查（121，lib/screen-read.mjs） ----------
+export async function screenCheck(P, flags) {
+  const sharedDir = path.resolve(P.templateDir, '..');
+  if (flags.hide || flags.allow) addPrivacy({ sharedDir, project: P.project, hide: flags.hide, allow: flags.allow });
+  const tool = ocrTool();
+  if (tool.why) return { skipped: tool.why, leaks: [] };
+  const c = checkInProcess(P, flags);
+  if (!c.res) throw new Error(`build --check 跑不起來：${c.error} → 先單獨跑 node shared/template/tools/build.mjs --project projects/${path.basename(P.project)} --check 看錯誤`);
+  const only = flags.only ? new Set(String(flags.only).split(',').map((x) => x.trim()).filter(Boolean)) : null;
+  return screenRun({ project: P.project, out: P.out, items: c.res.items, only, sharedDir, bin: tool.bin, onSeg: (id) => { if (!flags.json) console.log(`讀 ${id} 的畫面…`); } });
+}
+function printScreen(P, r) {
+  const pj = `projects/${path.basename(P.project)}`;
+  if (r.skipped) { console.log(`⚠ 沒有檢查錄影裡有沒有露出 Email、用量通知：${r.skipped} → 輸出後自己看一次打碼的地方`); return; }
+  for (const l of r.leaks) console.log(`✖ ${l.id} ${fmtT2(l.at)}–${fmtT2(l.until)}（${l.frames} 格）還看得到${l.why} → ${l.fix}`);
+  if (r.missing.length) console.log(`⚠ ${r.missing.join('、')} 的錄影檔不是現在的 plan.json → 先跑 node shared/template/tools/build.mjs --project ${pj}，再檢查一次`);
+  if (r.leaks.length) console.log(`  可以露出的（示範資料、公開頻道）：node shared/template/tools/qc.mjs screen --project ${pj} --allow "<那個字>"`);
+  else console.log(`✓ 錄影 ${r.segs} 段每一格都讀過，沒有露出 Email、用量通知、要遮的字${r.read ? '' : '（沒重轉的用上次的結果）'}`);
+}
+
 // ---------- main ----------
 
 export async function cli() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help || !flags.cmd || flags.cmd === '--help') { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, '')); return 0; }
-  if (!['final', 'speaker', 'framing', 'storyboard', 'observe', 'marks'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 final、speaker、framing、storyboard、observe、marks → 改成這六個之一（用 --help 看用法）`);
-  if (flags.cmd !== 'storyboard') for (const k of ['only', 'sheet', 'jobs']) if (flags[k] != null && !(flags.cmd === 'marks' && k !== 'sheet')) throw new Error(`--${k} 只有 storyboard 用 → 拿掉 --${k}（observe 只看一段用 --from／--to）`);
+  if (!['final', 'speaker', 'framing', 'storyboard', 'observe', 'marks', 'screen'].includes(flags.cmd)) throw new Error(`沒有「${flags.cmd}」這個指令：只有 final、speaker、framing、storyboard、observe、marks、screen → 改成這七個之一（用 --help 看用法）`);
+  if (flags.cmd !== 'storyboard') for (const k of ['only', 'sheet', 'jobs']) if (flags[k] != null && !(flags.cmd === 'marks' && k !== 'sheet') && !(flags.cmd === 'screen' && k === 'only')) throw new Error(`--${k} 只有 storyboard 用 → 拿掉 --${k}（observe 只看一段用 --from／--to）`);
   const P = pathsFrom({ project: flags.project, template: flags.template });
   if (flags.cmd === 'final') {
     const r = await finalCheck(P, flags);
@@ -1990,6 +2029,11 @@ export async function cli() {
     else printMarks(P, r);
     return 0;
   }
+  if (flags.cmd === 'screen') {
+    const r = await screenCheck(P, flags);
+    if (flags.json) console.log(JSON.stringify({ ok: !r.leaks?.length, ...r }, null, 2)); else printScreen(P, r);
+    return r.leaks?.length ? 1 : 0;
+  }
   if (flags.cmd === 'observe') {
     const r = await observeRun(P, flags);
     if (flags.json) {
@@ -2009,7 +2053,7 @@ export async function cli() {
 
 // 經 symlink 執行也算（lib/cli.mjs 用 realpath 比）
 if (isMain(import.meta.url)) cli().then((code) => { process.exitCode = code; }, (e) => {
-  if (process.argv.includes('--json') && ['storyboard', 'observe', 'marks'].includes(process.argv[2])) console.log(JSON.stringify({ ok: false, errors: e.message.split('\n✖ ') }));
+  if (process.argv.includes('--json') && ['storyboard', 'observe', 'marks', 'screen'].includes(process.argv[2])) console.log(JSON.stringify({ ok: false, errors: e.message.split('\n✖ ') }));
   else console.error(`✖ ${e.message}`);
   process.exitCode = 1;
 });

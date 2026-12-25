@@ -11,6 +11,9 @@ on:
       - 'shared/template/**'
       - 'shared/sfx/**'
       - 'NOTICE.md'
+      - 'README.md'
+      - 'PROMPTS.md'
+      - 'CONTENTS.md'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

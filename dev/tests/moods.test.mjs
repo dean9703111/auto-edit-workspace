@@ -7,7 +7,7 @@ import path from 'node:path';
 import { lib, imp, makeSrt, cueStart, cueEnd } from './helpers.mjs';
 
 const { resolvePlan, jsonTop } = await imp('lib/plan.mjs');
-const { buildMain } = await imp('lib/main.mjs');
+const { buildMain, V2TX } = await imp('lib/main.mjs');
 const { parseSrt } = await imp('lib/srt.mjs');
 const { validateMoods, moodCues, zoomSpans, moodCandidates, MOOD_KINDS, MOOD_ZOOM } = await imp('lib/moods.mjs');
 const L = await lib();
@@ -106,6 +106,17 @@ test('zoomSpans：推到句尾、最多 2.5 秒、遇到接點提早收；講者
   assert.match(hidden.notes[0], /講者被整張幕/);
   const twice = zoomSpans([mk(2, 'land'), mk(6, 'quote')], { cues, videoDur: VD });
   assert.deepEqual(twice.zooms.map((z) => z.where), ['m6'], '同一分鐘留情緒比較強的');
+});
+
+test('119 推近後面接章節卡：停到章節卡蓋滿才切回，不會先縮一下；後面接有小視窗的幕照舊', () => {
+  const ch = { id: 'c01', scene: 'chapter', at: '#4', slots: { num: '01', title: '下一章' } };
+  const res = run([ch], [{ at: '#3@字幕', kind: 'quote', zoom: true }]);
+  assert.deepEqual(res.errors, []);
+  const c = res.items.find((x) => x.id === 'c01'), z = res.zooms.list[0];
+  assert.equal(z.b, r3(c.start + V2TX.chapter));
+  assert.ok(z.b < c.end);
+  const near = zoomSpans([{ i: 0, where: 'm0', kind: 'win', event: 10, zoom: true, rank: 1, n: 99 }], { cues: [], videoDur: 60, cutPoints: [12], coveredAt: (b) => (b === 12 ? 12.55 : null) });
+  assert.equal(near.zooms[0].b, 12.55, '接點後不到半秒就是章節卡也一樣');
 });
 
 test('build：情緒點音效進 index.html（sfx-mood<N>）；推近寫成 #footage 的 scale 補間，收的時候切回', () => {

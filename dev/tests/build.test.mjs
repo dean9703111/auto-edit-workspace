@@ -78,7 +78,7 @@ test('產生專案：CRLF 字幕、底片重新編碼、kit／音效／字卡動
   const keys = k.stdout.trim().split('\n').map(Number);
   assert.ok(keys.length >= 43, `關鍵影格太少：${keys.length}`);
   // root 長度＝底片長度往下對齊 1/30
-  assert.match(read('index.html'), /data-composition-id="main" data-start="0" data-duration="44"/);
+  assert.match(read('index.html'), /data-composition-id="main" data-start="0" data-duration="45"/);   // 44＋片尾漸隱 1 秒（118 橫式最後是講者也有）
   assert.match(r.stdout, /s02｜03 半版側邊欄｜/);
 });
 

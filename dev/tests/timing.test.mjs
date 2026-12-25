@@ -354,6 +354,12 @@ test('wordTime：去掉標點空白逐字比對、#Ne 用最後一個字的結�
   assert.equal(T.wordTime([], c, '放到電腦'), null);
 });
 
+test('122 wordTime：英文講得快不算聽錯——隔壁句也有同一個詞時，要用自己這句的；中文擠在一起照樣不信', () => {
+  const words = [{ text: 'Python', start: 172.743, end: 173.006 }, { text: '而', start: 173.8, end: 174.025 }, { text: 'Python', start: 174.025, end: 174.251 }];
+  assert.equal(T.wordTime(words, { start: 173.8, end: 174.702 }, 'Python', { guess: 174 }), 174.025);
+  assert.equal(T.wordTime([{ text: '整理資料夾', start: 5, end: 5.1 }], { start: 4, end: 6 }, '整理資料夾'), null);
+});
+
 test('cueSeconds：有 cues.words 時 #N@詞 用真實時間；找不到詞、或沒有逐字稿（wordsWhy）退回字數比例並記進 cues.approx', () => {
   const cs = parseSrt('1\n00:00:10,000 --> 00:00:20,000\n我們用 Claude Code 做剪輯清單這件事\n');
   const prop = T.cueSeconds(T.parseTime('#1@剪輯清單'), cs).sec;

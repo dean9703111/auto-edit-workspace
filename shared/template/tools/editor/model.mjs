@@ -75,6 +75,8 @@ export const ownSfx = (at, sound, db = 0, trim = null) => {
 export const SFX_MIN = 0.1;      // 裁完至少留幾秒（和 lib/edit.mjs 的 SFX_MIN_LEN 同一個數字；頁面不載 lib/edit.mjs）
 export const SFX_TRIM_MAX = 10;  // 裁前、裁後各最多幾秒（同 lib/edit.mjs）
 const trimNum = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0.0005 ? clamp(r3(v), 0, SFX_TRIM_MAX) : 0);
+// 拖過或裁過（只是關掉的不算）
+export const adjMoved = (edit, id) => { const a = adjOf(edit, id); return !!a && !!(a.shift || a.trimIn || a.trimOut); };
 export const adjOf = (edit, id) => (id && Array.isArray(edit?.sfxAdjust) ? edit.sfxAdjust.find((a) => a.id === id) || null : null);
 // 改一顆的覆寫（patch 裡沒寫的欄位照舊；0＝拿掉那個欄位，全拿掉＝整筆拿掉＝還原）；照 id 排，回傳 edit
 export function setAdj(edit, id, patch) {
@@ -82,7 +84,8 @@ export function setAdj(edit, id, patch) {
   const i = list.findIndex((a) => a.id === id), old = i >= 0 ? list[i] : { id };
   const shift = 'shift' in patch ? (Number.isFinite(patch.shift) ? r3(patch.shift) : 0) : old.shift || 0;
   const ti = 'trimIn' in patch ? trimNum(patch.trimIn) : old.trimIn || 0, to = 'trimOut' in patch ? trimNum(patch.trimOut) : old.trimOut || 0;
-  const o = { id, ...(Math.abs(shift) > 0.0005 ? { shift } : {}), ...(ti ? { trimIn: ti } : {}), ...(to ? { trimOut: to } : {}) };
+  const off = 'off' in patch ? patch.off === true : old.off === true;   // 120 不要這一顆
+  const o = { id, ...(Math.abs(shift) > 0.0005 ? { shift } : {}), ...(ti ? { trimIn: ti } : {}), ...(to ? { trimOut: to } : {}), ...(off ? { off: true } : {}) };
   if (i >= 0) list.splice(i, 1);
   if (Object.keys(o).length > 1) list.push(o);
   list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

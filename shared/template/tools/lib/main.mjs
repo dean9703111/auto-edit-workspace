@@ -110,7 +110,7 @@ export const PUNCH_AIM_JS = `  function punchAim(id, t) {
     return best;
   }
 `;
-const SWAP_KEEP = 'inset(96px 516px 186px 96px)', SWAP_GONE = 'inset(96px 1824px 186px 96px)';   // 換卡：只留內容區 x 96–1404、y 96–894，再往左擦掉
+const SWAP_KEEP = 'inset(96px 516px 136px 96px)', SWAP_GONE = 'inset(96px 1824px 136px 96px)';   // 換卡：只留內容區 x 96–1404、y 96–944（122：全螢幕的內容可以做到字幕上緣，留到 894 會先露出下一段最底下那幾 px），再往左擦掉
 const TRI0 = 'polygon(0% 100%, 0% 100%, 0% 100%)', TRI1 = 'polygon(0% 100%, 0% -100%, 200% 100%)';   // 從左下角斜擦滿版
 const CHX0 = 'polygon(0% 0%, 110.4% 0%, 110.4% 100%, 0% 100%)', CHX1 = 'polygon(0% 0%, 0% 0%, 0% 100%, 0% 100%)';   // 章節卡往左擦掉：右緣從 2120px（細帶右緣，同 EDGE）收到 0
 
@@ -173,7 +173,7 @@ export function bgCss(prefix, bg = { fs: "bg.jpg", side: "bg.jpg", ch: "bg.jpg" 
 // 常駐章節角標的動態：進場（章節起點）同 02 模板（由右擦開＋號碼彈出＋章名逐字，kit 的 P.*）；版面切到子母畫面／全幕時淡出 0.3 秒、回來淡入 0.3 秒；章節結束前 0.3 秒向右擦掉
 const BADGE_FADE = 0.3, BADGE_Z = 25, SECTION_Z = 55, SECTION_SWAP = 0.25, SECTION_MOVE = 0.35;   // SECTION_MOVE：錄影段滑到錄影畫面右上角；SECTION_Z 同 plan.mjs 的 SECTION.z（小節角標要蓋過全幕情境）
 // 角標不是 clip（HF lint：有子元素的 clip 要做成子合成），露出與否全由 GSAP 的 opacity 決定：時間 0 先設好、章節前是 0
-function badgeParts(b, { t0, DUR, C = CANVAS.landscape }) {
+function badgeParts(b, { t0, DUR, C = CANVAS.landscape, hold = false }) {
   const id = `chb-${b.k}`;
   const s = r3(b.start - t0), e = r3(Math.min(b.end - t0, DUR));
   if (e <= 0 || s >= DUR) return null;
@@ -182,6 +182,7 @@ function badgeParts(b, { t0, DUR, C = CANVAS.landscape }) {
   // 第一次露出（章節起點，或章節開頭被全畫面蓋住時第一次回到講者）做完整進場；之後版面切回來只淡入
   for (const [i, [a, z]] of b.show.entries()) {
     ev.push(i === 0 ? { at: a, kind: 'enter' } : { at: a, kind: 'in' });
+    if (hold && Math.abs(z - b.end) < 1e-6) continue;   // 118 到片尾的角標不擦掉，跟著整個畫面漸暗（以前正好停在擦到一半）
     ev.push(Math.abs(z - b.end) < 1e-6 ? { at: r3(Math.max(a, z - BADGE_FADE)), kind: 'last' } : { at: z, kind: 'out' });
   }
   // 小節角標（plan.json sections）：一章一個外框（露出／隱藏、章節進退場照下面），裡面每個小節一顆「章號＋小節名」膠囊，寬度跟著自己的字；
@@ -486,7 +487,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
   for (const b of badges) {
     // 章節擦過（plan.mjs 的 badge.sweep：由 02 起頭的章）：色帶擦開那一對色帶，只掃過、後面沒有新的幕，角標同時由右擦開
     if (b.sweep && b.start - t0 >= 0 && b.start - t0 < DUR) bandPair(r3(b.start - t0), 'in');
-    const bp = badgeParts(b, { t0, DUR, C });
+    const bp = badgeParts(b, { t0, DUR, C, hold: !!tail && Math.abs(b.end - videoDur) < 1e-3 });
     if (!bp) continue;
     badgeEls.push(bp.html);
     tl.push(...bp.tl);

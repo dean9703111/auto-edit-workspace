@@ -34,7 +34,7 @@ function makeProject() {
 // 假的子處理程序：照參數判斷是哪一步（和 editor-export.test 一樣的分類）
 function fakeRun(overrides = {}) {
   return async (cmd, args, opts = {}) => {
-    const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : 'other';
+    const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : args.includes('screen') ? 'screen' : 'other';
     calls.push(name);
     if (overrides[name]) return overrides[name](args, opts);
     if (name === 'probe') return { code: 0, stdout: 'video\naudio\n', stderr: '' };
@@ -182,6 +182,21 @@ test('參數：--resolution 4k／4K、--no-captions；其他畫素 → 改法；
   assert.throws(() => CLI.parseDeliverArgs(['--prerender', '--no-captions']), /預先 render 只做 1080p＋燒字幕/);
 });
 
+test('118 這支影片自己的 setting.json：沒寫參數就照它；沒有檔用預設；寫壞了停下來講；設了就不預先 render', () => {
+  const f = path.join(P.project, 'setting.json'), cli = (...a) => spawnSync(process.execPath, [path.join(TOOLS, 'deliver.mjs'), '--project', P.project, ...a], { encoding: 'utf8' });
+  assert.deepEqual(D.projectOutput(P.project), {});
+  fs.writeFileSync(f, '{ "output": { "captions": "off" } }');
+  assert.deepEqual(D.projectOutput(P.project), { captions: 'off' });
+  assert.match(cli('--prerender').stdout, /^略過預先 render：這支影片設定輸出「1080p、不燒字幕，另存 output\/final\.srt」/);
+  for (const bad of ['{ "output": { "captions": "no" } }', '{ "output": { "caption": "off" } }', '{ 壞掉']) {
+    fs.writeFileSync(f, bad);
+    assert.throws(() => D.projectOutput(P.project), /setting\.json 的 output 看不懂 → 只能寫 "captions"/);
+  }
+  const r = cli();
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /setting\.json 的 output 看不懂/);
+});
+
 test('進度：認 @hf-progress 和進度條，一塊一塊來也行、只往上走，[INFO] 裡的 % 不算', () => {
   const got = [];
   const parse = D.progressParser((p, frames) => got.push([p, frames]));
@@ -201,7 +216,7 @@ test('流程：照順序跑完，測試片段用完成影片秒數，整支換�
     testBuild: (args) => { testArg = args[args.indexOf('--test') + 1]; return { code: 0, stdout: '', stderr: '' }; },
     render: (args, opts) => { env = opts.env; opts.onData?.('@hf-progress {"code":"capture","pct":37}\n完整 log 內容\n'); fs.writeFileSync(args[args.indexOf('--output') + 1], 'new-video'); return { code: 0, stdout: '', stderr: '' }; },
   }, { renderEnv: { HYPERFRAMES_RENDER_DETACHED: '1' }, onPercent: (p) => seen.push(p) }));
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   assert.equal(testArg, '10.25,4', '有 edit.cuts 時 start 是 rough.mp4 秒數，--test 要用 out.start');
   assert.equal(env.HYPERFRAMES_RENDER_DETACHED, '1');
   assert.equal(job.ok, true);
@@ -217,17 +232,29 @@ test('流程：照順序跑完，測試片段用完成影片秒數，整支換�
   assert.equal(D.finalIsCurrent(P, D.contentFingerprint(P)), true);
 });
 
+test('流程（121）：錄影裡還讀得到 Email → 不輸出，舊檔不動，印要改哪一塊；檢查跑不起來不擋', async () => {
+  fs.writeFileSync(F.final, 'old-video');
+  const leaks = [{ id: 'm0205', at: 121.5, until: 121.6, frames: 3, why: 'Email', fix: 'redact[0] 太晚開始 → "at" 改成 "+4.3"' }];
+  const job = await deliver(deps({ screen: () => ({ code: 1, stdout: JSON.stringify({ ok: false, leaks }), stderr: '' }) }));
+  assert.deepEqual(calls, ['build', 'screen']);
+  assert.equal(job.ok, false);
+  assert.match(job.errors.join(), /m0205 2:01\.50（3 格）還看得到Email → redact\[0\] 太晚開始/);
+  assert.equal(fs.readFileSync(F.final, 'utf8'), 'old-video');
+  calls = [];
+  assert.equal((await deliver(deps({ screen: () => ({ code: 1, stdout: '✖ 壞了', stderr: '' }) }))).ok, true);
+});
+
 test('流程：內容沒變再跑一次只重跑驗收、不重複記 ④；--force 才重新 render；手動蓋掉 final.mp4 就不算最新', async () => {
   await deliver(deps());
   calls = [];
   const again = await deliver(deps());
-  assert.deepEqual(calls, ['build', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'qc']);
   assert.equal(again.source, 'same');
   assert.equal(again.ok, true);
   assert.equal(rowsOf().length, 1, '④ 已經通過，不重複');
   calls = [];
   const forced = await deliver(deps({}, { force: true }));
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   assert.equal(forced.source, 'render');
   fs.writeFileSync(F.final, 'someone-else-rendered-this-longer');
   assert.equal(D.finalIsCurrent(P, D.contentFingerprint(P)), false);
@@ -327,7 +354,7 @@ test('流程：整支做好了但 final.mp4 換不過去（被別的程式開著
   fs.rmSync(F.final, { recursive: true });
   calls = [];
   job = await deliver(deps());
-  assert.deepEqual(calls, ['build', 'probe', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'probe', 'qc']);
   assert.equal(job.ok, true);
   assert.equal(job.source, 'prerender');
   assert.equal(fs.readFileSync(F.final, 'utf8'), 'new-video');
@@ -361,7 +388,7 @@ test('接手：指紋相同且做完 → 直接搬成 final.mp4、跑驗收，�
   fs.writeFileSync(F.final, 'old-video');
   donePrerender(D.contentFingerprint(P));
   const job = await deliver(deps());
-  assert.deepEqual(calls, ['build', 'probe', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'probe', 'qc']);
   assert.equal(job.source, 'prerender');
   assert.equal(job.ok, true);
   assert.equal(fs.readFileSync(F.final, 'utf8'), 'pre-video');
@@ -374,7 +401,7 @@ test('接手：指紋不同（後來又改過）→ 丟掉、照常 render', asy
   donePrerender(D.contentFingerprint(P));
   fs.appendFileSync(P.plan, ' ');
   const job = await deliver(deps());
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   assert.equal(job.source, 'render');
   assert.equal(fs.readFileSync(F.final, 'utf8'), 'new-video');
   assert.equal(fs.existsSync(F.pre), false);
@@ -408,7 +435,7 @@ test('接手：指紋相同還在跑 → 接著等（進度照報），做完就
     }
   };
   const job = await deliver(deps({}, { onPercent }));
-  assert.deepEqual(calls, ['build', 'probe', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'probe', 'qc']);
   assert.equal(job.source, 'prerender');
   assert.equal(fs.readFileSync(F.final, 'utf8'), 'pre-video');
   assert.deepEqual([...new Set(seen)], [40, 80], '進度從預先 render 的狀態來');
@@ -419,7 +446,7 @@ test('接手：還在 build 階段（指紋還沒算）也接著等；工作行�
   setPrerender({ state: 'running', fingerprint: null, percent: null }, { jobPid: worker.pid });
   setTimeout(() => { worker.kill('SIGKILL'); }, 40);
   const job = await deliver(deps());
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   assert.equal(job.source, 'render');
 });
 
@@ -816,7 +843,7 @@ test('實跑：deliver.mjs 一條指令跑完（build、測試片段、整支、
     assert.ok(fs.existsSync(path.join(R.project, 'output', 'test-clips', 'test-clip.mp4')));
     assert.ok(fs.existsSync(path.join(R.project, 'output', 'qc', 'qc-sheet.jpg')));
     assert.equal(fs.existsSync(path.join(R.work, 'final-rendering.mp4')), false);
-    assert.match(out, /✓ 完成影片：.*final\.mp4（0:10\.0（10\.0 秒），1920×1080、30fps、有音軌/);
+    assert.match(out, /✓ 完成影片：.*final\.mp4（0:11\.0（11\.0 秒），1920×1080、30fps、有音軌/);
     assert.match(out, /驗收截圖：.*qc-sheet\.jpg/);
     assert.match(out, /^人聲響度 /m);
     assert.doesNotMatch(out, /@hf-progress|\[INFO\]|█/, 'render 的 log 不進 agent 的輸出');

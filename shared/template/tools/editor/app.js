@@ -3,7 +3,7 @@ import { groupIssues, issueId, hideKey, plainText, splitHidden } from './issues.
 import {
   defaultEdit, normEdit, mergeCuts, cutTotal, outOf, cutIndexAt, joinPoints, joinFor, cleanJoins, joinOutTimes,
   fmt, fmtTC, fmtFine, parseTC, fmtSec, fmtDb, fmtDbShort, clamp, r3, dbToGain, gainAt, JOIN_TOL, DIP_DEFAULT, TC_FPS, lookCss, ownSfx, sortOwnSfx, ownSfxView,
-  adjOf, setAdj, sfxSpan, SFX_MIN,
+  adjOf, adjMoved, setAdj, sfxSpan, SFX_MIN,
   bedLane, bedHasMusic, bedLiveDb, BED_VOL, bedMutedAt, endingLane, outroLane, roughOf, timing,
 } from './model.mjs';
 import { applyCueOp, stepPlan, remapMarks, remapWordMark, fixAnchors, refsTo, refTime, replay, canInsert, canSplit, canMerge, gapAround, splitPos, anchorFor, parseRef, RULES } from './subtitles.mjs';
@@ -406,13 +406,14 @@ function recompute() {
     // 050 剛換了一顆、還沒存：檢查報告還是舊的那一顆，先照新的名稱顯示和試聽（音量照那一顆的預設）
     const swap = sc && sb && !same(sc.sfx, sb.sfx) ? sfxNameOf(sc.sfx) : null;
     const swapDb = swap ? ownSfxView({ at: 0, db: curSegDb }, soundConf(swap), app.edit.volume.sfx).db : null;
-    (it.sfx || []).forEach((m, j) => {
-      const main = j === 0 && !savedMuted;
+    // 120 key 帶冒號的（"x0402:success"）是附加音效，不是這段的主音效；sfxOff＝使用者刪掉的那幾顆，畫成灰的
+    [...(it.sfx || []), ...(it.sfxOff || [])].forEach((m, j) => {
+      const main = j === 0 && !savedMuted && (!m.key || m.key === it.id);
       const now = main && swap && swap !== m.name;
       const db = now ? swapDb : m.db == null ? null : m.db - savedSegDb + curSegDb + dGlobal;
       // 065 拖過、裁過的：檢查報告的 base（沒拖之前檔案的起點）＋現在的 edit.sfxAdjust（還沒存的也算）；舊的報告沒有 key＝不能拖、不能裁
       const sp = sfxSpan(r3((m.key ? m.base ?? m.at : m.at) + (it.ds || 0)), now ? soundConf(swap)?.seconds ?? null : m.len ?? null, m.key ? adjOf(app.edit, m.key) : null);
-      sv.push({ id: `${it.id}:${j}`, segId: it.id, key: m.key || null, name: now ? swap : m.name, at: sp.start, len: sp.dur, off: sp.off, span: sp, full: now ? soundConf(swap)?.seconds ?? null : m.len ?? null, main, muted: main && curMuted, db, gain: db == null ? 0 : dbToGain(db) });
+      sv.push({ id: `${it.id}:${j}`, segId: it.id, key: m.key || null, name: now ? swap : m.name, at: sp.start, len: sp.dur, off: sp.off, span: sp, full: now ? soundConf(swap)?.seconds ?? null : m.len ?? null, main, muted: (main && curMuted) || !!adjOf(app.edit, m.key)?.off, db, gain: db == null ? 0 : dbToGain(db) });
     });
     if (sc && !sv.some((m) => m.segId === it.id && m.main)) {
       // 這段現在看不到主音效的標記：剛選了一顆（原本不放、或存檔時是靜音）→ 先放在段落開頭，檢查報告出來換成真的位置；
@@ -430,10 +431,10 @@ function recompute() {
   // 065 情緒點的音效（檢查報告 moods[].cue）：和段落的音效一樣可以拖、可以裁（覆寫記在 edit.sfxAdjust 的 "mood:N"）；菱形照舊畫在情緒點上
   const dMood = app.edit.volume.sfx - app.savedEdit.volume.sfx;
   for (const m of app.moodView || []) {
-    const c = m.cue;
+    const c = m.cue || m.cueOff;
     if (!c?.key || !Number.isFinite(c.at)) continue;
     const sp = sfxSpan(c.base ?? c.at, c.len ?? null, adjOf(app.edit, c.key)), db = c.db == null ? null : c.db + dMood;
-    sv.push({ id: c.key, key: c.key, mood: m.i, moodZh: m.zh, moodKind: m.kind, name: c.name, at: sp.start, len: sp.dur, off: sp.off, span: sp, full: c.len ?? null, main: false, muted: false, db, gain: db == null ? 0 : dbToGain(db) });
+    sv.push({ id: c.key, key: c.key, mood: m.i, moodZh: m.zh, moodKind: m.kind, name: c.name, at: sp.start, len: sp.dur, off: sp.off, span: sp, full: c.len ?? null, main: false, muted: !!adjOf(app.edit, c.key)?.off, db, gain: db == null ? 0 : dbToGain(db) });
   }
   app.sfxView = sv.sort((a, b) => a.at - b.at);
   // 057 背景音樂軌：檢查報告的 bed（build 算的範圍、淡入淡出、壓低）；報告還沒好先看 plan.json
@@ -493,6 +494,7 @@ function selectionExists(s) {
     case 'piece': return app.pieces.some((p) => p.key === s.id);
     case 'join': return app.points.some((p) => Math.abs(p.at - s.id) < 1e-6);
     case 'sfx': return app.sfxView.some((m) => m.segId === s.id);
+    case 'msfx': return app.sfxView.some((m) => m.key === s.id);
     case 'usfx': return !!app.edit.sfx[s.id];
     default: return true;
   }
@@ -721,6 +723,15 @@ function toggleSfxMute(segId) {
     toast(`${segId} 的音效已取消靜音`, 'ok', 1800);
   } else { setSeg(segId, { sfx: null }, { inspector: true }); toast(`${segId} 的音效已靜音（Delete／雙擊可以切換）`, 'ok', 1800); }
 }
+// 120 只關掉（刪掉）這一顆：段落的附加音效、情緒點的音效。寫 edit.sfxAdjust 的 off，再按一次就回來；別的音效不動
+function toggleCueOff(key) {
+  const m = app.sfxView.find((x) => x.key === key);
+  if (!m) return;
+  const off = !adjOf(app.edit, key)?.off;
+  if (!mutate(() => { setAdj(app.edit, key, { off }); }, { inspector: true })) return;
+  toast(off ? `已刪掉 ${fmtAt(m.at)} 的「${soundZh(m.name)}」（再按一次 Delete 會放回來）` : `${fmtAt(m.at)} 的「${soundZh(m.name)}」放回來了`, 'ok', 2600);
+}
+const isExtra = (m) => !!m.key && m.key !== m.segId;   // 段落的附加音效、情緒點的音效：一顆一顆刪
 // 換這一段的主音效：寫 plan.json 那一段的 "sfx": "<名稱>"；AI 原本指定了落點（{ name, at }）就只換名稱、落點照舊
 function swapSegSfx(segId, name) {
   const sc = sceneById(segId);
@@ -1190,9 +1201,9 @@ function applyReport(rep0) {
   const d = rep?.data;
   app.reportReady = !!d;
   app.items = (d?.items || []).filter((it) => Number.isFinite(it.start) && Number.isFinite(it.end))
-    .map((it) => ({ id: it.id, type: it.type || 'scene', label: it.label || '', start: it.start, end: it.end, shownEnd: Number.isFinite(it.shownEnd) ? it.shownEnd : null, src: it.src || null, warnings: it.warnings || 0, sfx: Array.isArray(it.sfx) ? it.sfx : [], out: it.out || null, enter: it.enter ?? null, exit: it.exit ?? null }));   // out、enter、exit：實際的轉場和畫面速度，介面要照這個顯示
+    .map((it) => ({ id: it.id, type: it.type || 'scene', label: it.label || '', start: it.start, end: it.end, shownEnd: Number.isFinite(it.shownEnd) ? it.shownEnd : null, src: it.src || null, warnings: it.warnings || 0, sfx: Array.isArray(it.sfx) ? it.sfx : [], sfxOff: it.sfxOff, out: it.out || null, enter: it.enter ?? null, exit: it.exit ?? null }));   // out、enter、exit：實際的轉場和畫面速度，介面要照這個顯示
   app.voiceOnly = Array.isArray(d?.voiceOnly) ? d.voiceOnly.filter((v) => Array.isArray(v) && v.length === 2) : [];
-  // 情緒點（plan.json moods，023）：音效軌上看得到，要不要、換哪一顆改在分鏡表或跟 AI 說（不屬於任何一段，這裡不靜音）；065 出聲的那一顆可以拖、可以裁（edit.sfxAdjust）
+  // 情緒點（plan.json moods，023）：音效軌上看得到，換哪一顆改在分鏡表或跟 AI 說；065 出聲的那一顆可以拖、可以裁，120 可以刪（edit.sfxAdjust）
   app.moodView = Array.isArray(d?.moods) ? d.moods.filter((m) => Number.isFinite(m?.at)).map((m) => ({ ...m, zh: MOOD_ZH[m.kind] || m.kind })) : [];
   // 002 的 check-json：voiceUncovered＝只有聲音、沒被蓋住（紅色斜線）；uncovered＝沒有任何卡片或素材的講解（灰色斜線）
   const spans = (arr) => (Array.isArray(arr) ? arr.filter((v) => Number.isFinite(v?.start) && Number.isFinite(v?.end) && v.end > v.start).map((v) => [v.start, v.end, v.level || null]) : []);
@@ -1326,6 +1337,9 @@ async function startExportFlow() {
   if (app.building) return;
   app.exportSetup = true;
   const r = await api('GET', '/api/export');
+  // 118 這支影片的 setting.json 固定了輸出選項：先選好
+  const own = r.data?.own || {};
+  for (const [name, v] of [['exRes', own.resolution], ['exCaps', own.captions]]) if (v) $(`input[name="${name}"][value="${v}"]`).checked = true;
   renderExport(r.ok && r.data ? r.data : { steps: [], running: false });
   if (!$('#dlgExport').open) $('#dlgExport').showModal();
   $('#exportStart').focus();
@@ -1626,7 +1640,7 @@ async function saveOnce({ notify, retry = 0 }) {
     const v = views.get(it.id);
     if (!v) return it;
     const unsaved = segDb(sceneById(it.id)) - segDb(savedSceneById(it.id)) + app.edit.volume.sfx - app.savedEdit.volume.sfx;
-    return { ...it, start: v.start, end: v.end, shownEnd: it.shownEnd != null ? v.vend : null, sfx: shown.get(it.id).map((m) => ({ name: m.name, at: m.at, db: m.db == null ? null : m.db - unsaved })) };
+    return { ...it, start: v.start, end: v.end, shownEnd: it.shownEnd != null ? v.vend : null, sfx: shown.get(it.id).map((m) => ({ name: m.name, at: m.at, db: m.db == null ? null : m.db - unsaved, ...(m.key ? { key: m.key, base: r3(m.span.file - (adjOf(app.edit, m.key)?.shift || 0)), len: m.full } : {}) })), sfxOff: undefined };   // key：報告回來之前也認得是哪一顆（120 刪除、拖曳）
   });
   for (const id of textChanged) app.pendingAudit.add(id);
   if (d.preview) syncPreview(d.preview);   // 058：伺服器順便說是不是只差直接套得上的（舊版服務沒有，照舊當成預覽不是最新的）
@@ -1843,6 +1857,7 @@ function selLabel(s) {
     case 'join': return '剪接點';
     case 'gain': return '人聲範圍音量';
     case 'sfx': return `${s.id} 的音效`;
+    case 'msfx': return '情緒點的音效';
     case 'usfx': return `自己加的音效「${soundZh(app.edit.sfx[s.id]?.sound)}」`;
     case 'gap': return '沒有字卡的講解';
     default: return '';
@@ -2572,6 +2587,7 @@ function renderInspector() {
   else if (s.kind === 'join') { const p = app.points.find((q) => Math.abs(q.at - s.id) < 1e-6); kind = '剪接點（轉場）'; title = `${fmtAt(p.at)}　${KIND_ZH[p.kind]}`; body = inspJoin(p); }
   else if (s.kind === 'gain') { const g = app.edit.gains[s.id]; kind = '人聲範圍音量'; title = rangeTitle(g.from, g.to); body = inspGain(s.id); }
   else if (s.kind === 'sfx') { const it = app.itemsView.find((x) => x.id === s.id); kind = `音效　${s.id}`; title = it?.title || s.id; body = inspSfxOnly(it, sceneById(s.id)); }
+  else if (s.kind === 'msfx') { const m = app.sfxView.find((x) => x.key === s.id); kind = `情緒點　${m?.moodZh || ''}`; title = m ? `${soundZh(m.name)}　${fmtAt(m.at)}` : ''; body = m ? inspMoodSfx(m) : ''; }
   else if (s.kind === 'usfx') { const x = app.edit.sfx[s.id]; kind = '自己加的音效'; title = `${soundZh(x.sound)}　${fmtAt(x.at)}`; body = inspOwnSfx(s.id); }
   else if (s.kind === 'ending') { kind = '片尾卡'; title = app.endView ? `影片講完後接 ${fmtSec(app.endView.dur)}` : '這一集沒有片尾卡'; body = inspEnding(); }
   else if (s.kind === 'gap') { const g = gapInfo(s.id); kind = '沒有字卡的講解'; title = rangeTitle(g.start, g.end); body = `<section class="ip-sec"><p class="ip-note">這段只有講者，沒有字卡或動畫。想加畫面就寫進修改單；留給講者不用管。</p><div class="ip-btns"><button class="small" data-act="gapReq">✎ 這裡想加畫面</button></div></section>`; }
@@ -2646,7 +2662,7 @@ function sfxSection(it, sc) {
   const muted = sc.sfx === null;
   const v = Number.isFinite(sc.sfxVolume) ? sc.sfxVolume : 0;
   const mem = sfxMem(sc.id);
-  const moved = marks.filter((m) => m.key && adjOf(app.edit, m.key));   // 065 拖過、裁過的
+  const moved = marks.filter((m) => m.key && adjMoved(app.edit, m.key));   // 065 拖過、裁過的
   return `<section class="ip-sec"><h3>音效</h3>
     ${marks.length ? `<div class="chips">${marks.map((m) => `<span class="chip-t">${m.main ? '主' : '附加'}・${esc(m.name)}${m.muted ? '（靜音）' : ''} ${fmtAt(m.at)}${moved.includes(m) ? '（拖過）' : ''}</span>`).join('')}</div>` : `<p class="ip-note">${app.reportReady ? '這段沒有音效' : '音效位置要等檢查報告'}</p>`}
     ${moved.length ? `<div class="ip-btns"><button class="small ghost" data-act="sfxAdjReset" data-tip="拿掉你拖過、裁過的，回到 AI 原本放的位置和長度">還原位置和長度（${moved.length} 顆）</button></div>` : ''}
@@ -2657,6 +2673,11 @@ function sfxSection(it, sc) {
   </section>`;
 }
 function inspSfxOnly(it, sc) { return `${sfxSection(it, sc)}<section class="ip-sec"><div class="ip-btns"><button class="small" data-act="selItem" data-id="${esc(sc?.id)}">看這段的其他屬性</button></div></section>`; }
+// 120 情緒點的音效
+function inspMoodSfx(m) {
+  return `<section class="ip-sec"><div class="ip-btns"><button class="small ghost" data-act="cuePlay">▶ 試聽</button><button class="small${m.muted ? ' toggle on' : ' danger'}" data-act="cueOff">${m.muted ? '已刪掉（按一下放回來）' : '刪除（Delete）'}</button></div>
+    <p class="ip-note">這顆是 AI 照你講話的情緒放的。左右拖改時間、拖兩端裁剪。</p></section>`;
+}
 // 050 自己加的音效（edit.sfx 的第 i 顆）
 function inspOwnSfx(i) {
   const x = app.edit.sfx[i], db = x.db || 0;
@@ -3174,7 +3195,9 @@ function onInspClick(e) {
     case 'sfxMute': return toggleSfxMute(s.id);
     case 'sfxSwap': return menuBelow(b, soundItems(segSoundNow(s.id), (name) => swapSegSfx(s.id, name)), '換一顆音效', e.detail === 0);
     case 'sfxRestore': return restoreSegSfx(s.id);
-    case 'sfxAdjReset': { const keys = app.sfxView.filter((m) => m.segId === s.id && m.key && adjOf(app.edit, m.key)).map((m) => m.key); mutate(() => { for (const k of keys) setAdj(app.edit, k, { shift: 0, trimIn: 0, trimOut: 0 }); }, { inspector: true }); return; }
+    case 'sfxAdjReset': { const keys = app.sfxView.filter((m) => m.segId === s.id && m.key && adjMoved(app.edit, m.key)).map((m) => m.key); mutate(() => { for (const k of keys) setAdj(app.edit, k, { shift: 0, trimIn: 0, trimOut: 0 }); }, { inspector: true }); return; }
+    case 'cueOff': return toggleCueOff(s.id);
+    case 'cuePlay': return playSound(app.sfxView.find((m) => m.key === s.id).name);
     case 'ownTrimReset': return resetOwnTrim(s.id);
     case 'ownSwap': return menuBelow(b, soundItems(app.edit.sfx[s.id].sound, (name) => swapOwnSfx(s.id, name)), '換一顆音效', e.detail === 0);
     case 'ownPlay': { const x = app.edit.sfx[s.id]; return playSound(x.sound, x.db || 0); }
@@ -3245,7 +3268,8 @@ function deleteSelection() {
     case 'cut': return restoreCut(s.id);
     case 'cue': return deleteCue();
     case 'gain': mutate(() => { app.edit.gains.splice(s.id, 1); }); return app.select(null);
-    case 'sfx': return toggleSfxMute(s.id);
+    case 'sfx': return s.key && s.key !== s.id ? toggleCueOff(s.key) : toggleSfxMute(s.id);
+    case 'msfx': return toggleCueOff(s.id);
     case 'usfx': return removeOwnSfx(s.id);
     case 'join': { const p = app.points.find((q) => Math.abs(q.at - s.id) < 1e-6); if (p) setJoin(p, 'none'); return; }
     case 'media': case 'item': toast('字卡、動畫和素材不能在這裡刪 → 要拿掉請寫進修改單；只想不要它的聲音，可以把音效或原聲靜音', 'warn', 4500); return;
@@ -3269,7 +3293,8 @@ function selectHit(h) {
     case 'piece': return app.select({ kind: 'piece', id: h.piece.key }, { lane });
     case 'cue': case 'capEdge': return app.select({ kind: 'cue', id: h.cue.n }, { lane });
     case 'gainVol': case 'gainEdge': case 'gainBody': return app.select({ kind: 'gain', id: h.gain }, { lane });
-    case 'sfx': return app.select({ kind: 'sfx', id: h.sfx.segId }, { lane });
+    case 'sfx': return app.select({ kind: 'sfx', id: h.sfx.segId, key: h.sfx.key }, { lane });
+    case 'msfx': return app.select({ kind: 'msfx', id: h.sfx.key }, { lane });
     case 'usfx': return app.select({ kind: 'usfx', id: h.sfx.user }, { lane });
     case 'noCard': return app.select({ kind: 'gap', id: gapId(h.span[0]) }, { lane });
     case 'bed': app.folds.sound = true; app.select(null, { lane }); return revealBedSlider();
@@ -3290,6 +3315,7 @@ app.tlClick = (h, e) => {
 app.tlDouble = (h) => {
   if (h.kind === 'cue') openCapEditor(h.cue.n);
   else if (h.kind === 'gap') { if (app.trackLocked('cap')) return lockedToast('cap'); insertCue('after', null, h.t); }
+  else if (h.kind === 'msfx' || (h.kind === 'sfx' && isExtra(h.sfx))) toggleCueOff(h.sfx.key);
   else if (h.kind === 'sfx') toggleSfxMute(h.sfx.segId);
   else if (h.kind === 'item' || h.kind === 'media') { const it = h.item; app.seek(it.start); }
 };
@@ -3320,9 +3346,9 @@ app.tlTip = (h) => {
     case 'outro': return outroTip();
     case 'ending': return endingTip();
     case 'mood': return `情緒點：${h.mood.zh}${h.mood.sfx ? `　音效「${h.mood.sfx}」` : h.mood.off ? '（不出聲）' : `（讓位給更強的音效${h.mood.dropped ? `，原本是 ${h.mood.dropped}` : ''}）`}${h.mood.zoom ? '　講者推近' : ''}\n要改：分鏡表的「情緒點」勾選表，或跟 AI 說（寫進修改單）`;
-    case 'sfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `${h.sfx.segId} 的${h.sfx.main ? '主' : '附加'}音效「${h.sfx.name}」${h.sfx.muted ? '（靜音）' : h.sfx.db != null ? ` ${fmtDb(r2(h.sfx.db))}` : ''}${sfxAdjTip(h.sfx)}\n${h.sfx.key ? '左右拖改時間、拖兩端裁剪、' : ''}上下拖調這段音量、雙擊靜音；按右鍵換一顆${lk}`;
+    case 'sfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `${h.sfx.segId} 的${h.sfx.main ? '主' : '附加'}音效「${h.sfx.name}」${h.sfx.muted ? '（靜音）' : h.sfx.db != null ? ` ${fmtDb(r2(h.sfx.db))}` : ''}${sfxAdjTip(h.sfx)}\n${h.sfx.key ? '左右拖改時間、拖兩端裁剪、' : ''}上下拖調這段音量、${isExtra(h.sfx) ? 'Delete 刪掉這一顆' : '雙擊靜音；按右鍵換一顆'}${lk}`;
     case 'usfx': { if (h.edge != null) return sfxEdgeTip(h) + lk; const x = app.edit.sfx[h.sfx.user]; return `自己加的音效「${soundZh(x.sound)}」　${fmtAt(x.at)}　${fmtDb(x.db || 0)}${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪、上下拖調音量；Delete 移除、按右鍵換一顆${lk}`; }
-    case 'msfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `情緒點「${h.sfx.moodZh}」的音效「${h.sfx.name}」${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪；不要這顆：分鏡表的「情緒點」勾選表，或跟 AI 說${lk}`;
+    case 'msfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `情緒點「${h.sfx.moodZh}」的音效「${h.sfx.name}」${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪、Delete 刪掉${h.sfx.muted ? '（已刪掉，再按一次放回來）' : ''}${lk}`;
     default: return null;
   }
 };
@@ -3577,7 +3603,7 @@ function dragSfx(h) {
       recompute();
       return `${id} 的音效 ${fmtDb(v)}（這段的主音效＋附加音效）`;
     },
-    up(moved) { app.gestureEnd(moved); if (moved) app.select({ kind: 'sfx', id }, { lane: 'sfx' }); },
+    up(moved) { app.gestureEnd(moved); if (moved) app.select({ kind: 'sfx', id, key: h.sfx.key }, { lane: 'sfx' }); },
   };
 }
 // 050 自己加的音效：左右拖＝改時間（吸附字幕、段落邊緣）、上下拖＝調這一顆的音量；一次只動一個方向（先動的那個）
@@ -3645,7 +3671,7 @@ function dragSfxEdge(h) {
   const a0 = own ? x : adjOf(app.edit, m.key) || {}, ti0 = a0.trimIn || 0, to0 = a0.trimOut || 0, file = m.at - ti0;   // file＝檔案的起點（rough 秒數）
   const { hi, it } = sfxRange(m);
   app.gestureBegin();
-  if (own) app.select({ kind: 'usfx', id: m.user }, { lane: 'sfx' }); else if (m.segId) app.select({ kind: 'sfx', id: m.segId }, { lane: 'sfx' });
+  if (own) app.select({ kind: 'usfx', id: m.user }, { lane: 'sfx' }); else if (m.segId) app.select({ kind: 'sfx', id: m.segId, key: m.key }, { lane: 'sfx' });
   return {
     move(t, y, e) {
       const r = snapT(t, e, { play: true });
@@ -3713,6 +3739,7 @@ function askAtGap(lane, opts) {
   app.select({ kind: 'gap', id }, { lane });
   askInRequests(id, opts);
 }
+const delCueItem = (m) => (m.muted ? { label: '放回這一顆', key: 'Delete', off: lockWhy('sfx'), run: () => toggleCueOff(m.key) } : { label: '刪掉這一顆', key: 'Delete', danger: true, off: lockWhy('sfx'), run: () => toggleCueOff(m.key) });
 // 這一段的主音效：換一顆、靜音、還原成原本的（字卡／動畫上按右鍵、音效軌上按右鍵都是這三項）
 function segSfxItems(segId, { delKey = false } = {}) {
   const sc = sceneById(segId);
@@ -3816,15 +3843,15 @@ function ctxMenu(h, { range = false } = {}) {
       ] };
     }
     case 'sfx': {
-      const m = h.sfx, v = sceneById(m.segId)?.sfxVolume;
+      const m = h.sfx, v = sceneById(m.segId)?.sfxVolume, x = isExtra(m);
       return { head: `${m.segId} 的${m.main ? '主' : '附加'}音效　${m.name}`, items: [
-        ...(m.main ? [] : [{ note: '這顆是附加音效（跟著畫面的拍點），不能單獨換或移除；下面三項改的是這段的主音效' }, { sep: true }]),
+        ...(m.main ? [] : x ? [delCueItem(m), { sep: true }] : [{ note: '這顆是附加音效（跟著畫面的拍點），檢查報告出來後才能刪；下面三項改的是這段的主音效' }, { sep: true }]),
         { group: '這段的主音效' },
-        ...segSfxItems(m.segId, { delKey: true }),
+        ...segSfxItems(m.segId, { delKey: !x }),
         { sep: true },
         { label: '調整這段音量', hint: fmtDb(Number.isFinite(v) ? v : 0), off: lockWhy('sfx'), run: () => focusInsp('[data-f="sfxVolume"]') },
         { label: '▶ 試聽', run: () => playSound(m.name) },
-        ...(adjOf(app.edit, m.key) ? [{ label: '還原這一顆的位置和長度', off: lockWhy('sfx'), run: () => resetSfxAdj(m.key) }] : []),   // 065 拖過、裁過才有
+        ...(adjMoved(app.edit, m.key) ? [{ label: '還原這一顆的位置和長度', off: lockWhy('sfx'), run: () => resetSfxAdj(m.key) }] : []),   // 065 拖過、裁過才有
         { label: '看這段的其他屬性', run: () => { app.select({ kind: segType(sceneById(m.segId)) === 'media' ? 'media' : 'item', id: m.segId }); setSide('insp'); } },
       ] };
     }
@@ -3839,12 +3866,13 @@ function ctxMenu(h, { range = false } = {}) {
         { label: '移除', key: 'Delete', danger: true, off: lk, run: () => removeOwnSfx(i) },
       ] };
     }
-    case 'msfx': {   // 065 情緒點的音效：拖過、裁過可以還原；不要這顆照舊到分鏡表或跟 AI 說
-      const m = h.sfx, mood = (app.moodView || []).find((x) => x.i === m.mood);
+    case 'msfx': {   // 065 情緒點的音效：拖過、裁過可以還原；120 可以刪掉這一顆
+      const m = h.sfx;
       return { head: `情緒點：${m.moodZh}　${m.name}`, items: [
-        { note: `不要這顆音效 → 到分鏡表的「情緒點」取消勾選，或跟 AI 說「${mmssOf(outOf(mood?.at ?? m.at, timing(app.edit)))} 的情緒點不要音效」` }, { sep: true },
         { label: '▶ 試聽', run: () => playSound(m.name) },
-        ...(adjOf(app.edit, m.key) ? [{ label: '還原這一顆的位置和長度', off: lockWhy('sfx'), run: () => resetSfxAdj(m.key) }] : []),
+        ...(adjMoved(app.edit, m.key) ? [{ label: '還原這一顆的位置和長度', off: lockWhy('sfx'), run: () => resetSfxAdj(m.key) }] : []),
+        { sep: true },
+        delCueItem(m),
       ] };
     }
     default:
@@ -3898,7 +3926,8 @@ function hitOfSelection() {
     case 'range': return { lane: app.selLane === 'voice' ? 'voice' : 'main', range: true, t: near(app.sel.a, app.sel.b) };
     case 'join': { const p = app.points.find((q) => Math.abs(q.at - s.id) < 1e-6); return p && { lane: 'main', kind: 'join', point: p, t: p.at }; }
     case 'gain': { const g = app.edit.gains[s.id]; return g && { lane: 'voice', kind: 'gainBody', gain: s.id, t: near(g.from, g.to) }; }
-    case 'sfx': { const m = app.sfxView.find((x) => x.segId === s.id && x.main) || app.sfxView.find((x) => x.segId === s.id); return m && { lane: 'sfx', kind: 'sfx', sfx: m, t: m.at }; }
+    case 'msfx': { const m = app.sfxView.find((x) => x.key === s.id); return m && { lane: 'sfx', kind: 'msfx', sfx: m, t: m.at }; }
+    case 'sfx': { const m = (s.key && app.sfxView.find((x) => x.key === s.key)) || app.sfxView.find((x) => x.segId === s.id && x.main) || app.sfxView.find((x) => x.segId === s.id); return m && { lane: 'sfx', kind: 'sfx', sfx: m, t: m.at }; }
     case 'usfx': { const m = app.sfxView.find((x) => x.user === s.id); return m && { lane: 'sfx', kind: 'usfx', sfx: m, t: m.at }; }
     case 'gap': { const g = gapInfo(s.id); return { lane: 'anim', kind: 'noCard', span: [g.start, g.end], t: near(g.start, g.end) }; }
     default: return null;

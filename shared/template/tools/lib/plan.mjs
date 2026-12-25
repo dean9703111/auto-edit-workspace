@@ -28,6 +28,7 @@
 //   outroClip(outro, len, finalDur)／outroLine(outro, clip) → 結尾配樂的起播點與報告行（finalDur＝含片尾卡的總長）
 //   子母畫面片段 pipPieces[] 帶 enter（fly／fade／none）、exit（layer／fade／none）、exitDur、slideFrom（接上一段時從哪滑過來）；擦入擦出 wipeIn／wipeOut、preroll／postroll；media 疊化 xfade
 
+import { captionTextFindings } from './caption-text.mjs';
 import { HAND } from './hand-hold.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,6 +53,7 @@ import { layoutFindings, stayFindings, modeOfLayout, portraitFindings, portraitR
 import { sideLayout, SIDES } from './speaker-side.mjs';
 import { readScript } from './script-file.mjs';
 import { resolveEnding } from './ending.mjs';
+import { matteItems } from './matte.mjs';
 import { readFillSpec } from './custom-fill.mjs';
 import { isShortCaption, CAPTION as CAPTION_MIN } from './captions.mjs';
 
@@ -99,6 +101,7 @@ const CH_CARD_MIN = 1.0;   // 停頓再短，章節卡也至少留 1 秒
 const CH_READ_MIN = 1.5;   // 章節卡不到 1.5 秒來不及看 → ⚠
 const CH_PIP_CUT = 0.2;    // 102 斜擦掃過右下角的時間：前一段的小視窗（在章節卡上層）在這一刻直接收掉，不疊在章節卡上淡出
 const CH_BRIDGE = 1.0;     // 章節和前後不透明幕相隔 ≤ 1 秒就墊底（不露出講者）
+const CH_IN = 0.45;        // 章節幕斜擦進來的秒數（＝ main.mjs V2TX.chapter）
 const CH_OUT = 0.62;       // 章節自己往左擦掉的秒數（＝ main.mjs V2TX.wipe：和下一段色帶擦入同一個速度）
 const UNCOVERED_MIN = 1.0; // 沒有畫面的區間 > 1 秒才報
 const SWEEP_MIN = 1.0;     // 章節擦過：章節起點在片頭 1 秒後才掃（013）
@@ -620,6 +623,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const avoidSet = new Set((Array.isArray(avoid) ? avoid : []).map((a) => findScene(scenes, a)?.key || a));
   if (plan.scenes !== undefined && !Array.isArray(plan.scenes)) { errors.push('scenes 要寫成陣列'); return { items: [], errors, warnings, globals: {} }; }
   // 量完講者框還沒排段落：--check 照樣檢查 frame、speakerBox（build 才要求要有段落）
+  warnings.push(...captionTextFindings(cues, lib.wording).map((m) => `字幕用字：${m}`));   // 121
   if (plan.scenes === undefined) warnings.push('還沒排段落（plan.json 沒有 scenes）→ 跑 build.mjs --scaffold 拿分鏡素材，照它寫 scenes');
 
   const ids = new Set();
@@ -674,8 +678,8 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const ending = ctx.ending = resolveEnding(ctx);
   // 049 片尾停留：完成影片多 hold＋fade 秒。剪輯台設了片尾淡出（edit.fadeOut）、後面接片尾卡（它們自己會暗下來）就不加
   const tailItem = timed.find((a) => a.tailFade);
-  //   052 直式：最後是講者全身（沒有動畫到片尾）也一樣講完定格再漸暗（作者：「結尾都是要用漸隱，要根據最後情境來決定」）
-  const tail = ctx.tail = (tailItem || (portrait && speakerBox)) && !(ending?.dur > 0) && !(edit.fadeOut > 0) ? { id: tailItem?.id ?? null, hold: TAIL_HOLD, fade: TAIL_FADE, dur: r3(TAIL_HOLD + TAIL_FADE), voiceFade: TAIL_VOICE_FADE } : null;
+  //   052 最後是講者（沒有動畫到片尾）也一樣漸暗（作者：「結尾都是要用漸隱，要根據最後情境來決定」）；118 橫式也算（以前只有直式，PPA 11 支結尾硬切）
+  const tail = ctx.tail = (tailItem || speakerBox) && !(ending?.dur > 0) && !(edit.fadeOut > 0) ? { id: tailItem?.id ?? null, hold: TAIL_HOLD, fade: TAIL_FADE, dur: r3(TAIL_HOLD + TAIL_FADE), voiceFade: TAIL_VOICE_FADE } : null;
   const outro = ctx.outro = resolveOutro(ctx);
   const bed = resolveBed(ctx);
   const badges = chapterBadges(ctx);
@@ -691,7 +695,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
     items: timed, allItems: items, errors: [...errors, ...all], warnings: [...warnings, ...items.flatMap((x) => x.warnings), ...moodItems.flatMap((x) => x.warnings)],
     globals: { speakerBox, sideShift, pipCrop, pip, speakerSide: sl.side, panelSide: sl.panelSide, cardSide: sl.cardSide, sideLine: !portrait && speakerBox ? sl.zh : null },
     edit, editActive: ne.active, tm, outDur: videoDur, roughDur, cuesOut: cues, voiceOnly, voiceOut, voiceGaps, footage, editFx, cutpoints, voiceMoved: [...(cues.voiceMoved || [])],
-    moods: moodItems.map((m) => ({ i: m.mood.i, kind: m.mood.kind, event: m.mood.event, zoom: m.mood.zoom, sfx: m.sfx, dropped: m.sfxDropped?.name ?? null, off: m.mood.sfxOff })), zooms,
+    moods: moodItems.map((m) => ({ i: m.mood.i, kind: m.mood.kind, event: m.mood.event, zoom: m.mood.zoom, sfx: m.sfx, dropped: m.sfxDropped?.name ?? null, off: m.mood.sfxOff, ...(m.sfxOff ? { sfxOff: m.sfxOff[0] } : {}) })), zooms,
     ...(own.cues.length ? { userSfx: own.cues } : {}),   // 050 作者在剪輯台自己加的音效（完成影片秒數）；沒有就沒有這個鍵
     ...(retakeCues.length ? { retakes: retakeCues } : {}),   // 疊上去的補錄 [{ id, at, len, file, gainDb }]（完成影片秒數）；沒有就沒有這個鍵
     rhythm: RHYTHMS.includes(rhythm) ? rhythm : 'continuous', uncovered, spokenLen, chapters: chapterList, chapterGaps, ...(holds.length ? { holds } : {}), blackout, sfxBudget: budget, outro, bed,
@@ -1390,7 +1394,7 @@ function segmentContent({ timed, cues, icons, consts, chapters, badgeOn, tm, C, 
       const pipAt = (t) => it.pipPieces.some((p) => t >= p.s - 1e-6 && t < p.e);
       // 096：上一段（動畫、字卡）的退場和這段重疊到幾秒（錄影接錄影不算：前一支不會蓋住紅框）
       const before = timed.find((x) => x.seamTo === it.id && x.type !== 'media' && x.end - it.start >= 0.1 - 1e-6);
-      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, seamIn: before ? { id: before.id, end: before.end } : null, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
+      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, seamIn: before ? { id: before.id, end: before.end } : null, xout: timed.find((x) => x.xfade && it.seamTo === x.id)?.start ?? null, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
     } else if (it.type === 'custom') {
       // 情境動畫綁句：x-*.html 裡的 P.at('#N…') 預先算成完成影片秒數（specs/contracts/cues.md §3）
       it.cueRefs = {};
@@ -1623,6 +1627,11 @@ function applySfxAdjust({ edit, items, tm, videoDur, sfxLen, warnings }) {
       if (t) warnings.push(`${where}：${t} → 在剪輯台把兩端拉開一點`);
     }
     c.adjusted = true;
+    // 120 使用者在剪輯台刪掉的那一顆：不出聲，記在 sfxOff（剪輯台畫成灰的，按一下就回來）。放在「留哪幾顆」之後，別的音效不會因此補上來
+    if (a.off) {
+      if (it.sfx === c) it.sfx = null; else it.sfxExtra = it.sfxExtra.filter((y) => y !== c);
+      (it.sfxOff ||= []).push(c);
+    }
   }
 }
 
@@ -2027,7 +2036,7 @@ function editFootage({ ne, edit, tm, videoDur, mapAbs, cutpoints, speakerBox, po
 }
 
 // resolvePlan 的一節：情緒點的講者推近（回傳 zooms；推近的次數補一行進 budget.lines）
-function moodZooms({ moodItems, timed, voiceOut, tm, cutpoints, mapAbs, edit, videoDur, cues, speakerBox, portrait, C, editFx, budget }) {
+function moodZooms({ moodItems, timed, voiceOut, tm, cutpoints, mapAbs, edit, videoDur, cues, speakerBox, portrait, C, editFx, budget, outDir }) {
   // --- 情緒點的講者爆衝推近（moods[].zoom，specs/023）：詞開口 0.2 秒推到 1.25 倍，停到句尾（遇到接點、整張幕提早收）---
   let zooms = null;
   if (moodItems.some((m) => m.mood.zoom)) {
@@ -2041,7 +2050,12 @@ function moodZooms({ moodItems, timed, voiceOut, tm, cutpoints, mapAbs, edit, vi
       .filter((p) => p > 0 && p < videoDur).sort((p, q) => p - q);
     // 034 畫面推近：講者看不到、整段落在同一個沒有子母畫面的全畫面段（情境、情境動畫；不含章節、錄影段）裡、離進場 ≥ 0.7 秒才推（橫式）
     const screenAt = (a, b) => (portrait ? null : timed.find((x) => x.opaque && (x.type === 'scene' || x.type === 'custom') && x.key !== 'chapter' && !x.pipPieces?.length && x.start + SCREEN_SETTLE <= a + 1e-9 && b <= x.end + 1e-9)?.id ?? null);
-    const zr = zoomSpans(moodItems.map((m) => m.mood), { cues, cutPoints: cutPts, videoDur, speakerVisible, blockedUntil, screenAt });
+    // 119：幕擦進來的時候底下的講者還看得到，太早切回會先縮一下；幕上有講者小視窗、去背層的不算（從原本大小飛進去，底下不能還是放大的）
+    const coveredAt = (b) => {
+      const x = timed.find((q) => q.opaque && q.start >= b - 1e-6 && q.start <= b + 0.5 && !q.pipPieces?.some((p) => p.s - q.start < 1e-3) && !matteItems([q], outDir).length);
+      return x ? r3(x.start + (x.txIn === 'chapter' ? CH_IN : bgSettle(x))) : null;
+    };
+    const zr = zoomSpans(moodItems.map((m) => m.mood), { cues, cutPoints: cutPts, videoDur, speakerVisible, blockedUntil, coveredAt, screenAt });
     const box = speakerBox;
     const origin = box ? `${Math.round((box[0] + box[2]) / 2)}px ${Math.round(box[1] + (box[3] - box[1]) * 0.3)}px` : `${LAYOUT[C.format].pushOrigin[0]}px ${LAYOUT[C.format].pushOrigin[1]}px`;
     const punches = editFx?.punches || [];
@@ -2342,6 +2356,9 @@ function assignTransitions(timed, videoDur = Infinity) {
       a.txOut = 'fade'; a.tailFade = true;
       // 046：停在完成態到片尾，main.mjs 讓整個畫面漸暗（使用者：「結尾如果有動畫，應該是要全部漸暗，而不是回到原本的畫面」）
       if (a.end < videoDur) { a.end = videoDur; a.D = r3(a.end - a.start); }
+    } else if (a.txOut === 'overlay' && a.type === 'custom' && videoDur - a.end <= TAIL + 1e-6) {
+      a.tailFade = true;   // 118 疊在講者身上的動畫也一樣停在完成態，跟著整個畫面漸暗（以前講完那一刻直接不見）
+      if (a.end < videoDur) { a.end = videoDur; a.D = r3(a.end - a.start); }
     }
   }
 }
@@ -2445,6 +2462,7 @@ export function jsonItems(res) {
     const o = {
       id: it.id, type: it.type, label: it.label, start: back(it.start), end: back(it.planEnd ?? it.end, true),
       sfx: [it.sfx, ...(it.sfxExtra || [])].filter(Boolean).map((c) => jsonCue(c, back)),
+      ...(it.sfxOff ? { sfxOff: it.sfxOff.map((c) => jsonCue(c, back)) } : {}),   // 120 使用者刪掉的那幾顆
       warnings: it.warnings.length,
     };
     // 畫面上實際停到哪裡（下方字卡換卡、接不透明幕時會自動延長或提早收）；和 end 一樣時不寫
@@ -2499,7 +2517,7 @@ export function jsonTop(res, { clip = null } = {}) {
       outStart: clip.at, outEnd: r3(clip.at + clip.dur), fadeIn: clip.fadeIn, fadeOut: clip.fadeOut, relDb: res.outro.relDb ?? null, auto: !!res.outro.auto } : null,
     // 情緒點（plan.json moods，023）：i＝moods 的第幾個；at＝rough.mp4 秒數；sfx＝最後出聲的音效（被取捨拿掉的是 null，dropped 寫原本那顆）
     moods: (res.moods || []).map((m) => ({ i: m.i, kind: m.kind, at: back(m.event), outAt: r3(m.event), sfx: m.sfx?.name ?? null, dropped: m.sfx ? null : m.dropped, off: !!m.off,
-      zoom: !!(res.zooms?.list || []).find((z) => z.i === m.i), cue: m.sfx ? jsonCue(m.sfx, back) : null })),   // 065 cue＝那一顆音效（剪輯台畫方塊、拖曳用）
+      zoom: !!(res.zooms?.list || []).find((z) => z.i === m.i), cue: m.sfx ? jsonCue(m.sfx, back) : null, ...(m.sfxOff ? { cueOff: jsonCue(m.sfxOff, back) } : {}) })),   // 065 cue＝那一顆音效（剪輯台畫方塊、拖曳用）
   };
 }
 
@@ -2538,7 +2556,7 @@ export function formatReport(res, { videoDur, tail = [] } = {}) {
   } else if (videoDur != null) lines.push(`影片長度 ${fmt(videoDur)}（${videoDur}s）`);
   if (res.ending?.dur > 0) lines.push(`片尾卡 ${res.ending.dur}s 接在影片後面：完成影片總長 ${fmt(res.finalDur)}（${res.finalDur}s）`);
   if (res.portraitLayout) lines.push(`版面（直式）：${res.portraitLayout}（切一半、全身各至少停 12 秒，1 分鐘最多切 3 次）`);
-  if (res.tail) lines.push(`片尾：${res.tail.id ? `最後一段動畫（${res.tail.id}）停在完成態，` : ''}講完${res.tail.live === false ? `最後一格定格 ${res.tail.dur}s（接不上原始錄影；人聲最後 ${res.tail.voiceFade}s 淡出）` : `接原始錄影 ${res.tail.dur}s（不定格）`}，畫面和聲音一起在 ${res.tail.fade}s 內淡出：完成影片總長 ${fmt(res.finalDur)}（${res.finalDur}s）；要自己決定怎麼收就在剪輯台設片尾淡出（edit.fadeOut）`);
+  if (res.tail) lines.push(`片尾：${res.tail.id ? `最後一段動畫（${res.tail.id}）停在完成態，` : ''}講完${res.tail.live === false ? `最後一格定格 ${res.tail.dur}s（接不上原始錄影；人聲最後 ${res.tail.voiceFade}s 淡出）` : res.tail.avail < res.tail.dur ? `接原始錄影 ${res.tail.avail}s（錄影到這裡就沒了，剩下的定格）` : `接原始錄影 ${res.tail.dur}s（不定格）`}，畫面和聲音一起在 ${res.tail.fade}s 內淡出：完成影片總長 ${fmt(res.finalDur)}（${res.finalDur}s）；要自己決定怎麼收就在剪輯台設片尾淡出（edit.fadeOut）`);
   // 節奏與沒有畫面的區間（原文 specs/contracts/cli-002.md §1.3）
   lines.push(res.rhythm === 'spaced'
     ? '節奏：spaced（留露臉空檔：開場前 30 秒最多一張、兩段之間至少露臉 3 秒）'
@@ -2557,7 +2575,11 @@ export function formatReport(res, { videoDur, tail = [] } = {}) {
   }
   const fits = res.items.filter((x) => x.media?.fits?.length), still = res.items.filter((x) => x.media?.still);
   const kept = res.items.filter((x) => x.media?.kept?.length);
+  const lives = res.items.filter((x) => x.media?.lives?.length);
+  if (lives.length) lines.push(`紅框對畫面 ${lives.reduce((n, x) => n + x.media.lives.length, 0)} 次（畫面換好才畫、換掉或疊化前收完）：${lives.map((x) => `${x.id} ${x.media.lives.map((v) => `第 ${v.i + 1} 框${v.why}`).join('、')}`).join('；')}`);
   if (kept.length) lines.push(`紅框收進畫面裡 ${kept.reduce((n, x) => n + x.media.kept.length, 0)} 個（本來貼到或超出錄影邊）：${kept.map((x) => `${x.id} ${x.media.kept.join('、')}`).join('；')}`);
+  const over = res.items.filter((x) => x.media?.over?.length);
+  if (over.length) lines.push(`紅框寫了 "fit": false、線上壓到東西 ${over.reduce((n, x) => n + x.media.over.length, 0)} 個：${over.map((x) => `${x.id} 第 ${x.media.over.map((v) => v + 1).join('、')} 框`).join('；')} → 看 qc.mjs marks 的總表：是滑鼠游標就沒事，不是就拿掉 "fit": false`);
   if (fits.length) lines.push(`紅框自動貼齊 ${fits.reduce((n, x) => n + x.media.fits.length, 0)} 個（壓到字、貼太緊的往外或往內移到留白均勻）：${fits.map((x) => `${x.id} 第 ${x.media.fits.map((v) => v.i + 1).join('、')} 框`).join('；')}`);
   if (still.length) lines.push(`推近不到 1.25 倍，改成全畫面不動（看不出變大、只會晃）：${still.map((x) => x.id).join('、')}`);
   if (res.holds?.length) lines.push(`換章前自動定格 ${res.holds.length} 處（講完有伸手、扶眼鏡這類大動作，停在講完那一格到章節卡蓋滿）：${res.holds.map((x) => x.id).join('、')}`);

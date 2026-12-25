@@ -74,7 +74,7 @@ test('片尾金句：講稿最後的 > 引言優先，沒有就用最後一張�
 test('ending：plan.json 寫 false／直式＝不放（總長不變）；沒設定卻寫了 ending ⚠；寫錯 ✖', (t) => {
   const conf = readEndingSetting(shared(t, { image: 'cover.jpg' }));
   const off = run({ ending: conf, plan: { ending: false } });
-  assert.deepEqual([off.ending.off, off.finalDur], ['plan.json 寫了 "ending": false', VD]);
+  assert.deepEqual([off.ending.off, off.finalDur], ['plan.json 寫了 "ending": false', VD + 1], '沒有片尾卡：最後是講者也多 1 秒漸隱（118）');
   assert.deepEqual(endingLines(off.ending), ['片尾：plan.json 寫了 "ending": false']);
   const portrait = run({ ending: conf, plan: { format: 'portrait' } });
   assert.equal(portrait.ending.off, '直式不放片尾卡和訂閱動畫');
@@ -99,7 +99,7 @@ test('訂閱動畫：最後四分之一第一句講到「訂閱」的晚 0.5 秒
   assert.deepEqual(auto.errors, []);
   assert.equal(auto.ending.card, null);
   assert.equal(auto.ending.dur, 0);
-  assert.equal(auto.finalDur, VD);
+  assert.equal(auto.finalDur, VD + 1);
   assert.deepEqual([auto.ending.subscribe.n, auto.ending.subscribe.at, auto.ending.subscribe.dur], [11, +(cueStart(11) + SUBSCRIBE.lead).toFixed(3), 2]);
   const miss = run({ ending: conf });
   assert.equal(miss.ending.subscribe, null);
@@ -113,7 +113,7 @@ test('片尾配樂：沒寫 outro 用工作區預設、只播最後 30 秒（含
   const conf = readEndingSetting(shared(t, { image: 'cover.jpg' }));
   const auto = run({ outroDefault: 'bgm-cylinder-five' });
   assert.deepEqual(auto.errors, []);
-  assert.deepEqual([auto.outro.music, auto.outro.auto, auto.outro.source, auto.outro.start, auto.outro.end], ['bgm-cylinder-five', true, '工作區預設', VD - OUTRO_AUTO, VD]);
+  assert.deepEqual([auto.outro.music, auto.outro.auto, auto.outro.source, auto.outro.start, auto.outro.end], ['bgm-cylinder-five', true, '工作區預設', VD + 1 - OUTRO_AUTO, VD + 1]);
   const withCard = run({ outroDefault: 'bgm-cylinder-five', ending: conf });
   assert.deepEqual([withCard.outro.start, withCard.outro.end], [+(VD + ENDING.seconds - OUTRO_AUTO).toFixed(3), +(VD + ENDING.seconds).toFixed(3)]);
   assert.match(outroLine(auto.outro, { aligned: 'from', at: 14, dur: 30, fadeIn: 1, fadeOut: 2, len: 40 }), /^結尾配樂：bgm-cylinder-five（工作區預設）從 0:14\.00 起播 30\.0 秒（沒寫 outro\.from，只播片尾最後 30 秒/);
@@ -159,6 +159,11 @@ test('qc：片尾卡那段（含淡出到黑的 0.5 秒）不判凍結、黑畫�
   const tail = { at: 44, dur: 9.9 };
   const r = Q.judge({ ...base, tail, freezes: [[44.5, 53.9]], blacks: [[43.6, 44.4]], silences: [[45, 53.9]] });
   assert.equal(r.warnings, 0, JSON.stringify(r.checks.filter((c) => c.level !== 'ok')));
+  // 118 結尾一律漸隱：最後一格還亮著＝✖；有片尾卡的不看
+  const end = (x) => Q.judge({ ...base, ...x }).checks.find((c) => c.key === 'ending');
+  assert.equal(end({ endLuma: 2 }).level, 'ok');
+  assert.deepEqual([end({ endLuma: 160 }).level, end({ endLuma: 160 }).text.startsWith('結尾沒有漸暗')], ['error', true]);
+  assert.deepEqual([end({ endLuma: 160, tail }), end({ endLuma: null }), end({})], [undefined, undefined, undefined]);
   const before = Q.judge({ ...base, tail, freezes: [[30, 34]], blacks: [[10, 11]], silences: [[20, 25]] });
   assert.equal(before.warnings, 3);
   assert.equal(Q.judge({ ...base, freezes: [[44.5, 53.9]] }).warnings, 1);

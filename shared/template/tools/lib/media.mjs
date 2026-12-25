@@ -23,12 +23,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseTime, cueSeconds, r3, FPS, clock2, textWidth } from './time.mjs';
-import { probeMedia, blackBars, VIDEO_EXT, IMAGE_EXT } from './ff.mjs';
+import { isJump, probeMedia, blackBars, VIDEO_EXT, IMAGE_EXT } from './ff.mjs';
 import { splitAtJoins, dB } from './edit.mjs';
 import { visibleLen, nearest, loadIcons } from './scenes.mjs';
 import { CANVAS } from './canvas.mjs';
 import { fitWin } from './screen-frame.mjs';
-import { fitAll, FIT } from './mark-fit.mjs';
+import { fitAll, liveAll, redactAll, FIT } from './mark-fit.mjs';
 
 export const MEDIA_KEYS = ['id', 'type', 'src', 'from', 'to', 'duration', 'anchor', 'in', 'out', 'speed', 'hold', 'retime', 'redact', 'fit', 'pip', 'volume', 'enter', 'exit', 'kenburns', 'start', 'moves', 'marks', 'lens', 'sfx', 'sfxVolume', 'callouts', 'spot', 'steps', 'arrows', 'clicks', 'sfxExtra', 'stepsSide', 'side', 'wait', 'caption', 'switches', 'crop', 'badge', 'note'];
 export const MEDIA_DIRS = ['assets/screen/', 'assets/images/'];
@@ -75,7 +75,7 @@ const HIDDEN_SCROLL = { near: 0.15, back: 0.5 };
 // D3 最後一框多停的 1 秒碰到捲動、retime 快轉（> fast 倍）或跳接就停在那之前
 const MARK_STOP = { fast: 1.5, min: 0.05 };
 // C16 隱私：打碼框蓋住隱私框的比例下限；露出不到 tol 秒不算（取樣誤差）
-const PRIVACY = { cover: 0.9, tol: 0.1, step: 0.1 };
+const PRIVACY = { cover: 0.9, part: 0.8, tol: 0.1, step: 0.1 };
 // C17 慢放捲動：retime／speed 慢到 speed 倍以下、在完成影片裡捲了至少 min 秒。錄影本身格數多（60 fps）時慢到 30÷fps 倍以下才會少格（每格重複），門檻取小的
 const SLOW_SCROLL = { speed: 0.8, min: 0.5 };
 // N8 錄影停住太久：定格（retime 兩點 src 一樣）超過 max 秒、或慢放到 slow 倍以下又沒有畫面事件超過 slowMax 秒，那段有人講話（字幕至少 speech 秒），
@@ -658,7 +658,7 @@ export function assetUsage(projectDir, scenes) {
 }
 
 const BADGE_WHY = '壓到右上角的小節角標';   // 說明卡、箭頭的位置避開小節角標時的理由
-export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null, steps: stepState = null, canvas = null, badge = null, frame = null, screenBg = 'black', waitLead = WAIT.lead, seamIn = null, err, warn }) {
+export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null, steps: stepState = null, canvas = null, badge = null, frame = null, screenBg = 'black', waitLead = WAIT.lead, seamIn = null, xout = null, err, warn }) {
   const m = it.media, seg = it.seg;
   m.bg = screenBg === 'white' ? 'white' : 'black';   // 070 錄影四周的底色（tape 的紙底不受影響）
   const s = it.start, e = it.end;
@@ -715,7 +715,7 @@ export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null,
   const toStage = (b) => stageOf(G, b);
   // 後面各節拆成收 mc 的小函式（032 C10）：段落、素材、畫面位置與共用的換算都放這裡，各節算出來的再掛回 mc。
   // 順序不能換：後面的節讀前面寫在 m 上的值（pieces、cams、marks、lenses…），✖／⚠ 的先後也照這個順序
-  const mc = { it, m, seg, sd, s, e, seamIn, W, H, F, G, VX, VY, VW, VH, FX, FY, FW, FH, toStage, cues, tm, pipAt, icons, stepState, badge, waitLead, err, warn };
+  const mc = { it, m, seg, sd, s, e, seamIn, xout, W, H, F, G, VX, VY, VW, VH, FX, FY, FW, FH, toStage, cues, tm, pipAt, icons, stepState, badge, waitLead, err, warn };
 
   mediaPieces(mc);
   Object.assign(mc, mediaHelpers(mc));        // tAt、inSeg、boxOf、keysOk
@@ -726,7 +726,9 @@ export function validateMedia(it, { cues, tm, pipAt = () => false, icons = null,
   if (m.caption) mediaCaption(mc);
   Object.assign(mc, mediaMoves(mc));          // camAt、moving
   mc.marks = parseMarks(mc);
+  liveMarks(mc);
   fitMarks(mc);
+  redactEdges(mc);
   mc.callouts = parseCallouts(mc);
   shareMarks(mc);
   keepMarks(mc);
@@ -924,7 +926,7 @@ function mediaSource({ m, s, e, tm: tm0 }) {
     const rel = fl(tm.unmapStart(t)) - fl(r0);
     if (!k) return r3(m.in + rel * m.speed);
     if (rel <= k[0][0]) return k[0][1];
-    for (let i = 1; i < k.length; i++) if (rel <= k[i][0] + 1e-9) return r3(k[i - 1][1] + (k[i][1] - k[i - 1][1]) * (rel - k[i - 1][0]) / (k[i][0] - k[i - 1][0]));
+    for (let i = 1; i < k.length; i++) if (rel <= k[i][0] + 1e-9) return isJump(k[i - 1], k[i]) && rel < k[i][0] - 1e-6 ? k[i - 1][1] : r3(k[i - 1][1] + (k[i][1] - k[i - 1][1]) * (rel - k[i - 1][0]) / (k[i][0] - k[i - 1][0]));
     return k[k.length - 1][1];
   };
   // 錄影第 src 秒第一次出現在段裡的哪一刻（段外、定格、圖片回 null）
@@ -940,7 +942,11 @@ function mediaSource({ m, s, e, tm: tm0 }) {
   };
   const ev = isRec ? screenEventsOf(m.projectDir, m.src) : null;
   // 紅框用的捲動（HIDDEN_SCROLL：緊接在變化之後記到的捲動，起點往前推）
-  const markScrolls = (ev?.scrolls || []).map((sc) => {
+  // 直接切過去的那一小段（isJump）錄影沒有播出來，那一段的捲動不算（121）
+  const skipped = k ? k.slice(1).map((x, i) => [k[i], x]).filter(([a, b]) => isJump(a, b)).map(([a, b]) => [a[1], b[1]]) : [];
+  const played = (sc) => skipped.reduce((ps, [a, b]) => ps.flatMap(([f, t]) => [[f, Math.min(t, a)], [Math.max(f, b), t]].filter(([x, y]) => y - x > 0.05)), [[sc.from, sc.to]])
+    .map(([from, to]) => ({ ...sc, from, to, px: sc.px * (to - from) / Math.max(1e-6, sc.to - sc.from) }));
+  const markScrolls = (ev?.scrolls || []).flatMap(played).map((sc) => {
     const pre = ev.events.find((x) => x.t < sc.from && Math.abs(x.settled - sc.from) <= HIDDEN_SCROLL.near + 1e-6 && x.box && hits(xyxy(x.box), xyxy(sc.box)));
     return pre ? { ...sc, from: r3(Math.max(pre.t, sc.from - HIDDEN_SCROLL.back)) } : sc;
   });
@@ -969,13 +975,13 @@ function mediaRedact({ m, seg, s, tm, keysOk, boxOf, tAt, inSeg, err, warn }) {
       if (!keysOk(rd, what, ['at', 'until', 'box'])) return;
       const box = boxOf(rd.box, `${what}.box`);
       if (!box) return;
-      let at = null, until = null;
+      let at = null, until = null, t0 = null, t1 = null;
       if (m.kind === 'video' && m.hold == null) {
-        if (rd.at != null) { const t = tAt(rd.at, `${what}.at`); if (t != null && inSeg(t, `${what}.at`)) at = fileAt(t); }
-        if (rd.until != null) { const t = tAt(rd.until, `${what}.until`); if (t != null && inSeg(t, `${what}.until`)) until = fileAt(t); }
+        if (rd.at != null) { const t = tAt(rd.at, `${what}.at`); if (t != null && inSeg(t, `${what}.at`)) { at = fileAt(t); t0 = t; } }
+        if (rd.until != null) { const t = tAt(rd.until, `${what}.until`); if (t != null && inSeg(t, `${what}.until`)) { until = fileAt(t); t1 = t; } }
       } else if (rd.at != null || rd.until != null) warn(`${what}：這段畫面不會動，at／until 已忽略（整段都打碼）`);
       const sx = m.file.sx, sy = m.file.sy;
-      m.redact.push({ i, at, until, box: [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy].map((v) => Math.round(v)) });
+      m.redact.push({ i, at, until, t0, t1, src: box, box: [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy].map((v) => Math.round(v)) });
     });
   } else if (seg.redact != null) err('redact 要寫成陣列（[{ "box": [x, y, w, h] }]）');
 }
@@ -1295,25 +1301,92 @@ function parseCallouts({ seg, e, icons, keysOk, tAt, inSeg, boxOf, err }) {
 }
 
 // validateMedia 的一節：同一時間的紅框數、紅框在畫面上的位置與全程查擋到（m.marks）
+// 121 紅框對畫面（只改這次產生的畫面，不改 plan.json；跟捲動的 path 不動）：
+//   ① 接下一段是疊化：框在疊化開始前收完（以前會跟著舊畫面一起淡，ppa-02-4～03-4 有 14 處）
+//   ② 框住的畫面還沒換好就先畫 → 等換好那一格才開始畫（最多等 LIVE_MARK.wait 秒）；快換掉了 → 在換掉之前收完（框多留 ≤ LIVE_MARK.over 秒的）
+//   ③ 收不下（剩不到 LIVE_MARK.least 秒）、框留在換掉的畫面上更久、描完停不到 LIVE_MARK.stay 秒的只提醒
+//   m.lives＝調了幾個，報告印一行
+const LIVE_MARK = { wait: 0.6, over: 1.5, least: 0.9, stay: 0.3, tol: 0.07, slow: 0.2 };
+function liveMarks({ m, seg, marks, xout, srcAt, warn }) {
+  const lives = [];
+  const cut = (mk, to, why) => { mk.until = r3(to); lives.push({ i: mk.i, why }); };
+  if (xout != null) for (const mk of marks) {
+    if (mk.until > xout + 1e-6 && xout - mk.at >= LIVE_MARK.least && !mk.path.some((p) => p.at + p.dur > xout - MARK.out)) cut(mk, xout, '疊化前收完');
+  }
+  // 說明卡沿用的框（同一塊）跟著說明卡，不在這裡收
+  const kept = (mk) => (Array.isArray(seg.callouts) ? seg.callouts : []).some((c) => Array.isArray(c?.box) && c.box.every((v, k) => Math.abs(v - mk.box[k]) < 40));
+  const list = m.kind === 'video' && m.hold == null && m.abs && fs.existsSync(m.abs) && fs.statSync(m.abs).size ? marks.filter((mk) => !mk.path.length && !kept(mk)) : [];
+  if (list.length) {
+    const work = path.join(m.projectDir, 'work'), step = 1 / FPS;
+    const res = liveAll(list.map((mk) => ({ file: m.abs, box: mk.box.map(Math.round), at: Array.from({ length: Math.max(3, Math.floor((mk.until - mk.at) / step + 1e-6)) }, (_, k) => srcAt(mk.at + k * step)) })), { cacheFile: fs.existsSync(work) ? path.join(work, '.jobs', 'mark-fit.json') : null });
+    list.forEach((mk, n) => {
+      const r = res[n];
+      if (!r) return;
+      const head = r3(r.head * step), gone = r3(mk.at + r.tail * step), over = r3(mk.until - gone);
+      let at = mk.at;
+      if (head > LIVE_MARK.tol && head <= LIVE_MARK.wait && Math.min(gone, mk.until) - (mk.at + head) >= LIVE_MARK.least) { at = r3(mk.at + head); lives.push({ i: mk.i, why: `等畫面換好晚 ${head}s 畫` }); }
+      else if (head > LIVE_MARK.slow) warn(`marks[${mk.i}] 開始畫的時候，框住的畫面還沒換好（晚 ${head}s 才換好）→ at 往後 ${head}s，或讓那一頁早一點出現（前一段停短一點）`);
+      if (r.tail < r.n && over > 0) {
+        const rest = `框住的畫面在 ${fmt(gone)} 就換掉了，紅框${over > LIVE_MARK.over ? '還' : '只剩 ' + r3(gone - at) + 's 可以停、會'}留到 ${fmt(mk.until)}`;
+        if (over <= LIVE_MARK.over && gone - at >= LIVE_MARK.least) cut(mk, gone, `早 ${over}s 收`);
+        else if (over > LIVE_MARK.tol) warn(`marks[${mk.i}] ${rest} → ${over > LIVE_MARK.over ? 'until 改早到換掉之前；框的是輸入框、內容本來就會變就不用改' : 'at 提早，或用 retime 讓那一頁多停一下'}`);
+      }
+      mk.at = at;
+    });
+  }
+  const short = marks.filter((mk) => mk.until - MARK.out - (mk.at + MARK.draw) < LIVE_MARK.stay - 1e-6);
+  if (short.length) warn(`${short.map((mk) => `marks[${mk.i}]（${r3(mk.until - mk.at)}s）`).join('、')} 描完停不到 ${LIVE_MARK.stay}s，看不清楚框了什麼 → until 往後延，或和旁邊的框併成一個`);
+  if (lives.length) m.lives = lives;
+}
+
+// 121 打碼的邊切到旁邊的字、圖示：每一塊看開頭、中間、結尾三個時間點（停不到 REDACT_EDGE.least 秒的是換頁那一下，不看）
+const REDACT_EDGE = { least: 0.5, in: 0.15 };
+function redactEdges({ m, s, e, camAt, srcAt, warn }) {
+  const video = m.kind === 'video' && m.hold == null;
+  if (!m.redact?.length || !m.abs || !fs.existsSync(m.abs) || !fs.statSync(m.abs).size) return;
+  const jobs = [];
+  for (const rd of m.redact) {
+    const a = rd.t0 ?? s, b = rd.t1 ?? e;
+    if (b - a < REDACT_EDGE.least) continue;
+    for (const t of video ? [a + REDACT_EDGE.in, (a + b) / 2, b - REDACT_EDGE.in] : [a]) jobs.push({ rd, t, job: { file: m.abs, sec: srcAt(t), box: rd.src.map(Math.round), k: m.geo.kx * camAt(t).z } });
+  }
+  if (!jobs.length) return;
+  const work = path.join(m.projectDir, 'work');
+  const out = redactAll(jobs.map((x) => x.job), { cacheFile: fs.existsSync(work) ? path.join(work, '.jobs', 'mark-fit.json') : null });
+  for (const rd of m.redact) {
+    const own = jobs.map((x, i) => i).filter((i) => jobs[i].rd === rd), bad = own.filter((i) => out[i]?.cut.length), n = bad[0];
+    if (bad.length >= Math.min(2, own.length) && bad.length) warn(`redact[${rd.i}] 打碼的${out[n].cut.join('、')}邊切到旁邊的字或圖示（${fmt(jobs[n].t)}），半個字糊掉 → ${out[n].box ? `照 "box": [${out[n].box.join(', ')}] 改（在打碼裡的整個包住、在外面的讓開）` : '打開 qc.mjs marks 的總表看那一格，把 box 的那一邊移到兩個字中間'}；這一塊前後位置不一樣就拆成兩塊`);
+  }
+}
+
 // 107 紅框貼合（lib/mark-fit.mjs）：框線切到字、離內容太近的，自動貼齊（一邊最多移 FIT.move 畫面 px，只改這次產生的畫面，不改 plan.json）；
 // 要移更多、或旁邊擠到放不下一條線的只提醒。跟捲動的（path）和 "fit": false 的不動。m.fits＝貼齊了幾個，報告印一行
+const ROW = 3;   // 一邊壓到 ≥ 3 塊＝一整排字，不是滑鼠游標
 function fitMarks({ m, marks, camAt, srcAt, warn }) {
-  const fits = [], list = marks.filter((mk) => mk.fit && !mk.path.length);
+  const fits = [], off = [], over = [], list = marks.filter((mk) => !mk.path.length);
   if (!list.length || !m.abs || !fs.existsSync(m.abs)) return;
   const jobs = list.map((mk) => {
     const a = Math.min(mk.at + MARK.draw, mk.until), b = Math.max(a, mk.until - MARK.out - 0.1), sa = srcAt(a), sb = srcAt(b);
-    return { file: m.abs, secs: sa == null ? [null] : sb - sa > 0.3 ? [sa, sb] : [sa], box: mk.box.map(Math.round), k: m.geo.kx * camAt(a).z };
+    return { file: m.abs, secs: sa == null ? [null] : sb - sa > 0.3 ? [sa, sb] : [sa], box: mk.box.map(Math.round), k: m.geo.kx * camAt((a + b) / 2).z };   // 121 倍率照框停著的中間那一刻：鏡頭還在推近時量，會以為夠鬆（ppa-03-4 m0402）
   });
   const work = path.join(m.projectDir, 'work');
   const out = fitAll(jobs, { cacheFile: fs.existsSync(work) ? path.join(work, '.jobs', 'mark-fit.json') : null });
   list.forEach((mk, n) => {
     const r = out[n];
+    if (!mk.fit) {   // 121：關掉自動貼齊的也要看（ppa-02-4～03-4 有 159 個框離字只剩 2–4 px，都寫了 fit: false）
+      if (Math.max(0, ...(r?.row || [])) >= ROW) warn(`marks[${mk.i}] 紅框${r.cut.join('、')}邊壓過一整排字（寫了 "fit": false，所以沒有自動貼齊） → ${r.box ? `"box": [${r.box.join(', ')}]，` : '重讀座標，'}拿掉 "fit": false`);
+      else if (r?.cut.length) over.push(mk.i);
+      else if (r?.box && r.moved <= FIT.move && !r.left.length && r.tight.length && r.box.some((v, c) => Math.abs(v - mk.box[c]) * jobs[n].k >= 3)) off.push(mk.i);
+      return;
+    }
     if (!r?.box) { if (r?.cut.length && !r.C) warn(`marks[${mk.i}] 紅框${r.cut.join('、')}邊切過字，框裡沒有一整個東西 → 看 qc.mjs marks 的總表，重讀座標框整個；壓到的是滑鼠游標就寫 "fit": false`); return; }
     const why = [r.cut.length ? `${r.cut.join('、')}邊壓到字` : '', r.tight.length ? `${r.tight.join('、')}邊貼太緊` : '', r.odd?.length ? `${r.odd.join('、')}邊留白不均` : ''].filter(Boolean).join('，');
     if (r.moved <= FIT.move && !r.left.length) { mk.box = r.box; fits.push({ i: mk.i, why, box: r.box }); return; }
     if (!r.cut.length) return;
     warn(`marks[${mk.i}] 紅框${why} → 看 qc.mjs marks 的總表：${r.left.length ? '旁邊太擠、放不下框線，換成框整塊' : `框整個東西的話 "box": [${r.box.join(', ')}]`}；壓到的是滑鼠游標就寫 "fit": false`);
   });
+  if (off.length) warn(`${off.map((i) => `marks[${i}]`).join('、')} 寫了 "fit": false，框線貼著字 → 拿掉 "fit": false，build 會自動貼齊（四邊留 8–14 px）；壓到的是滑鼠游標才留著`);
+  if (over.length) m.over = over;   // 框線上有一小塊東西：游標就沒事，報告列出來讓人看圖
   if (fits.length) m.fits = fits;
 }
 
@@ -1991,7 +2064,7 @@ function markScroll({ m, marks, srcAt, segAt, markScrolls, warn }) {
   }
 }
 
-// C16：盤點筆記記的隱私（帳號、家目錄路徑、頭像、email、通知），播到時在畫面上、又沒被 redact 蓋住（≥ 90%）
+// C16：盤點筆記記的隱私（帳號、家目錄路徑、頭像、email、通知），播到時在畫面上、又沒被 redact 蓋住（≥ 90%；或範圍裡已經拆成小塊遮，121）
 function mediaPrivacy({ m, s, e, F, tm: tm0, srcAt, camAt, toStage, warn }) {
   const items = privacyOf(m.projectDir, m.src);
   if (!items.length) return;
@@ -2008,21 +2081,21 @@ function mediaPrivacy({ m, s, e, F, tm: tm0, srcAt, camAt, toStage, warn }) {
       if (rec && src != null && ((p.from != null && src < p.from - 1e-6) || (p.to != null && src > p.to + 1e-6))) continue;
       if (inter(xyxy(toScreen(toStage(p.box), camAt(t))), F.screen) <= 0) continue;   // 運鏡推走了，畫面上看不到
       const ft = moving ? fileAt(t) : null;
-      if (m.redact.some((rd) => (ft == null || ((rd.at == null || ft >= rd.at - 0.05) && (rd.until == null || ft <= rd.until + 0.05))) && inter(rdBox(rd.box), pb) >= PRIVACY.cover * area)) continue;
+      if (m.redact.some((rd) => (ft == null || ((rd.at == null || ft >= rd.at - 0.05) && (rd.until == null || ft <= rd.until + 0.05))) && (inter(rdBox(rd.box), pb) >= PRIVACY.cover * area || inter(rdBox(rd.box), pb) >= PRIVACY.part * rd.box[2] / m.file.sx * rd.box[3] / m.file.sy))) continue;
       n++; a ??= t; b = Math.min(e, t + PRIVACY.step);
       if (src != null) { sa = Math.min(sa, src); sb = Math.max(sb, src); }
     }
     if (n * PRIVACY.step <= PRIVACY.tol + 1e-6) continue;
-    warn(`${rec ? `錄影 ${r1(sa)}–${r1(sb)} 秒` : '圖片'}露出「${p.what}」[${p.box.join(', ')}]（完成影片 ${fmt(a)}–${fmt(b)}）沒有打碼 → 加 "redact": [{ "at": "+${r1(a - s)}", "until": "+${r1(b - s)}", "box": [${p.box.join(', ')}] }]`);
+    warn(`${rec ? `錄影 ${r1(sa)}–${r1(sb)} 秒` : '圖片'}露出「${p.what}」[${p.box.join(', ')}]（完成影片 ${fmt(a)}–${fmt(b)}）沒有打碼 → 加 "redact": [{ "at": "+${r1(a - s)}", "until": "+${r1(b - s)}", "box": [${p.box.join(', ')}] }]（筆記記的是大概範圍：照要遮的那幾個字縮小，一塊只蓋一個名字）`);
   }
 }
 
 // 096 紅框框到糊掉的畫面、打碼太大（EP2 m0416：全螢幕模糊還沒收，紅框就框了底下的資料夾名；作者：「模糊只遮必要的部分」）
 //   (1) 紅框出現期間（每 REDACT_MARK.step 秒看一次）有打碼蓋住它 ≥ cover，而且打碼框比紅框大 ratio 倍以上（紅框框的是大片模糊裡的一小塊）：超過 tol 秒才提醒。
 //       紅框和打碼框差不多大＝故意框「這裡是配對碼（已遮）」（EP2 m1811），不提醒
-//   (2) 一個打碼框 ≥ 畫面的 big：幾乎整個畫面都糊掉
-export const REDACT_MARK = { cover: 0.5, ratio: 3, big: 0.4, step: 0.1, tol: 0.2 };
-function markUnderRedact({ m, s, W, H, marks, tm: tm0, warn }) {
+//   (2) 一個打碼框 ≥ 畫面的 big、停 bigFor 秒以上：不用遮的也糊掉了（121，作者：「模糊比例略高，不涉及隱私的標題稍微揭露」「一開始先模糊全部，希望按照後面的方向」）；≥ 0.4 幾乎整個畫面都糊掉
+export const REDACT_MARK = { cover: 0.5, ratio: 3, big: 0.12, bigFor: 1, step: 0.1, tol: 0.2 };
+function markUnderRedact({ m, s, e, W, H, marks, tm: tm0, warn }) {
   if (!m.redact.length) return;
   const tm = tm0 || TM_ID, moving = m.kind === 'video' && m.hold == null;
   const r0 = tm.unmapStart(s), fl = flowOf(tm);
@@ -2043,20 +2116,22 @@ function markUnderRedact({ m, s, W, H, marks, tm: tm0, warn }) {
   }
   for (const rd of m.redact) {
     const b = rdBox(rd.box), pct = ((b[2] - b[0]) * (b[3] - b[1])) / (W * H);
-    if (pct >= REDACT_MARK.big) warn(`redact[${rd.i}] 蓋住畫面的 ${Math.round(pct * 100)}%（幾乎整個畫面都糊掉，觀眾看不到在操作什麼）→ 只遮必要的部分（帳號、金鑰、配對碼那一塊），而且要遮的內容出現時才遮；真的整個畫面都不能看就換一段素材`);
+    if (pct >= 0.4) warn(`redact[${rd.i}] 蓋住畫面的 ${Math.round(pct * 100)}%（幾乎整個畫面都糊掉，觀眾看不到在操作什麼）→ 只遮必要的部分（帳號、金鑰、配對碼那一塊），而且要遮的內容出現時才遮；真的整個畫面都不能看就換一段素材`);
+    else if (pct >= REDACT_MARK.big && (rd.t1 ?? e) - (rd.t0 ?? s) >= REDACT_MARK.bigFor) warn(`redact[${rd.i}] 一塊蓋住畫面的 ${Math.round(pct * 100)}%，不用遮的也糊掉了 → 拆成幾塊，一塊只蓋一個名字、Email 或主旨；同一頁前後都用同一組範圍（不要一開始先整塊糊、後面才縮小）`);
   }
+
 }
 
 // C17：慢放（retime 或 speed < ×0.8；60 fps 的錄影 < ×0.5）的那段錄影在捲動 → 看起來一格一格卡
-function slowScroll({ m, s, e, srcAt, segAt, ev, warn }) {
+function slowScroll({ m, s, e, srcAt, segAt, segOf, ev, warn }) {
   if (!ev?.scrolls.length || m.kind !== 'video' || m.hold != null) return;
   const lim = Math.min(SLOW_SCROLL.speed, FPS / Math.max(FPS, m.info.fps || FPS)), spans = [];
-  if (m.retime) { const k = m.retime.knots; m.retime.speeds.forEach((sp, i) => { if (sp > 0 && sp < lim - 1e-6) spans.push({ sp, a: k[i][1], b: k[i + 1][1] }); }); }
+  if (m.retime) { const k = m.retime.knots; m.retime.speeds.forEach((sp, i) => { if (sp > 0 && sp < lim - 1e-6) spans.push({ sp, a: k[i][1], b: k[i + 1][1], at: (v) => segOf(k[i][0] + (v - k[i][1]) / sp) }); }); }   // at：同一秒前面還有定格時，不能從定格開頭算起（121）
   else if (m.speed < lim - 1e-6) spans.push({ sp: m.speed, a: srcAt(s), b: srcAt(e) });
   for (const x of spans) {
     for (const sc of ev.scrolls) {
       if (sc.from >= x.b - 1e-6 || sc.to <= x.a + 1e-6 || Math.abs(sc.px) < MARK_SCROLL.px) continue;
-      const t0 = segAt(Math.max(sc.from, x.a)) ?? s, t1 = segAt(Math.min(sc.to, x.b)) ?? e;
+      const at = x.at ?? segAt, t0 = at(Math.max(sc.from, x.a)) ?? s, t1 = at(Math.min(sc.to, x.b)) ?? e;
       if (t1 - t0 < SLOW_SCROLL.min - 1e-6) continue;
       warn(`${fmt(t0)}–${fmt(t1)} 錄影慢放 ×${x.sp} 又在捲動（錄影 ${sc.from}–${sc.to}s ${scrollWord(sc.px)}），看起來一格一格卡 → 捲動照原速，要看的地方停住（retime 兩點同一個 src）用紅框帶`);
       break;
@@ -2178,7 +2253,21 @@ export function mediaShotTimes(o) {
 
 // ---------- build 要準備的檔 ----------
 
-export function mediaJobs(it) {
+// 121 打碼的時間貼齊換畫面：畫面停住、跳接到下一頁時，打碼早一點開始（晚一點結束）的那幾格糊到的是另一頁（「一開始先模糊一塊」）。
+// 停住的那一頁有一格以上沒打碼＝那一頁沒有要遮的東西，才貼到換頁那一格；其他照寫的
+const SNAP = 0.35, FR = 1 / 30;
+export function snapRedact(redact, k) {
+  const cuts = [];
+  for (let i = 1; i < k.length; i++) if (isJump(k[i - 1], k[i])) cuts.push({ t: Math.round(k[i][0] * 30) / 30, a: i > 1 && k[i - 1][1] === k[i - 2][1] ? k[i - 2][0] : null, b: k[i + 1] && k[i + 1][1] === k[i][1] ? k[i + 1][0] : null });
+  return redact.map((rd) => {
+    const s = rd.at == null ? null : cuts.find((c) => c.a != null && rd.at < c.t && c.t - rd.at <= SNAP && rd.at >= c.a + FR && (rd.until == null || rd.until > c.t));
+    const e = rd.until == null ? null : cuts.find((c) => c.b != null && rd.until > c.t && rd.until - c.t <= SNAP && rd.until <= c.b - FR && (rd.at == null || rd.at < c.t - FR));
+    return { ...rd, at: s ? r3(s.t - 0.01) : rd.at, until: e ? r3(e.t - 0.02) : rd.until };
+  });
+}
+
+// have({ rel, key })→ 這個檔已經在 assets/media/ 而且記錄對得上（舊版變速檔沿用，121）
+export function mediaJobs(it, { have = null } = {}) {
   const m = it.media;
   const st = fs.statSync(m.abs);
   const stem = ascii(path.basename(m.src, m.ext));
@@ -2192,9 +2281,14 @@ export function mediaJobs(it) {
     const h = createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 8);
     jobs.main = { type: 'still', rel: `assets/media/${stem}-${h}.jpg`, key, at: m.hold, w: m.file.w, h: m.file.h, redact };
   } else if (m.retime) {
-    const key = { ...sig, retime: m.retime.knots, w: m.file.w, h: m.file.h, ...red, ...hdrKey, v: 2 };
-    const h = createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 8);
-    jobs.main = { type: 'video', rel: `assets/media/${stem}-${h}.mp4`, key, retime: m.retime, speed: 1, keepAudio: false, w: m.file.w, h: m.file.h, redact };
+    // v3（121）：每一小段對齊整數格。plan 沒改、檔案還在的舊版（v2）沿用：打碼的時間是照那個檔一格一格調過的（build.mjs prepareMedia）
+    const snap = redact ? snapRedact(redact, m.retime.knots) : null;
+    const mk = (v) => {
+      const key = { ...sig, retime: m.retime.knots, w: m.file.w, h: m.file.h, ...(v < 3 || !redact ? red : { redact: snap, soft: 1 }), ...hdrKey, v };
+      return { rel: `assets/media/${stem}-${createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 8)}.mp4`, key };
+    };
+    const old = mk(2), cur = have?.(old) ? old : mk(3);
+    jobs.main = { type: 'video', ...cur, retime: m.retime, speed: 1, keepAudio: false, w: m.file.w, h: m.file.h, redact: snap };
   } else if (m.kind === 'video') {
     const key = { ...sig, speed: m.speed, w: m.file.w, h: m.file.h, ...red, ...hdrKey, v: 1 };
     const h = createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 8);

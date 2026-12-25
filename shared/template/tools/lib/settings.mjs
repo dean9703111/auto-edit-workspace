@@ -9,6 +9,8 @@
 //     "screenFrame": { "scale": "auto", "inset": 24 }                                 以後每集的錄影畫面框（brand.mjs screen-frame；lib/screen-frame.mjs；build 第一次照它寫進那一集的 plan.json）
 //     "tmp": { "dir": "/Volumes/auto-edit-tmp", "image": "….sparseimage" }            暫存資料夾改放別處（status.mjs --tmp；lib/tmp.mjs；沒寫＝系統暫存）
 //     "editor": { "seen": ["coach-final.v1"] }                                       剪輯台已經看過（關掉過）的提示卡，所有專案共用，不再跳（editor/server/hints.mjs）
+//     "privacy": { "words": ["某某客戶"], "ok": [] }                                 錄影裡一定要遮的字（qc.mjs screen --hide；Email 不用寫，一律抓）；ok＝可以露出的字，通常寫在那一支影片自己的 setting.json（--allow；lib/screen-read.mjs）
+//     "wording": { "身份": "身分" }                                                  字幕用字表（status.mjs --wording；lib/caption-text.mjs；build --check 看到左邊的寫法就 ⚠）
 //     "image": { "claude": "codex" }                                                 每個 Agent 生成背景圖時走哪條路（brand.mjs image；lib/image-route.mjs；沒寫的用預設）
 //
 //   readSettings(sharedDir)             → { data, file, error }：檔案不在＝{}；不是合法 JSON＝error（data 是 {}）

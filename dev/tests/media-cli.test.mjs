@@ -101,7 +101,7 @@ test('--check --json：stdout 只有一個 JSON；格式照契約 3.3，時間�
   for (const k of ['ok', 'errors', 'warnings', 'videoDur', 'outputDur', 'voiceOnly', 'cutpoints', 'items', 'edit', 'paths']) assert.ok(k in j, `少了 ${k}`);
   assert.equal(j.ok, false);
   assert.equal(j.videoDur, 18);
-  assert.equal(j.outputDur, 17);
+  assert.equal(j.outputDur, 18);   // 剪掉 1 秒、結尾漸隱多 1 秒（118）
   assert.deepEqual(j.voiceOnly, [[8, 12]]);
   assert.deepEqual(j.cutpoints, [{ at: 8, kind: 'pause' }, { at: 12, kind: 'ng' }]);
   assert.deepEqual(j.edit.joins, [{ at: 8, type: 'dip', dur: 0.3 }], 'joins 吸附到 cutpoints');

@@ -12,6 +12,8 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { isMain } from './cli.mjs';
+import { seekAt } from './ff.mjs';
+import { liveJob, LIVE } from './mark-live.mjs';
 
 export const FIT = {
   edge: 30,       // 相鄰像素（隔一格）亮度差超過這個算筆畫邊緣
@@ -33,7 +35,7 @@ export const FIT = {
 };
 
 export function frameGray(file, sec = null) {
-  const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', ...(sec == null ? [] : ['-ss', String(Math.max(0, sec))]), '-i', file, '-frames:v', '1', '-pix_fmt', 'gray', '-f', 'image2pipe', '-c:v', 'pgm', 'pipe:1'], { maxBuffer: 1 << 28 });
+  const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', ...(sec == null ? [] : ['-ss', String(seekAt(file, Math.max(0, sec)))]), '-i', file, '-frames:v', '1', '-pix_fmt', 'gray', '-f', 'image2pipe', '-c:v', 'pgm', 'pipe:1'], { maxBuffer: 1 << 28 });
   if (r.status !== 0 || !r.stdout?.length) return null;
   const m = r.stdout.subarray(0, 40).toString('latin1').match(/^P5\s+(\d+)\s+(\d+)\s+255\s/);
   return m ? { W: +m[1], H: +m[2], gray: r.stdout.subarray(m[0].length) } : null;
@@ -104,7 +106,9 @@ function measure(all, B, k) {
   const inside = all.filter((g, i) => !stray[i] && share(g) >= 0.5), outside = all.filter((g, i) => !stray[i] && share(g) < 0.5);
   const C = inside.length ? [0, 1, 2, 3].map((s) => Math[s < 2 ? 'min' : 'max'](...inside.map((g) => g[s]))) : null;
   const gap = C && [0, 1, 2, 3].map((s) => ((s < 2 ? C[s] - B[s] : B[s] - C[s]) - half) * k);
-  return { cut, gap, C, inside, outside };
+  // 121 一整排字被壓過：跨線的塊散在這條邊的一半以上；擠在一小段的是滑鼠（手指游標有好幾塊），一大塊的是按鈕底色
+  const row = [0, 1, 2, 3].map((s) => { const b = 1 - s % 2, on = all.filter((g, i) => cross[i].includes(s) && !stray[i] && H(g) * k <= 60 && W(g) < 0.5 * (B[2] - B[0])); return on.length && Math.max(...on.map((g) => g[b + 2])) - Math.min(...on.map((g) => g[b])) >= 0.5 * (B[b + 2] - B[b]) ? on.length : 0; });
+  return { cut, gap, C, inside, outside, row };
 }
 
 // 內容到框線之間有沒有淡色底的邊（按鈕、標籤、選取的列）：有就把內容範圍推到那條邊。
@@ -185,7 +189,7 @@ export function markFit(gray, W, H, box, { k = 0.5, only = null, also = null } =
   };
   // 太緊但旁邊擠、已經差不多在正中間的不算（移了也不會比較好）
   const bad = [0, 1, 2, 3].filter((s) => (!only || only.includes(ZH[s])) && (m.cut[s] || (m.gap && m.gap[s] < FIT.tight && ((roomOf(s) - half) * k - m.gap[s] >= 2 || m.gap[s] < 0))));
-  const out = { cut: ZH.filter((_, s) => m.cut[s] && bad.includes(s)), tight: ZH.filter((_, s) => !m.cut[s] && bad.includes(s)), gap: m.gap?.map((v) => Math.round(v)) ?? null, C: m.C, box: null, moved: 0 };
+  const out = { cut: ZH.filter((_, s) => m.cut[s] && bad.includes(s)), tight: ZH.filter((_, s) => !m.cut[s] && bad.includes(s)), gap: m.gap?.map((v) => Math.round(v)) ?? null, C: m.C, box: null, moved: 0, row: m.row };   // row＝每一邊壓到幾塊字（擠在一小段的滑鼠不算）
   if (!m.C) return out;
   // 貼齊：有問題的邊框線內緣離內容 pad；那一側 2×pad 內就有別的字時取兩者正中間
   const N = B.slice(), put = (s, d) => m.C[s] + (s < 2 ? -1 : 1) * d;
@@ -215,7 +219,30 @@ export function markFit(gray, W, H, box, { k = 0.5, only = null, also = null } =
   return out;
 }
 
-const SELF = fileURLToPath(import.meta.url), VER = 9;
+// 121 打碼的邊切到旁邊的字、圖示（作者：「模糊的地方可以更加精確，有點溢出」「開頭左下角的模糊範圍有點大」）：
+//   → { cut: ['下'], box }：切到的字一半以上在打碼裡＝往外包住整個字，不到一半＝往內讓開；沒切到回 null
+export function redactCut(gray, W, H, box, { k = 0.5 } = {}) {
+  const B = [box[0], box[1], box[0] + box[2], box[1] + box[3]], look = FIT.look / k, room = 4 / k;
+  const R = [Math.max(0, Math.floor(B[0] - look)), Math.max(0, Math.floor(B[1] - look)), Math.min(W, Math.ceil(B[2] + look)), Math.min(H, Math.ceil(B[3] + look))];
+  if (R[2] - R[0] < 8 || R[3] - R[1] < 8) return null;
+  const all = blobs(gray, W, R, B, k).filter((g) => (g[3] - g[1]) * k >= FIT.glyph[0] && (g[2] - g[0]) * k >= 2 && g[4] / ((g[2] - g[0]) * (g[3] - g[1])) >= FIT.arc);
+  const m = measure(all, B, k), N = B.slice();
+  if (!m.cut.some(Boolean)) return null;
+  for (const s of [0, 1, 2, 3]) {
+    if (!m.cut[s]) continue;
+    const a = s % 2, on = [...m.inside.map((g) => [g, 1]), ...m.outside.map((g) => [g, 0])].filter(([g]) => g[a] < B[s] - 1 / k && g[a + 2] > B[s] + 1 / k && Math.min(g[3 - a], B[3 - a]) > Math.max(g[1 - a], B[1 - a]));
+    const take = on.filter(([, i]) => i).map(([g]) => g), leave = on.filter(([, i]) => !i).map(([g]) => g);
+    if (take.length) N[s] = s < 2 ? Math.min(...take.map((g) => g[a])) - room : Math.max(...take.map((g) => g[a + 2])) + room;
+    else if (leave.length) N[s] = s < 2 ? Math.max(...leave.map((g) => g[a + 2])) + room : Math.min(...leave.map((g) => g[a])) - room;
+  }
+  const o = [Math.max(0, N[0]), Math.max(0, N[1]), Math.min(W, N[2]), Math.min(H, N[3])].map(Math.round);
+  // 讓開之後剩不到原本一半（打碼壓到的是整片圖、整塊底色）：量出來的框不能用，只說切到，不給數字
+  const w = o[2] - o[0], h = o[3] - o[1], ok = w >= box[2] / 2 && h >= box[3] / 2;
+  return { cut: ZH.filter((_, s) => m.cut[s]), box: ok ? [o[0], o[1], w, h] : null };
+}
+function redactJob({ file, sec, box, k }) { const f = frameGray(file, sec); return f && redactCut(f.gray, f.W, f.H, box, { k }); }
+
+const SELF = fileURLToPath(import.meta.url), VER = 13;
 function fitJob({ file, secs, box, k }) {
   const f = frameGray(file, secs[0]);
   if (!f) return null;
@@ -227,12 +254,17 @@ function fitJob({ file, secs, box, k }) {
   return markFit(f.gray, f.W, f.H, box, { k, only, also: b.C });
 }
 
+// 121 liveAll(jobs, { cacheFile }) → [{ head, tail, n }]（lib/mark-live.mjs）：同一套快取和子行程
+export const liveAll = (jobs, opt) => runAll(jobs.map((j) => ({ ...j, live: 1 })), (j, f) => ['live', LIVE, ...f, j.box, j.at.map((v) => +v.toFixed(2))], opt);
+export const redactAll = (jobs, opt) => runAll(jobs.map((j) => ({ ...j, redact: 1 })), (j, f) => ['redact', 2, FIT, ...f, j.sec, j.box, +j.k.toFixed(3)], opt);
+export const fitAll = (jobs, opt) => runAll(jobs, (j, f) => [VER, FIT, ...f, j.secs, j.box, +j.k.toFixed(3)], opt);
+
 const mem = new Map();
-export function fitAll(jobs, { cacheFile = null } = {}) {
+function runAll(jobs, sigOf, { cacheFile = null } = {}) {
   if (!jobs.length) return [];
   if (cacheFile && !mem.has(cacheFile)) { try { mem.set(cacheFile, JSON.parse(fs.readFileSync(cacheFile, 'utf8'))); } catch { mem.set(cacheFile, {}); } }
   const db = cacheFile ? mem.get(cacheFile) : {};
-  const keys = jobs.map((j) => { const st = fs.statSync(j.file); return createHash('md5').update(JSON.stringify([VER, FIT, path.basename(j.file), st.size, Math.round(st.mtimeMs), j.secs, j.box, +j.k.toFixed(3)])).digest('hex').slice(0, 16); });
+  const keys = jobs.map((j) => { const st = fs.statSync(j.file); return createHash('md5').update(JSON.stringify(sigOf(j, [path.basename(j.file), st.size, Math.round(st.mtimeMs)]))).digest('hex').slice(0, 16); });
   const todo = jobs.filter((_, i) => !(keys[i] in db)), tk = keys.filter((x) => !(x in db));
   if (todo.length) {
     const r = spawnSync(process.execPath, [SELF, '--jobs'], { input: JSON.stringify(todo), maxBuffer: 1 << 26, encoding: 'utf8' });
@@ -243,7 +275,7 @@ export function fitAll(jobs, { cacheFile = null } = {}) {
   return keys.map((x) => db[x] ?? null);
 }
 
-if (!isMainThread && workerData?.fitJobs) parentPort.postMessage(workerData.fitJobs.map(([i, j]) => [i, fitJob(j)]));
+if (!isMainThread && workerData?.fitJobs) parentPort.postMessage(workerData.fitJobs.map(([i, j]) => [i, j.live ? liveJob(j) : j.redact ? redactJob(j) : fitJob(j)]));
 else if (isMainThread && process.argv[2] === '--jobs' && isMain(import.meta.url)) {
   const jobs = JSON.parse(fs.readFileSync(0, 'utf8')).map((j, i) => [i, j]), n = Math.min(4, jobs.length), out = [];
   await Promise.all([...Array(n)].map((_, w) => new Promise((ok, no) => {

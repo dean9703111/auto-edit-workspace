@@ -159,9 +159,10 @@ export function sanitizeEdit(edit, { videoDur = null, schema = null, keepSounds 
         for (const k of Object.keys(a)) if (!LIMITS.adjustKeys.includes(k)) errors.push(`${where}不能有「${k}」→ 只能寫 ${LIMITS.adjustKeys.join('、')}`);
         if (typeof a.id !== 'string' || !SFX_ADJUST_ID.test(a.id)) { errors.push(`${where}的 id 要指到一顆音效（"s05"、"s05:ding"、"s05:ding:2"、"mood:3"），現在是 ${JSON.stringify(a.id)}`); return; }
         if (a.shift != null && (!isNum(a.shift) || Math.abs(a.shift) > SFX_SHIFT_MAX)) { errors.push(`${where}的 shift 要是 −${SFX_SHIFT_MAX}～+${SFX_SHIFT_MAX} 的秒數，現在是 ${JSON.stringify(a.shift)}`); return; }
+        if (a.off != null && typeof a.off !== 'boolean') { errors.push(`${where}的 off 只能寫 true（不要這一顆），現在是 ${JSON.stringify(a.off)}`); return; }
         const trim = trimOf(a, where, errors, null);
         if (!trim) return;
-        byId.set(a.id, { id: a.id, ...(a.shift ? { shift: r3(a.shift) } : {}), ...trim.o });
+        byId.set(a.id, { id: a.id, ...(a.shift ? { shift: r3(a.shift) } : {}), ...trim.o, ...(a.off ? { off: true } : {}) });
       });
       const list = [...byId.values()].filter((o) => Object.keys(o).length > 1).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       if (list.length) out.sfxAdjust = list;

@@ -460,6 +460,22 @@ test('finish：這輪都沒改 ✖；--no-change 放行；只改第一層、字�
   assert.match(sectionOf(read(w, 'work/feedback/r1.md'), '改了哪幾段'), /^- 字幕：work\/rough\.srt 改了$/m);
 });
 
+test('121 finish：沒點名卻改到動畫檔（plan.json 沒變）→ ⚠ 先還原，並且一起驗證；點名的不報', () => {
+  const go = (segs) => {
+    const p = mk(), c = ctxOf(p), { steps, calls } = stepsOf();
+    V.beginRound(c.P, {}, segs, '金句改短', () => {});
+    editPlan(p, (j) => { seg(j, 's05').slots.text = '小毛病，要改'; });
+    touch(p, 'work/hyperframes/compositions/x-a.html', X1.replace('來賓', '講者'));
+    const log = [];
+    V.finishRound(c.P, {}, (s) => log.push(s), steps);
+    return { log: log.join('\n'), audited: calls.audit.flat() };
+  };
+  const a = go(['s05']);
+  assert.match(a.log, /⚠ 沒點名卻改到動畫檔 1 段：s12 → 使用者沒說要改的先還原/);
+  assert.ok(a.audited.includes('s12'), a.audited.join());
+  assert.doesNotMatch(go(['s05', 's12']).log, /沒點名卻改到動畫檔/);
+});
+
 test('finish：begin 沒寫但改到的段一起驗證；太多段（重對句號）不全量；拿掉的段記下來', () => {
   const p = mk();
   const c = ctxOf(p);

@@ -41,6 +41,18 @@ test('/api/editors：兩個專案的剪輯台都開著時兩邊都列出兩個�
   } finally { await Promise.all(opened.map((ed) => ed.close())); }
 });
 
+test('122 錄音前的預製小專案：名稱帶上單元名，只列其他專案的預製，不和正式的混在一起', async (t) => {
+  const root = tmpDir(t, 'hf-editor-switch-'), opened = [];
+  const open = async (...p) => { const dir = path.join(root, 'projects', ...p); fs.mkdirSync(path.join(dir, 'work'), { recursive: true }); const ed = await startEditor({ flags: { project: dir, template: TEMPLATE }, cwd: root, port: 0 }); opened.push(ed); return ed; };
+  const names = async (ed) => (await (await fetch(new URL('/api/editors', ed.url))).json()).editors.map((e) => `${e.name}${e.current ? '*' : ''}`);
+  try {
+    const a = await open('alpha', '預製'), b = await open('beta', '預製'), c = await open('beta');
+    assert.deepEqual(await names(a), ['alpha（預製）*', 'beta（預製）']);
+    assert.deepEqual(await names(b), ['alpha（預製）', 'beta（預製）*']);
+    assert.deepEqual(await names(c), ['beta*']);
+  } finally { await Promise.all(opened.map((ed) => ed.close())); }
+});
+
 test('四個頁面都載入切換影片的選單，服務供應那支程式', async (t) => {
   const root = tmpDir(t, 'hf-editor-switch-');
   const project = path.join(root, 'projects', 'solo');

@@ -19,7 +19,7 @@ const finalFile = () => path.join(project, 'output', 'final.mp4');
 // 假的子處理程序：照參數判斷是哪一步；overrides 可以換掉某一步的結果
 function fakeRun(overrides = {}) {
   return async (cmd, args, opts = {}) => {
-    const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : 'other';
+    const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : args.includes('screen') ? 'screen' : 'other';
     calls.push(name);
     if (overrides[name]) return overrides[name](args, opts);
     if (name === 'probe') return { code: 0, stdout: 'video\naudio\n', stderr: '' };
@@ -58,7 +58,7 @@ test('輸出：照順序跑完，測試片段從第一張卡開始，整支換�
   await start({ testBuild: (args) => { testArg = args[args.indexOf('--test') + 1]; return { code: 0, stdout: '', stderr: '' }; } });
   assert.equal((await post('/api/export')).status, 200);
   const s = await finished();
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   assert.equal(testArg, '12.5,4');
   assert.equal(s.ok, true);
   assert.equal(s.percent, 100);
@@ -178,7 +178,7 @@ test('按輸出：預先 render 內容相同且做完 → 直接接手，不跑�
   setPrerender({ state: 'done', fingerprint: D.contentFingerprint(editor.ctx.P), size: 9, percent: 100 });
   assert.equal((await post('/api/export')).status, 200);
   const s = await finished();
-  assert.deepEqual(calls, ['build', 'probe', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'probe', 'qc']);
   assert.equal(s.ok, true);
   assert.equal(s.percent, 100);
   assert.equal(fs.readFileSync(finalFile(), 'utf8'), 'pre-video');
@@ -348,6 +348,21 @@ test('輸出選項：頁面選的畫素與字幕傳給流程（render 加 --reso
   await start();
   assert.equal((await post('/api/export', { resolution: '8k', captions: 'maybe' })).status, 200);
   assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'burn' });
+});
+
+test('118 這支影片自己的 setting.json：頁面拿得到要先選好的選項；沒選就照它；頁面選的優先；寫壞了不開始', async () => {
+  const f = path.join(project, 'setting.json');
+  fs.writeFileSync(f, '{ "output": { "captions": "off" } }');
+  await start();
+  assert.deepEqual((await state()).own, { captions: 'off' });
+  assert.equal((await post('/api/export')).status, 200);
+  assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'off' });
+  assert.equal((await post('/api/export', { captions: 'burn' })).status, 200);
+  assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'burn' });
+  fs.writeFileSync(f, '{ "output": { "captions": "no" } }');
+  const r = await post('/api/export');
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).message, /setting\.json 的 output 看不懂/);
 });
 
 test('整體百分比：四步照比重，render 那一步照它的 %，沒有 % 的步驟照時間慢慢上去但不超過那一步；只往上', async () => {
