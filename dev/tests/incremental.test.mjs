@@ -483,7 +483,9 @@ test('實跑：改一段、字幕、音效都只重畫改到的（其他畫面�
   } finally { fs.rmSync(R.root, { recursive: true, force: true }); }
 });
 
-test('實跑：預先 render 跑到一半存檔（局部）→ 不重開、跑完補上，輸出直接接手；改動以外的畫面和整支 render 逐格相同', { skip: realSkip, timeout: 1200000 }, async () => {
+test('實跑：預先 render 跑到一半存檔（局部）→ 不重開、跑完補上，輸出直接接手；改動以外的畫面和整支 render 逐格相同', { skip: realSkip, timeout: 1200000 }, async (t) => {
+  const blocked = (await imp('lib/deliver.mjs')).prerenderBlocked({ project: os.tmpdir() });
+  if (blocked) { t.skip(`這台電腦現在不會跑預先 render：${blocked}`); return; }
   const R = realProject();
   const preState = () => { try { return JSON.parse(fs.readFileSync(path.join(R.work, 'final-prerender.json'), 'utf8')); } catch { return null; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
