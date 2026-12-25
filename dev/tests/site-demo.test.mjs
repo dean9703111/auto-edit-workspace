@@ -56,7 +56,24 @@ test('示範：官網組好後頁面只用相對路徑，有接模擬層，工�
   }
   for (const f of ['demo-api.js', 'demo-core.mjs', 'storyboard-md.mjs', 'cuts.js', 'storyboard.js', 'project-switch.js', 'project-switch.mjs', 'editor.css', 'main.mp4', 'cuts.md', 'storyboard.md', 'options.json']) assert.ok(fs.existsSync(path.join(site, 'demo', f)), f);
   assert.ok(!fs.existsSync(path.join(site, 'shared/template/tools')), 'tools 不上網站');
+  const home = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
+  const faq = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'].find((n) => n['@type'] === 'FAQPage');
+  assert.equal(faq.mainEntity.length, home.match(/<details><summary><h3>/g).length, '常見問題的結構化資料要和頁面上的題數一樣');
+  for (const q of faq.mainEntity) assert.ok(q.name && q.acceptedAnswer.text && !/[<>]/.test(q.name), `常見問題「${q.name}」沒轉好`);
+  assert.match(fs.readFileSync(path.join(site, 'llms-full.txt'), 'utf8'), /# PROMPTS|開始之前/);
   const options = JSON.parse(fs.readFileSync(path.join(site, 'demo/options.json'), 'utf8'));
   for (const i of options.scenes.flatMap((g) => g.items)) if (i.preview) assert.ok(fs.existsSync(path.join(site, 'shared/template/preview', i.preview)), `範例 ${i.preview} 不在網站上`);
   fs.rmSync(out, { recursive: true, force: true });
+});
+
+test('官網首頁的字都在字體子集裡（少一個字，訪客就要多下載 5 MB 的完整字體）', () => {
+  const site = path.join(ROOT, 'dev', 'site');
+  const css = fs.readFileSync(path.join(site, 'fonts.css'), 'utf8');
+  const covered = new Set();
+  for (const [, file, ranges] of css.matchAll(/url\("(fonts\/[^"]+)"\)[^}]*unicode-range: ([^;]+);/g)) {
+    assert.ok(fs.existsSync(path.join(site, file)), `${file} 不見了`);
+    for (const r of ranges.split(',')) { const [a, b = a] = r.trim().slice(2).split('-').map((x) => parseInt(x, 16)); for (let c = a; c <= b; c++) covered.add(c); }
+  }
+  const missing = [...new Set(fs.readFileSync(path.join(site, 'index.html'), 'utf8').match(/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/g))].filter((c) => !covered.has(c.codePointAt(0)));
+  assert.deepEqual(missing, [], `首頁有子集沒有的字 → node dev/tools/site-font.mjs`);
 });
