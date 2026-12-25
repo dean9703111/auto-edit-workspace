@@ -17,10 +17,13 @@ import { spawnP } from './proc.mjs';
 
 const SHARED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const SECTION_KEY = 'sectionChapters';
+export const PRE_DIR = '預製';   // 122 還沒錄音先做的動畫放在 <專案>/預製/（lib/pre.mjs）
+export const PRE_NOTE = '預製';  // 套進正式 plan.json 的段記在 note：合併分鏡草稿時留著、分章寫草稿時跳過
+export const isPre = (s) => !!s?.design && s.note === PRE_NOTE;
 
 export function sectionChaptersOn(projectDir, sharedDir = SHARED) {
   const list = readSettings(sharedDir).data[SECTION_KEY];
-  const name = path.basename(path.resolve(String(projectDir)));
+  const dir = path.resolve(String(projectDir)), name = path.basename(path.basename(dir) === PRE_DIR ? path.dirname(dir) : dir);   // 122 專案底下的 預製/ 跟著專案
   return Array.isArray(list) && list.some((p) => typeof p === 'string' && p && name.startsWith(p));
 }
 

@@ -28,6 +28,7 @@
 //   outroClip(outro, len, finalDur)／outroLine(outro, clip) → 結尾配樂的起播點與報告行（finalDur＝含片尾卡的總長）
 //   子母畫面片段 pipPieces[] 帶 enter（fly／fade／none）、exit（layer／fade／none）、exitDur、slideFrom（接上一段時從哪滑過來）；擦入擦出 wipeIn／wipeOut、preroll／postroll；media 疊化 xfade
 
+import { captionTextFindings } from './caption-text.mjs';
 import { HAND } from './hand-hold.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -622,6 +623,7 @@ export function resolvePlan({ plan, cues, videoDur, lib, outDir, sfxDir, project
   const avoidSet = new Set((Array.isArray(avoid) ? avoid : []).map((a) => findScene(scenes, a)?.key || a));
   if (plan.scenes !== undefined && !Array.isArray(plan.scenes)) { errors.push('scenes 要寫成陣列'); return { items: [], errors, warnings, globals: {} }; }
   // 量完講者框還沒排段落：--check 照樣檢查 frame、speakerBox（build 才要求要有段落）
+  warnings.push(...captionTextFindings(cues, lib.wording).map((m) => `字幕用字：${m}`));   // 121
   if (plan.scenes === undefined) warnings.push('還沒排段落（plan.json 沒有 scenes）→ 跑 build.mjs --scaffold 拿分鏡素材，照它寫 scenes');
 
   const ids = new Set();
@@ -1392,7 +1394,7 @@ function segmentContent({ timed, cues, icons, consts, chapters, badgeOn, tm, C, 
       const pipAt = (t) => it.pipPieces.some((p) => t >= p.s - 1e-6 && t < p.e);
       // 096：上一段（動畫、字卡）的退場和這段重疊到幾秒（錄影接錄影不算：前一支不會蓋住紅框）
       const before = timed.find((x) => x.seamTo === it.id && x.type !== 'media' && x.end - it.start >= 0.1 - 1e-6);
-      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, seamIn: before ? { id: before.id, end: before.end } : null, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
+      it.mediaReport = validateMedia(it, { cues, tm, pipAt, icons, steps, canvas: C, badge: secBadgeFor(it), frame: screenFrame, screenBg, seamIn: before ? { id: before.id, end: before.end } : null, xout: timed.find((x) => x.xfade && it.seamTo === x.id)?.start ?? null, waitLead: it.seg.sfxExtra === false ? WAIT.lead : waitLead, err: (m) => it.errors.push(`${it.where} ${m}`), warn: (m) => it.warnings.push(`${it.where} ${m}`) });
     } else if (it.type === 'custom') {
       // 情境動畫綁句：x-*.html 裡的 P.at('#N…') 預先算成完成影片秒數（specs/contracts/cues.md §3）
       it.cueRefs = {};
@@ -2573,7 +2575,11 @@ export function formatReport(res, { videoDur, tail = [] } = {}) {
   }
   const fits = res.items.filter((x) => x.media?.fits?.length), still = res.items.filter((x) => x.media?.still);
   const kept = res.items.filter((x) => x.media?.kept?.length);
+  const lives = res.items.filter((x) => x.media?.lives?.length);
+  if (lives.length) lines.push(`紅框對畫面 ${lives.reduce((n, x) => n + x.media.lives.length, 0)} 次（畫面換好才畫、換掉或疊化前收完）：${lives.map((x) => `${x.id} ${x.media.lives.map((v) => `第 ${v.i + 1} 框${v.why}`).join('、')}`).join('；')}`);
   if (kept.length) lines.push(`紅框收進畫面裡 ${kept.reduce((n, x) => n + x.media.kept.length, 0)} 個（本來貼到或超出錄影邊）：${kept.map((x) => `${x.id} ${x.media.kept.join('、')}`).join('；')}`);
+  const over = res.items.filter((x) => x.media?.over?.length);
+  if (over.length) lines.push(`紅框寫了 "fit": false、線上壓到東西 ${over.reduce((n, x) => n + x.media.over.length, 0)} 個：${over.map((x) => `${x.id} 第 ${x.media.over.map((v) => v + 1).join('、')} 框`).join('；')} → 看 qc.mjs marks 的總表：是滑鼠游標就沒事，不是就拿掉 "fit": false`);
   if (fits.length) lines.push(`紅框自動貼齊 ${fits.reduce((n, x) => n + x.media.fits.length, 0)} 個（壓到字、貼太緊的往外或往內移到留白均勻）：${fits.map((x) => `${x.id} 第 ${x.media.fits.map((v) => v.i + 1).join('、')} 框`).join('；')}`);
   if (still.length) lines.push(`推近不到 1.25 倍，改成全畫面不動（看不出變大、只會晃）：${still.map((x) => x.id).join('、')}`);
   if (res.holds?.length) lines.push(`換章前自動定格 ${res.holds.length} 處（講完有伸手、扶眼鏡這類大動作，停在講完那一格到章節卡蓋滿）：${res.holds.map((x) => x.id).join('、')}`);

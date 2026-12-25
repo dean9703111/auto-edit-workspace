@@ -1,6 +1,6 @@
 ---
 name: auto-edit-longform
-description: 長片總指揮：判斷 projects/<專案> 做到哪一步、第一次開工填開工決策表、把工作交給對應的階段 Skill、維護 work/製作進度.md 的階段表與停點紀錄；開新專案、分類素材、從長片切短片照 references/ 的 new-project.md、sort-assets.md、shorts.md 做。當使用者說「用 auto-edit-longform 剪 projects/X」「剪這支影片」「繼續」「繼續 projects/X」「下一集」「做到哪了」「剪成短影片」「做直式」「開一個新專案 <名稱>」「分類素材」「從這支長片切短片」「切 Shorts」時使用。只做單一階段（只剪乾淨、只換主色、只開剪輯台）時不要用，直接用那個階段的 Skill（auto-edit-rough、auto-edit-style、auto-edit-review）。
+description: 長片總指揮：判斷 projects/<專案> 做到哪一步、第一次開工填開工決策表、把工作交給對應的階段 Skill、維護 work/製作進度.md 的階段表與停點紀錄；開新專案、分類素材、從長片切短片、錄音前先做旁白動畫照 references/ 的 new-project.md、sort-assets.md、shorts.md、pre-design.md 做。當使用者說「用 auto-edit-longform 剪 projects/X」「剪這支影片」「繼續」「繼續 projects/X」「下一集」「做到哪了」「剪成短影片」「做直式」「開一個新專案 <名稱>」「分類素材」「從這支長片切短片」「切 Shorts」「還沒錄音，先把旁白的動畫做好」「講稿改了，更新預製的動畫」「套用預製的動畫」時使用。只做單一階段（只剪乾淨、只換主色、只開剪輯台）時不要用，直接用那個階段的 Skill（auto-edit-rough、auto-edit-style、auto-edit-review）。
 version: 0.2.0
 ---
 # 總指揮：做到哪、交給誰
@@ -18,6 +18,7 @@ version: 0.2.0
 | 沒指定專案 | 列出 `projects/` 底下的專案，問要處理哪一個 |
 | `assets/camera/`、`assets/voice/` 都是空的，專案裡有散落的素材 | 先照 `references/sort-assets.md` 分類 |
 | 專案裡沒有散落的素材，步驟 1 的 `status.mjs` 印「開新專案（還沒有主軌素材）」（`assets/screen/` 有邊錄邊講的錄影就不會印，照常往下做） | 照 `references/new-project.md` 第 2 點告訴使用者放什麼，最後一行 `→ 下一步：素材放好後說「剪乾淨」` |
+| 還沒有錄音，使用者要先做旁白的動畫；或 `status.mjs` 印「預製動畫：…」 | 照 `references/pre-design.md` |
 | 使用者只問「做到哪了」 | 步驟 1 回報就好 |
 
 ## 步驟
@@ -81,5 +82,6 @@ status 和實際檔案不符時以產物為準，判斷表在 `references/progre
 - `references/new-project.md`：使用者說「開一個新專案」，或還沒有任何素材時才讀。
 - `references/sort-assets.md`：使用者說「分類素材」，或素材散落在專案裡時才讀。
 - `references/shorts.md`：使用者說「從這支長片切短片」「切 Shorts」時才讀（照它做）。
+- `references/pre-design.md`：還沒錄音要先做旁白的動畫，或 status 印「預製動畫：…」時才讀（照它做）。
 - `references/progress-template.md`：status 和實際檔案不符、要以產物判斷階段時才讀。
 - `references/subagents.md`：要派子代理、或想知道子代理能寫哪些檔、能跑哪些指令時才讀。

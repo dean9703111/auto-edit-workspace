@@ -72,6 +72,9 @@
  *   字級比範例小   custom 的元素（id／class 去掉前綴對回範例）字級比範例小（sc-tNN、style、<style> 的 font-size）：字放不下要縮文案或加寬容器
  *   綁句對不上     custom 的 P.at('#N')、P.at('#N@詞') 那一拍出現的字（站名、項目），在這段的另一句才講到（數字、英文整個詞比，中文取 2–4 字；刪除線、底線、位移不算出現；找不到不報）
  *   畫面沒有變化   custom 段裡連續 > 6 秒沒有任何動作（進場、點亮、焦點切換、描線、數字變化、位移都算動作），而那段時間有字幕句在講
+ *   主角讓位       121：custom 段裡大元素（≥ 90×90）停好之後又移開 ≥ 40px，讓位給接著進場的東西（移開那一刻畫面上沒有別的，標題不算）→ 一進場就放在最後的位置；故事要它走過去的加 data-allow-move
+ *   卡片長高       121：寬 ≥ 200 的卡在進場之後又變高 ≥ 40px → 一開始就是最後的大小，每一列的格子先在
+ *   閃一下就不見   121：有 8 個字以上的東西，從出來到收掉 < 1.5 秒 → 留在畫面上，下一組排旁邊
  *   沒有動畫分鏡   這段的拍點正本沒有「#### 動畫分鏡 <段 id>」表（模板段照 plan.json 產生；內容設計動畫、手改過的模板段在 work/designs/<段 id>.md；拍型照 shared/template/BEATS.md §3）
  *   分鏡用了沒做的動作 分鏡「動態」欄寫了某個動作，custom 檔裡沒有對應的 P.*（例：寫「漣漪」卻沒有 P.ripple）
  *   分鏡沒寫的動作 custom 檔裡有 P.spot／P.dim／P.idle／P.cam，分鏡表一拍都沒寫聚焦、退焦、漂浮、鏡頭（多半是範例沒改到的殘留）
@@ -124,7 +127,7 @@ import { createHash } from 'node:crypto';
 import { groupWarnings, runCount } from './lib/flow.mjs';
 import { contactSheet, poolOn } from './lib/raster.mjs';
 import { FULL, gateCheck, pickItems, sampleTimes, layoutOf, pipOnAt, speakerWarnOf, judgeSample, mergeFindings, formatFinding, customDuration, fmtT, CANVAS, portraitPlan,
-  judgeLayout, judgeMotion, stillTimes, cueFindings, motionUnits, busySpans, cueTextFindings, atNames, staticFindings, floorFindings, fontShrinkFindings, rootSelectorFindings,
+  judgeLayout, judgeMotion, steadyFindings, stillTimes, cueFindings, motionUnits, busySpans, cueTextFindings, atNames, staticFindings, floorFindings, fontShrinkFindings, rootSelectorFindings,
   judgeFeedback, matteGlyphFindings, bindLateFindings, judgeEdges, EDGE } from './lib/audit-rules.mjs';
 import { matteKindOf, matteFrontOf } from './lib/matte.mjs';
 import { templateFor, formatReport as checkTable } from './lib/plan.mjs';
@@ -523,6 +526,7 @@ export async function audit(flags, { log = console.log } = {}) {
     motion.push(...cueTextFindings(motions.get(it.id), { item: it, cuesOut: res.cuesOut || [], names: atN }));
     motion.push(...bindLateFindings(motions.get(it.id), { item: it, cuesOut: res.cuesOut || [], names: atN }));   // 055 N7
     motion.push(...staticFindings(motions.get(it.id), { item: it, cuesOut: res.cuesOut || [] }));
+    motion.push(...steadyFindings(motions.get(it.id), { item: it }));   // 121 主角讓位、卡片長高、閃一下就不見
     // 分鏡對齊：這段拍點正本的「#### 動畫分鏡 <段 id>」表和檔裡的 P.at 逐拍比（cli-003 §2.3d）。032 B6：只讀正本——
     // 模板段照 plan.json 的 slots 產生、手寫段讀 work/designs/<段>.md；不讀 storyboard.md（那是副本）、不比修改時間。手改模板段第一次被發現就建鏡位腳本
     const bs = it.seg ? beatSourceOf(P, it.seg, { seed: true }) : { owner: 'none', file: null, sheet: null, list: null };

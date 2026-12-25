@@ -41,6 +41,7 @@
  *   node shared/template/tools/status.mjs --prefs-drop "2"       把「照做」的第 2 條拿掉（使用者說不要了）。
  *   node shared/template/tools/status.mjs --project projects/<專案> --summary
  *       驗 work/摘要.md（影片摘要：300 字內，一到兩句描述＋2–6 個列點；初剪完成後 AI 寫，生成這一集的背景圖時參考）。印 ✓ 或 ✖ 與怎麼改。
+ *   node shared/template/tools/status.mjs --wording "身份=身分"      字幕用字表（寫進 shared/setting.json 的 wording）：之後字幕出現左邊那個寫法，build --check 就 ⚠；拿掉寫 "身份="
  *   node shared/template/tools/status.mjs --agents 6
  *       子代理一次最多派幾個（1–16，預設 10；不用 --project）：寫進 shared/setting.json，之後工具印的派工那一行都照這個數字。
  *       使用者說「子代理一次派 6 個」「子代理只能開 2 個」時跑；1＝一次只派一個。
@@ -66,7 +67,7 @@
  * --json：只印一個 JSON（project、stage、at、skill、next、cmd、cmds、dispatch、nextStop、waiting、stopLine、after、needEditor、round、job、camera、feedback、evidence、format、formatSource、speaker、summary；
  * cmd＝cmds 的第一條，沒有指令時是 null；dispatch＝{ note, msgs }（派工的說明與那幾則訊息），沒有要派工時是 null；speaker＝set／off／unset／bad；
  * summary＝work/摘要.md 的檢查（和文字模式「摘要：⚠ …」同一個判斷）：還沒有初剪（work/rough.srt）是 null，否則 { state: ok／none／bad, chars, errors, line }，line＝那一行 ⚠（ok 時是 null））。
- * --said（舊寫法 --say 也收）。--mark、--init、--timeline、--summary、--prefs、--prefs-add、--prefs-skip、--prefs-drop、--agents、--section-chapters、--tmp 一次只能用一個。
+ * --said（舊寫法 --say 也收）。--mark、--init、--timeline、--summary、--prefs、--prefs-add、--prefs-skip、--prefs-drop、--agents、--wording、--section-chapters、--tmp 一次只能用一個。
  * --project：同 build.mjs。
  */
 import fs from 'node:fs';
@@ -80,7 +81,9 @@ import { resolveFormat, formatLine, formatErrors, probeDims, canvasOf } from './
 import { pendingRevisions, storyboardByVersions, nextRound, openRound } from './versions.mjs';
 import { readSpeaker, SET_CMD } from './lib/speaker.mjs';
 import { agentLimit, saveAgentLimit, SETTINGS_FILE } from './lib/agents.mjs';
+import { saveWording } from './lib/caption-text.mjs';
 import { saveSectionChapters } from './lib/section-chapters.mjs';
+import { preInfo } from './lib/pre.mjs';
 import { saveTmp, tmpApplied, tmpWarnLine } from './lib/tmp.mjs';
 import { readSummary, SUMMARY_MAX } from './lib/summary.mjs';
 import { ensureProgress, setFact, appendStop, progressFile, STOP_STATES, readSteps, stepChanged } from './lib/progress.mjs';
@@ -478,10 +481,13 @@ export function projectStatus(project) {
   if (steps['map-merge']) mapOk = !!steps['map-merge'].passed && partKeys.every((k) => changedSince('map-merge', `work/drafts/${k}.map.md`) === false);
   else try { const st = JSON.parse(fs.readFileSync(W('drafts', '_map.json'), 'utf8')); mapOk = !!st.passed && partKeys.every((k) => (stat(W('drafts', `${k}.map.md`))?.mtimeMs ?? Infinity) <= (stat(W('drafts', '_map.json'))?.mtimeMs ?? 0) + NEWER); } catch { mapOk = false; }
   const list8 = (a) => `${a.slice(0, 8).join('、')}${a.length > 8 ? '…' : ''}`;
+  const pre = has(W('rough.srt')) ? preInfo(project) : null, preTodo = !!pre && pre.done > 0 && !pre.applied;
   const s9 = camera && !logged('② 構圖') && !boxed && !pack
     ? { at: '剪好看／停點 ② 構圖（構圖台還沒給使用者看）', skill: 'auto-edit-storyboard 步驟 3', next: '量構圖、開構圖台、記停點 ②，一條指令做完；把它印的回報段（構圖台網址、建議那一行、work/look-preview.jpg）貼給使用者，停下來', stop: '② 構圖', cmds: [framing] }
     : camera && !boxed
       ? { at: '剪好看／② 通過，量講者框', skill: 'auto-edit-storyboard 步驟 4', next: '量講者框、產生分鏡素材，一條指令做完（瘦臉過期會先重跑；印「還在跑」就再跑同一條）', stop: '③ 分鏡表', cmds: [framingDone] }
+      : preTodo
+        ? { at: `剪好看／套用預製動畫（做好 ${pre.done} 段）`, skill: 'auto-edit-longform 的 references/pre-design.md「錄完之後」', next: '把還沒錄音就做好的動畫照字換到正式的字幕，套進 plan.json；印的 ⚠（字變了、沒帶過去）寫進回報', stop: '③ 分鏡表', cmds: [tool('pre.mjs apply')] }
       : !pack
         ? { at: camera ? '剪好看／產生分鏡素材' : '剪好看／產生分鏡素材（沒有講者：跳過 ② 構圖和講者框）', skill: 'auto-edit-storyboard 步驟 4', next: '產生 work/分鏡素材/（共用.md、語意.md、每章一份 chNN.md）', stop: '③ 分鏡表', cmds: [scaffold] }
         : mapFlow && mapMissing.length
@@ -766,10 +772,10 @@ export function prefsDrop(root, arg) {
 }
 
 const SUMMARY_HOW = `讀 work/rough.srt，寫 ${SUMMARY_MAX} 字內的影片摘要（一到兩句描述＋2–6 個列點；格式見 .agents/skills/auto-edit-rough/SKILL.md 步驟 3）`;
-const VALUE_FLAGS = ['project', 'mark', 'state', 'said', 'say', 'back', 'format', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'section-chapters', 'tmp', 'tmp-image'];
+const VALUE_FLAGS = ['project', 'mark', 'state', 'said', 'say', 'back', 'format', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'wording', 'section-chapters', 'tmp', 'tmp-image'];
 const BOOL_FLAGS = ['help', 'json', 'timeline', 'init', 'prefs', 'summary'];
 // 一次只能做一件（--state、--said、--back 跟著 --mark；--format 跟著 --init；--json、--project 是修飾）
-const MODES = ['mark', 'init', 'timeline', 'summary', 'prefs', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'section-chapters', 'tmp'];
+const MODES = ['mark', 'init', 'timeline', 'summary', 'prefs', 'prefs-add', 'prefs-skip', 'prefs-drop', 'agents', 'wording', 'section-chapters', 'tmp'];
 export function parseFlags(argv) {
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -835,6 +841,7 @@ async function cli() {
   if (flags.help) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, '')); return 0; }
   const root = path.resolve(HERE, '..', '..', '..');
   // 子代理一次最多派幾個：不看專案
+  if (flags.wording != null) { const w = saveWording(path.join(root, 'shared'), flags.wording); console.log(`✓ 字幕用字表（shared/${SETTINGS_FILE} 的 wording）：${Object.entries(w).map(([b, g]) => `${b}→${g}`).join('、') || '空的'}`); return 0; }
   if (flags.agents != null) { const r = saveAgentLimit(path.join(root, 'shared'), flags.agents); console.log(`✓ 子代理一次最多派 ${r.n} 個（寫進 shared/${SETTINGS_FILE}；之後工具印的派工那一行都照這個數字）`); return 0; }
   if (flags['section-chapters'] != null) {
     const { list } = saveSectionChapters(path.join(root, 'shared'), flags['section-chapters']);
@@ -909,8 +916,10 @@ async function cli() {
     : sp.state === 'bad' ? `講者：⚠ shared/setting.json ${sp.error} → ${SET_CMD}` : null;
   const pf = readPrefs(root), pfPend = pendingPrefs(root, pf).length;
   const pfLine = pfPend ? `偏好：⚠ 有 ${pfPend} 條「以後都…」還沒問使用者（照做 ${pf.keep.length} 條）→ 回報時問他，指令：${PREFS_CMD} --prefs` : pf.keep.length ? `偏好：${pf.keep.length} 條（shared/偏好.md；寫分鏡、改段落前先讀）` : null;
+  const pi = preInfo(project);
+  const piLine = pi && !pi.applied ? `預製動畫：做好 ${pi.done}／${pi.total} 段${pi.stale ? `；⚠ 講稿在那之後改過 → node shared/template/tools/pre.mjs check --project ${label}` : ''}（剪乾淨之後會提醒套用）` : null;
   const asLine = await assetsLine(project, label), skLine = await skillsLine(root), tmpLine = tmpWarnLine(tmpApplied());
-  for (const l of [formatLine(fmt), `專案：${label}`, `目前在：${s.at}`, `Skill：${s.skill}`, `下一個停點：${s.nextStop}`, `待回覆停點：${s.waiting.length ? s.waiting.join('、') : '無'}`, `下一輪回饋編號：${s.feedback}`, `依據：${s.evidence.join('；')}`, ...(spLine ? [spLine] : []), ...(smLine ? [smLine] : []), ...(pfLine ? [pfLine] : []), ...(asLine ? [asLine] : []), ...(skLine ? [skLine] : []), ...(tmpLine ? [tmpLine] : []), ...actionLines(s)]) console.log(l);
+  for (const l of [formatLine(fmt), `專案：${label}`, `目前在：${s.at}`, `Skill：${s.skill}`, `下一個停點：${s.nextStop}`, `待回覆停點：${s.waiting.length ? s.waiting.join('、') : '無'}`, `下一輪回饋編號：${s.feedback}`, `依據：${s.evidence.join('；')}`, ...(spLine ? [spLine] : []), ...(smLine ? [smLine] : []), ...(pfLine ? [pfLine] : []), ...(asLine ? [asLine] : []), ...(piLine ? [piLine] : []), ...(skLine ? [skLine] : []), ...(tmpLine ? [tmpLine] : []), ...actionLines(s)]) console.log(l);
   return 0;
 }
 

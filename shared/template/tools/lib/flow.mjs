@@ -9,7 +9,7 @@ import { textWidth, parseTime, cueSeconds, wordTime } from './time.mjs';
 import { ICON_ALIAS } from './icon-alias.mjs';
 import { probeDuration } from './ff.mjs';
 import { canvasOf, resolveFormat } from './canvas.mjs';
-import { sectionChaptersOn, sectionsAsChapters, cardTitle } from './section-chapters.mjs';
+import { sectionChaptersOn, sectionsAsChapters, cardTitle, isPre } from './section-chapters.mjs';
 import { alignOutline, scriptOutline, splitParts, renderCommon, renderSnippets, renderPart, renderSemantic, designTarget, designTargetOf, designEligible, designCap, semanticTypes, situationRows } from './scaffold.mjs';
 import { readPrefs } from './prefs.mjs';
 import { agentLimit } from './agents.mjs';
@@ -245,7 +245,11 @@ export function runScaffold(P, flags, { loadLib, slotSummary, voiceOnlyOf }) {
   fs.writeFileSync(path.join(dir, SPEC_FILE), renderSnippets(input));
   try { fs.unlinkSync(path.join(dir, '寫法.md')); } catch { /* 舊版的檔，沒有就算了 */ }
   fs.writeFileSync(path.join(dir, '語意.md'), renderSemantic(input));
-  for (const part of parts) fs.writeFileSync(path.join(dir, `${part.key}.md`), renderPart(part, input));
+  // 122 預製動畫已經套進 plan.json 的句子：分章的人不用再排
+  const pre = (plan.scenes || []).filter(isPre);
+  const preNote = pre.length ? `\n## 已經有動畫的句子（預製，不用寫地圖和草稿）\n\n${pre.map((s) => `- ${s.from}–${s.to}：${s.id}，${s.story?.say || ''}`).join('\n')}\n` : '';
+  if (preNote) fs.appendFileSync(path.join(dir, '語意.md'), preNote);
+  for (const part of parts) fs.writeFileSync(path.join(dir, `${part.key}.md`), renderPart(part, input) + preNote);
   const sections = headings.filter((x) => x.level === 3).map((x) => ({ at: `#${x.n}`, name: shortSection(sectionChapters ? cardTitle(x.title).split('：')[0] : x.title) }));
   // semanticMap：這一包走語意地圖（specs/024：第一回合地圖 → --map-merge 全片校正 → 第二回合草稿）；舊的包沒有這個欄位，照舊直接寫草稿
   fs.writeFileSync(path.join(dir, 'index.json'), `${JSON.stringify({ parts, sections, videoDur, hasCamera, semanticMap: true }, null, 2)}\n`);
@@ -950,7 +954,7 @@ function canvasNote(seg, item, plan = {}) {
   const badge = it.badgeBox ? `右上角小節角標 x ${Math.round(it.badgeBox[0])}–${Math.round(it.badgeBox[2])}、y ${Math.round(it.badgeBox[1])}–${Math.round(it.badgeBox[3])}` : '';
   // 061 錄影畫面框（out.frame＝[x, y, w, h]）：錄影放在框裡，告訴設計師框在哪
   const fr = Array.isArray(it.frame) ? `內容用滿 x 120–1800、y 40–900（這一集的錄影放在錄影畫面框 x ${it.frame[0]}–${it.frame[0] + it.frame[2]}、y ${it.frame[1]}–${it.frame[1] + it.frame[3]} 裡，框外是主題背景）` : '內容用滿 x 120–1800、y 40–900，左右和縮到 87% 的螢幕錄影對齊（錄影在 x 125–1796、y 0–940）';
-  if (it.wide) return `## 畫布：全螢幕（這段沒有講者）\n\n${fr}，接到錄影不會跳。不用留小視窗；撐開整個寬度，不要擠在左邊。\n\n不能碰：y ≥ 920（字幕）${badge ? `、${badge}（這個角落空著，別的元素離它至少 16）` : ''}。底是純色，沒有背景圖。`;
+  if (it.wide) return `## 畫布：全螢幕（這段沒有講者）\n\n${fr}，接到錄影不會跳。不用留小視窗；撐開整個寬度，不要擠在左邊。\n\n舞台預設是給有小視窗的段用的，先改成 \`top: 192px; width: 1680px\`（height 708 不動）：內容就在右上角標和字幕的正中間。要更高就往上加、下緣留在 y 900；連著播的段用一樣的舞台。\n\n不能碰：y ≥ 920（字幕）${badge ? `、${badge}（這個角落空著，別的元素離它至少 16）` : ''}。底是純色，沒有背景圖。`;
   const [zx0, zy0, zx1, zy1] = canvasOf('landscape').pip.zone, pz = `x ${zx0}–${zx1}、y ${zy0}–${zy1}`;
   return `## 畫布：右下有講者小視窗\n\n主內容 x 120–1300、y 192–900（舞台已經擺好，裡面自動上下置中）。不能碰：小視窗 ${pz}；y ≥ 920（字幕）${badge ? `、${badge}` : ''}。`;
 }
@@ -1169,13 +1173,19 @@ function mergeRun(P, flags, deps) {
   }
   // 分鏡表套回、剪輯台、回饋輪的改動都只在 plan.json，草稿沒有：段落在上次合併之後改過，再合併就會蓋掉
   const mergedFile = path.join(dir, '_merged.json');
-  if (Array.isArray(plan.scenes) && plan.scenes.length && !flags.force && readJson(mergedFile)?.scenesHash !== sha(JSON.stringify(plan.scenes))) {
+  if (Array.isArray(plan.scenes) && plan.scenes.some((s) => !isPre(s) && s.scene !== 'chapter') && !flags.force && readJson(mergedFile)?.scenesHash !== sha(JSON.stringify(plan.scenes))) {
     console.log('✖ plan.json 的段落在上次合併之後改過（分鏡表套回、剪輯台、回饋輪的改動都只在 plan.json，草稿沒有）→ 再合併會把這些改動蓋掉。要改段落就改 plan.json；確定不要那些改動才加 --force（會先備份）');
     return 1;
   }
   // 邊錄邊講的螢幕錄影（work/screen-sync.json，media.mjs screen-sync 算好的 sync01…）：草稿不排，合併時照帶進來，不用另外 --write-plan
   const syncSegs = (readJson(path.join(P.project, 'work', 'screen-sync.json'))?.segments || []).filter((x) => /^sync\d+$/.test(x?.id || ''));
-  plan.scenes = [...segs.filter((x) => !/^sync\d+$/.test(x?.id || '')), ...syncSegs];
+  // 122 預製動畫（還沒錄音就做好、pre.mjs apply 套進來的）：草稿不排，合併時留著；草稿又排到同一句的略過
+  const pre = (plan.scenes || []).filter(isPre), hit = (s) => pre.find((p) => cueOf(s) >= cueOf(p) && cueOf(s) < Number(String(p.to).match(/^#(\d+)/)?.[1] ?? 0) + (/^#\d+e/.test(p.to) ? 1 : 0));
+  const double = segs.filter((s) => s.scene !== 'chapter' && hit(s));
+  for (const s of double) warns.push(`${s.id} 和預製動畫 ${hit(s).id} 是同一句，用預製的`);
+  if (pre.length) console.log(`預製動畫 ${pre.length} 段留在 plan.json`);
+  plan.scenes = [...segs.filter((x) => !/^sync\d+$/.test(x?.id || '') && !double.includes(x)), ...syncSegs, ...pre];
+  if (pre.length) plan.scenes.sort((a, b) => cueOf(a) - cueOf(b));
   if (syncSegs.length) console.log(`邊錄邊講的螢幕錄影 ${syncSegs.length} 段（work/screen-sync.json）一起放進 plan.json`);
   const idx = readJson(path.join(packDir(P), 'index.json'));
   if (idx?.sections?.length && plan.sections === undefined) plan.sections = idx.sections;

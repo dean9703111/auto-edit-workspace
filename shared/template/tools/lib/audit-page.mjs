@@ -513,6 +513,30 @@ export function collectMotionInPage({ hostId, compId }) {
     if (typeof s0.clipPath === 'string' && /100%/.test(s0.clipPath) && /^inset\(\s*0%?\s+0%?\s+0%?\s+0%?\s*\)$/.test(String(v.clipPath || ''))) return 'enter';
     return 'change';
   };
+  // 121 位移、長高：記住每個元素上一次停在哪（tl.to 沒寫起點），回傳這次移動幾 px、高度從多少變多少
+  const last = new Map();
+  const travel = (el, s0, v) => {
+    const st = last.get(el) || { x: 0, y: 0, left: el.offsetLeft || 0, top: el.offsetTop || 0, h: el.offsetHeight || 0 };
+    const pick = (k, pk, size) => {
+      const a = num(s0[k]), b = num(v[k]), pa = num(s0[pk]), pb = num(v[pk]);
+      const from = Number.isFinite(a) ? a : Number.isFinite(pa) ? pa * size / 100 : st[k];
+      const to = Number.isFinite(b) ? b : Number.isFinite(pb) ? pb * size / 100 : from;
+      st[k] = to;
+      return to - from;
+    };
+    const edge = (k) => {
+      const b = num(v[k]);
+      if (!Number.isFinite(b) || /%$/.test(String(v[k]))) return 0;
+      const a = num(s0[k]), d = b - (Number.isFinite(a) ? a : st[k]);
+      st[k] = b;
+      return d;
+    };
+    const mv = [pick('x', 'xPercent', el.offsetWidth || 0) + edge('left'), pick('y', 'yPercent', el.offsetHeight || 0) + edge('top')];
+    const h1 = num(v.height), h0 = Number.isFinite(num(s0.height)) ? num(s0.height) : st.h;
+    if (Number.isFinite(h1) && !/%$/.test(String(v.height))) st.h = h1;
+    last.set(el, st);
+    return { mv: [r3(mv[0]), r3(mv[1])], hh: Number.isFinite(h1) && !/%$/.test(String(v.height)) ? [r3(h0), r3(h1)] : null };
+  };
   const tweens = [];
   let kids = [];
   try { kids = tl.getChildren(true, true, false); } catch { kids = []; }
@@ -538,12 +562,15 @@ export function collectMotionInPage({ hostId, compId }) {
     const sc0 = sc(start0), sc1 = sc(v);
     const grow = sc0.length > 0 && Math.min(...sc0) <= 0.01 && (!sc1.length || Math.min(...sc1) > 0.01);
     const up = Number.isFinite(o0) && Number.isFinite(o1) ? o1 > o0 + 1e-3 : kind === 'enter' || kind === 'draw' || grow;
-    tweens.push({ start: r3(s), end: r3(e), kind, up, call: dat && dat.sc ? dat.sc : raw0, role: dat && dat.role ? dat.role : null, fn: dat && dat.fn ? dat.fn : null, targets: targets.map((t) => {
+    const oEnd = num(v.opacity ?? v.autoAlpha);
+    tweens.push({ start: r3(s), end: r3(e), kind, up, ...(kind === 'exit' || (kind === 'change' && oEnd < 0.2) ? { gone: true } : {}),   // gone：這個補間把它收掉（tl.to 沒寫起點的也算）
+      call: dat && dat.sc ? dat.sc : raw0, role: dat && dat.role ? dat.role : null, fn: dat && dat.fn ? dat.fn : null, targets: targets.map((t) => {
       const svgShape = t instanceof SVGElement && t.tagName.toLowerCase() !== 'svg';
       const emph = !svgShape && emphOf(t);
       return { key: keyOf(t), parentKey: t.parentElement ? keyOf(t.parentElement) : null, desc: descOf(t), chain: chainOf(t), say: sayOf(t, emph),
         all: svgShape ? '' : (t.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40),   // 055 N7：目標整塊的字（卡片裡分好幾塊也接起來）
         emph, box: svgShape ? null : [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight],
+        ...(svgShape ? {} : travel(t, start0, v)), keep: !!(t.closest && t.closest('[data-allow-move]')),
         // 011：il＝目標是示意元件或包著元件；line＝元件與圖示以外的線（連接線）
         il: !svgShape && !!(t.matches && (t.matches('.il') || t.querySelector('.il'))), line: svgShape && !t.closest('.il, .sc-icon') };
     }) });

@@ -273,7 +273,7 @@ function fakeDeps(P, calls, { qcWarn = true, testBuild75 = 0 } = {}) {
   let left = testBuild75;
   return {
     run: async (cmd, args, opts = {}) => {
-      const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : 'other';
+      const name = cmd === 'ffprobe' ? 'probe' : args.includes('--test') ? 'testBuild' : args.includes('compositions/test-clip.html') ? 'testRender' : args.includes('--fps') ? 'render' : args.includes('final') ? 'qc' : args.includes('screen') ? 'screen' : 'other';
       calls.push(name);
       if (name === 'testBuild' && left > 0) { left--; return { code: 75, stdout: '⏳ 還在跑', stderr: '' }; }
       if (name === 'probe') return { code: 0, stdout: 'video\naudio\n', stderr: '' };
@@ -299,7 +299,7 @@ test('A9⑥ 內容沒變、上次驗收過：不重新輸出也不重跑驗收�
   let calls = [];
   const first = await deliverOnce(P, fakeDeps(P, calls));
   assert.equal(first.ok, true, first.message);
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc']);
   const memo = JSON.parse(fs.readFileSync(D.deliverPaths(P.project).memo, 'utf8'));
   assert.equal(memo.verified.fingerprint, memo.fingerprint, '驗收結果和指紋記在一起');
   assert.ok(D.verifiedOf(P, D.contentFingerprint(P), { speaker: memo.verified.speaker }));
@@ -307,7 +307,7 @@ test('A9⑥ 內容沒變、上次驗收過：不重新輸出也不重跑驗收�
 
   calls = [];
   const again = await deliverOnce(P, fakeDeps(P, calls));
-  assert.deepEqual(calls, ['build'], '只有 build（確認內容沒變），不 render、不跑 qc');
+  assert.deepEqual(calls, ['build', 'screen'], '只有 build、讀錄影的字（121；確認內容沒變），不 render、不跑 qc');
   assert.deepEqual([again.ok, again.reused, again.source], [true, true, 'same']);
   assert.deepEqual(again.warnings, ['0:12–0:15 畫面凍結 3 秒（s05）→ 看 qc-sheet.jpg'], '上次的 ⚠ 照樣列出來');
   const text = CLI.finishLines(P, again, { size: 1024 ** 2 }, { built: ['人聲響度 −14 LUFS'] }).join('\n');
@@ -317,12 +317,12 @@ test('A9⑥ 內容沒變、上次驗收過：不重新輸出也不重跑驗收�
 
   calls = [];
   await deliverOnce(P, { ...fakeDeps(P, calls), force: true });
-  assert.deepEqual(calls, ['build', 'testBuild', 'testRender', 'probe', 'render', 'qc'], '--force 整支重做');
+  assert.deepEqual(calls, ['build', 'screen', 'testBuild', 'testRender', 'probe', 'render', 'qc'], '--force 整支重做');
 
   fs.rmSync(D.deliverPaths(P.project).sheet);
   calls = [];
   const noSheet = await deliverOnce(P, fakeDeps(P, calls));
-  assert.deepEqual(calls, ['build', 'qc'], '驗收截圖不見了：不 render，但要重跑驗收');
+  assert.deepEqual(calls, ['build', 'screen', 'qc'], '驗收截圖不見了：不 render，但要重跑驗收');
   assert.equal(noSheet.reused, undefined);
 
   // 內容改過：指紋不同，照常輸出
@@ -339,7 +339,7 @@ test('A9⑥ 剪輯台按「輸出完成影片」（by: editor，同一個 runDel
   assert.equal(editorJob.ok, true);
   calls.length = 0;
   const cli = await deliverOnce(P, { ...fakeDeps(P, calls), by: 'cli' });
-  assert.deepEqual([cli.reused, calls], [true, ['build']]);
+  assert.deepEqual([cli.reused, calls], [true, ['build', 'screen']]);
 });
 
 test('A9⑥ 講者資料改了（speakerGate 的結果不一樣）：就算指紋沒變也重跑驗收，不說「已經是最新的」', async (t) => {
@@ -351,11 +351,11 @@ test('A9⑥ 講者資料改了（speakerGate 的結果不一樣）：就算指�
   gate = { needed: false, state: 'set', demo: '林大寶', segments: [], name: '鼎淵', titles: ['工程師'] };
   calls.length = 0;
   const again = await deliverOnce(P, { ...fakeDeps(P, calls), speakerGate: () => gate });
-  assert.deepEqual(calls, ['build', 'qc']);
+  assert.deepEqual(calls, ['build', 'screen', 'qc']);
   assert.deepEqual([again.reused, again.message], [undefined, '完成影片輸出好了，驗收也通過了。']);
   calls.length = 0;
   const third = await deliverOnce(P, { ...fakeDeps(P, calls), speakerGate: () => gate });
-  assert.deepEqual([third.reused, calls], [true, ['build']], '講者沒再改：沿用');
+  assert.deepEqual([third.reused, calls], [true, ['build', 'screen']], '講者沒再改：沿用');
 });
 
 test('C3 lib/deliver：測試片段那次 build 回 75（底片還在處理）就再跑同一條，不是當成失敗', async (t) => {

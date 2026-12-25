@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { spawnP, limiter } from '../proc.mjs';
 import { canvas, fillRect, text, blit, textWidth } from '../raster.mjs';
-import { writeJpg, blackDetect, VIDEO_EXT, probeMedia, IMAGE_EXT } from '../ff.mjs';
+import { writeJpg, blackDetect, VIDEO_EXT, probeMedia, IMAGE_EXT, seekAt } from '../ff.mjs';
 import { projectLabel } from '../project.mjs';
 import { screenEvents, eventsMd } from '../events.mjs';
 import { r3, escHtml, posix, listFiles, fmtT, rel } from './util.mjs';
@@ -29,6 +29,7 @@ function sheetAnchors(ev) {
 
 // 一格畫面 → rgb24（ff.mjs rawFrame 的非同步版，多格同時抽）
 async function rawFrameAsync(file, { at = 0, width, height } = {}) {
+  at = seekAt(file, at);
   const args = ['-v', 'error'];
   if (at > 0) args.push('-ss', String(at));
   args.push('-i', file, '-frames:v', '1');

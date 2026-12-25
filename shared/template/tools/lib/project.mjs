@@ -14,6 +14,7 @@ import { loadMusic, chapterFadeOf, outroGapOf } from './music.mjs';
 import { readSettings } from './settings.mjs';
 import { readEndingSetting } from './ending.mjs';
 import { syncLocalSfx } from './sfx-local.mjs';
+import { PRE_DIR } from './section-chapters.mjs';
 
 // tools/ 資料夾（pathsFrom 沒給 --template 時，模板＝tools/ 的上一層）
 const TOOLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -71,6 +72,7 @@ export function loadLib(templateDir, projectDir = null) {
     // 061 錄影畫面框的預設（brand.mjs screen-frame）；這一集的 plan.json screenFrame 優先，build 第一次照它寫進 plan.json
     screenFrameDefault: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? null : readSettings(sharedDir).data.screenFrame ?? null,
     // 070 錄影四周的底色預設（brand.mjs screen-bg：black／white）；這一集的 plan.json screenBg 優先，沒設定＝黑底
+    wording: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? {} : readSettings(sharedDir).data.wording ?? {},   // 121 字幕用字表
     screenBgDefault: process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? null : readSettings(sharedDir).data.screenBg ?? null,
     customDir: path.join(templateDir, 'custom'),
   };
@@ -87,4 +89,8 @@ const realish = (p) => { try { return fs.realpathSync(p); } catch { return p; } 
 // 工作區根目錄底下就寫相對路徑（projects/example/…）；比對用 realpath（macOS 的 /var 其實是 /private/var）
 export const fromRoot = (P, p) => { const r = path.relative(realish(P.root), realish(p)); return r && !r.startsWith('..') && !path.isAbsolute(r) ? posix(r) : posix(p); };
 // 訊息裡的專案寫法：在 projects/ 底下就寫 projects/<名稱>（工具從別處 symlink 過來時 root 對不到，也照樣好讀）
-export const projectLabel = (P, dir) => (path.basename(path.dirname(dir)) === 'projects' ? `projects/${path.basename(dir)}` : fromRoot(P, dir));
+export const projectLabel = (P, dir) => {
+  const up = path.dirname(dir);
+  if (path.basename(up) === 'projects') return `projects/${path.basename(dir)}`;
+  return path.basename(dir) === PRE_DIR && path.basename(path.dirname(up)) === 'projects' ? `projects/${path.basename(up)}/${PRE_DIR}` : fromRoot(P, dir);   // 122
+};

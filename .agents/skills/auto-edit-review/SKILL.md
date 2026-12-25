@@ -46,6 +46,7 @@ node shared/template/tools/versions.mjs finish --project projects/<專案>
 
 三步：① `begin` 備份、存改前版本、開 `work/feedback/r<N>.md`，只印這幾段的 plan（不用讀整份）。② 改那幾段（文字、位置、時間改 plan.json；模板動畫改 `slots`；模板換成內容設計動畫用 `node shared/template/tools/build.mjs --project projects/<專案> --to-design <段>`，照它「→ 派工：」下面那一行派設計師；內容設計動畫檔裡的東西、`slots` 做不到的模板改動，一段派一個子代理照 `.agents/skills/auto-edit-motion/references/worker-brief.md` 改，全部回來才跑 ③；主代理不自己改動畫檔）。「s05」直接找 id；「1:10 那段」「這段」跑 `node shared/template/tools/build.mjs --project projects/<專案> --show 1:10` 找段 id。③ `finish` build、量、存改後版本、寫驗證、記停點，印要看的那張圖，打開看一次，最後印回報段。有 ✖ 它會停，改完再跑一次 `finish`。
 完成判準：`finish` 印停點 ④ 那兩行；要看的那張圖看過；流程 F 修改單每一段在 r<N>.md「改了哪幾段」都有一列 `- <段 id>：<做了什麼或沒做的理由>`。
+只改使用者點名的段和那一個問題：一句回饋是針對那一段，不要自己推成「全片都要這樣」重做其他段；看起來是通則的，先列出同類的段讓使用者選。改版以使用者看過、說好的那一版為底改，不要從頭重做。`finish` 印「沒點名卻改到動畫檔」→ 先還原那幾段。
 常見錯誤：「規則」類的回饋（「以後金句都放左邊」）去改了 `shared/` → 只記在 r<N>.md 的「建議改規則」；使用者沒說怎麼改、只說要更好 → 改走流程 D；不知道怎麼歸類 → `references/feedback-round.md`。
 
 **換模板時的兩個坑（流程 B／D 都要先想）**：① 換模板會換版面——`fs-flow`（04a–04d）和 custom 情境動畫都是子母畫面，換完要對一次版面節奏：子母畫面一次連續要 ≥ 45 秒（`build.mjs --check --json` 每段的 `layoutZh`＝子母畫面），湊不到就把前後相鄰的段也換成同一個版面，或把這段改成疊在講者上的字卡；湊不出來就寫進回報讓使用者選，不要自己砍。② `slots` 的文字第一次就要綁到講者真的說過的那句（`#N@詞`）：fs-flow 的 `title`、每個節點的 `at` 都是；綁錯會是 ✖「文字對時」，會讓整輪 `finish` 失敗。改完照 `--autofix --only <段>` 讓工具先修，剩下的再手改。

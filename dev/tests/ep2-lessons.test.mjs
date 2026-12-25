@@ -292,7 +292,10 @@ test('096 螢幕錄影：紅框缺一邊寫出超出幾 px、要縮多少；出�
   assert.match(blur, /marks\[0\]（0:12\.00–0:15\.00）框的地方有 100% 被 redact\[0\] 打碼蓋住（0:12\.00–0:15\.00），框到的是糊掉的畫面 → redact\[0\] 的 until 收在紅框出現之前（"\+2" 之前）/);
   assert.match(blur, /redact\[0\] 蓋住畫面的 41%（幾乎整個畫面都糊掉/);
   // 打碼在紅框出現前就收掉、紅框和打碼差不多大（故意框「這裡已遮」）：不報
-  assert.doesNotMatch(run({ marks: [{ at: '+2', until: '+4', box: [300, 200, 120, 40] }], redact: [{ at: '+0', until: '+1.8', box: [100, 100, 500, 300] }] }), /打碼蓋住|蓋住畫面的/);
+  // （121：29% 的一整塊改成提醒拆小塊，作者「一開始有先模糊全部，我希望按照後面模糊的方向設計」）
+  const early = run({ marks: [{ at: '+2', until: '+4', box: [300, 200, 120, 40] }], redact: [{ at: '+0', until: '+1.8', box: [100, 100, 500, 300] }] });
+  assert.doesNotMatch(early, /打碼蓋住/);
+  assert.match(early, /redact\[0\] 一塊蓋住畫面的 29%/);
   assert.doesNotMatch(run({ marks: [{ at: '+2', until: '+4', box: [300, 200, 120, 40] }], redact: [{ box: [296, 196, 128, 48] }] }), /打碼蓋住|蓋住畫面的/);
   // 上一段的退場和這段重疊到 10.45 秒：右邊的框前 0.4 秒看不到；左邊的框很快露出來；沒有重疊不報
   const seam = { seamIn: { id: 'x09', end: 10.45 } };

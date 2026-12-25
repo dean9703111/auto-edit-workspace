@@ -32,7 +32,7 @@ node shared/template/tools/deliver.mjs --project projects/<專案> --said "使�
 
 使用者說要 4K 加 `--resolution 4k`；說字幕不要燒進影片（要字幕檔、要上 CC）加 `--no-captions`，字幕另存 `output/final.srt`。沒說就不加（預設 1080p、燒進影片）。使用者說這支（這個系列）每次都要這樣：寫進 `projects/<專案>/setting.json`，例 `{ "output": { "captions": "off" } }`（`resolution` 寫 `4k`），之後不用加參數，剪輯台的選項也會先選好。
 
-一條做完：重新產生 → 4 秒測試片段確認有影音 → 整支（成功才換成 `output/final.mp4`，失敗不動舊檔）→ `qc.mjs final`。要整支重畫還是只重畫改到的幾秒、要不要接手背景先算好的那一份（`--prerender`）、`output/final.mp4` 已經是最新的就不重做（印「✓ 已經是最新的」，使用者在剪輯台輸出過也一樣），工具自己判斷，不用另外下指令（要強制整支加 `--force`）。打開 `output/qc/qc-sheet.jpg` 掃一眼。`qc.mjs final` 有 ⚠ 想看那一段：`node shared/template/tools/qc.mjs observe --project projects/<專案> --from <秒> --to <秒>`。
+一條做完：重新產生 → 4 秒測試片段確認有影音 → 錄影逐格讀字（露出 Email、用量通知、要遮的字就 ✖ 停下來，照它印的 `redact` 加，或使用者說可以露出就 `qc.mjs screen --allow`）→ 整支（成功才換成 `output/final.mp4`，失敗不動舊檔）→ `qc.mjs final`。要整支重畫還是只重畫改到的幾秒、要不要接手背景先算好的那一份（`--prerender`）、`output/final.mp4` 已經是最新的就不重做（印「✓ 已經是最新的」，使用者在剪輯台輸出過也一樣），工具自己判斷，不用另外下指令（要強制整支加 `--force`）。打開 `output/qc/qc-sheet.jpg` 掃一眼。`qc.mjs final` 有 ⚠ 想看那一段：`node shared/template/tools/qc.mjs observe --project projects/<專案> --from <秒> --to <秒>`。
 完成判準：印 `✓ 完成影片`；驗收 0 個 ✖（包括沒有「沒有講者小視窗」的 ✖）；每個 ⚠ 寫「刻意」或「要修」。標「要修」的不在這一步改：回報列出來，最後一行改寫 `→ 下一個停點：④ 完成影片預覽（說「改 <段>」開始）`；使用者說要改就走 `auto-edit-review` 流程 B，改完再輸出。
 
 **2. 剪映素材（使用者要求才做）**

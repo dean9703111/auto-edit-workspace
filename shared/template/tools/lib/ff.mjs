@@ -12,6 +12,7 @@
 //   encodeMedia(src, dst, { speed, keepAudio })   插入的錄影：同上（另外把 speed 做進檔案、太大的畫面縮到 3840×2160 內）
 //   transcriptFresh(tj, video)           → work/transcript.json 是不是這支 rough.mp4 轉的（noteTranscript 記下轉的時候 rough.mp4 多長）
 //   blackDetect(file, cacheFile, onMiss) → [[起, 迄], …]（全黑＝只有聲音的區間；依檔案大小＋修改時間快取，沒命中時先呼叫 onMiss）
+//   stillGaps(file)、seekAt(file, t)     → 靜止多久、第 t 秒正在顯示哪一格（可變影格率的螢幕錄影，121）
 //   rawFrame(file, { at, width, height })→ Buffer（rgb24；給 contact sheet、格線圖用）
 //   writeJpg(raster, file)               raster＝{ w, h, data }（rgb24）→ JPG
 //   extractFrames({ file, ranges, crop, size, dir, prefix })  逐格裁切成 JPG（放大鏡用）→ 檔名陣列
@@ -157,6 +158,25 @@ function probeMediaNow(file) {
     hasAudio: !!a && !image, hasVideo: !!v, audioCount: image ? 0 : streams.filter((s) => s.codec_type === 'audio').length, hdr: v && !image ? hdrKind(v.color_transfer) : null,
   };
   return out;
+}
+
+// 121 螢幕錄影是可變影格率：畫面沒動就不寫新的一格，靜止可以長達 8 秒。ffmpeg -ss T 只拿 T 之後的第一格，
+//   落在靜止那一段就會拿到「之後」換掉的畫面（ppa-03-3 要第 100 秒，拿到 103.9 秒），定格、截圖、紅框貼齊全錯。
+//   stillGaps(file) → [[起, 迄], …]：兩格之間超過 STILL_GAP 秒的地方（固定影格率的檔回 []）
+//   seekAt(file, t) → 第 t 秒正在顯示的那一格的時間；不在靜止段就原樣回 t
+const STILL_GAP = 0.1;
+export function stillGaps(file) {
+  return probed('gaps', file, () => {
+    let info;
+    try { info = probeMedia(file); } catch { return []; }
+    if (info.kind !== 'video' || !info.vfr) return [];
+    const ts = String(run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file], { maxBuffer: 1 << 28 }).stdout || '').split('\n').map((x) => parseFloat(x)).filter(Number.isFinite).sort((a, b) => a - b);
+    return ts.slice(1).map((t, i) => [ts[i], t]).filter(([a, b]) => b - a > STILL_GAP);
+  });
+}
+export function seekAt(file, t) {
+  const g = t > 0 && stillGaps(file).find(([a, b]) => t > a && t < b - 1e-3);
+  return g ? Math.max(0, r3(g[0] - 0.002)) : t;
 }
 
 // 073 錄影檔自帶的黑邊（作者：3840×2160 的檔、畫面只有中間 3644 寬，右上角標跨到黑邊上）：
@@ -329,17 +349,27 @@ export function encodeMedia(src, dst, { speed = 1, keepAudio = false, width, hei
 
 // 同一段裡變速、定格（media 的 retime）：knots＝[[段內秒, 素材秒], …]，產出的檔案長度＝段長（只轉用到的區間），之後當一般錄影放。
 // 先轉固定 30fps（VFR 素材才取得到任何一秒的畫面），每一小段 trim＋setpts，src 一樣的用最後一格補滿。不保留原聲
+// 121：每一小段輸出剛好 round(迄×30) − round(起×30) 格。以前照秒數截，每段多或少一格，接十幾段就偏 0.15–0.19 秒
+//   （ppa-02-3 m0403 實測），紅框框到換掉的頁面、打碼晚 1–4 格露出 Email。
+//   極短的跳接（≥ ×4、≤ 0.2 秒）停在前一格再直接切：快轉那 3 格會閃過中間的畫面（改這兩個數字要一起升 media.mjs mediaJobs 的 v）
+export const JUMP = { speed: 4, max: 0.2 };
+export const isJump = ([t0, s0], [t1, s1]) => t1 - t0 <= JUMP.max + 1e-6 && s1 - s0 >= JUMP.speed * (t1 - t0) && s1 - s0 > 1e-6;
 export function retimeFilter(knots, offset = 0, fps = 30) {
-  const n = knots.length - 1;
+  const n = knots.length - 1, TB = 90000;
   const r = (v) => Number(v.toFixed(6));
   const parts = [`[0:v]fps=${fps},split=${n}${Array.from({ length: n }, (_, i) => `[a${i}]`).join('')}`];
+  const got = [];
   for (let i = 0; i < n; i++) {
     const [t0, s0] = knots[i], [t1, s1] = knots[i + 1];
-    const dt = t1 - t0, a = r(Math.max(0, s0 - offset));
-    if (s1 - s0 < 1e-6) parts.push(`[a${i}]trim=start=${a}:duration=${r(2 / fps)},select='eq(n,0)',setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${r(dt + 1)},trim=duration=${r(dt)},setpts=PTS-STARTPTS[v${i}]`);   // 只留第一格：留到第二格的話，定格結束接下一段會倒退一格
-    else parts.push(`[a${i}]trim=start=${a}:end=${r(s1 - offset)},setpts=(PTS-STARTPTS)*${r(dt / (s1 - s0))}[v${i}]`);
+    const N = Math.round(t1 * fps) - Math.round(t0 * fps), dt = t1 - t0, sp = (s1 - s0) / dt, a = r(Math.max(0, s0 - offset));
+    const fit = `tpad=stop_mode=clone:stop_duration=${r(N / fps + 1)},trim=end_frame=${N},setpts=N/${fps}/TB`;
+    if (N < 1) { parts.push(`[a${i}]nullsink`); continue; }
+    if (s1 - s0 < 1e-6 || isJump(knots[i], knots[i + 1])) parts.push(`[a${i}]trim=start=${a}:duration=${r(2 / fps)},select='eq(n,0)',setpts=PTS-STARTPTS,${fit}[v${i}]`);   // 只留第一格：留到第二格的話，定格結束接下一段會倒退一格
+    // 這一小段第一格的時間（格對格的差）留著，不歸零；fps 取最近的一格、前面不夠的用第一格補
+    else parts.push(`[a${i}]trim=start=${r(Math.max(0, a - 1 / fps))}:end=${r(s1 - offset + 1 / fps)},settb=1/${TB},setpts=(PTS-${Math.round(a * TB)})*${r(1 / sp)},fps=${fps}:start_time=0,${fit}[v${i}]`);
+    got.push(i);
   }
-  parts.push(`${Array.from({ length: n }, (_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0[rt]`);
+  parts.push(`${got.map((i) => `[v${i}]`).join('')}concat=n=${got.length}:v=1:a=0[rt]`);
   return parts.join(';');
 }
 
@@ -351,7 +381,7 @@ export function redactFilter(boxes, stream, W, H) {
     const pad = 4;
     const x = Math.max(0, rd.box[0] - pad), y = Math.max(0, rd.box[1] - pad);
     const w = Math.min(W - x, rd.box[2] + 2 * pad) & ~1, h = Math.min(H - y, rd.box[3] + 2 * pad) & ~1;
-    const sw = Math.max(2, Math.round(w / 24)), sh = Math.max(2, Math.round(h / 24));
+    const sw = Math.max(4, Math.round(w / 24)), sh = Math.max(4, Math.round(h / 24));   // 至少 4 格：3 格以下放大後是一塊一塊的馬賽克，和旁邊的柔焦不一致（121）
     const on = rd.at != null || rd.until != null ? `:enable='between(t,${rd.at ?? 0},${rd.until ?? 86400})'` : '';
     parts.push(`[${cur}]split[rb${i}][rc${i}];[rc${i}]crop=${w}:${h}:${x}:${y},scale=${sw}:${sh}:flags=area,scale=${w}:${h}:flags=bilinear[rd${i}];[rb${i}][rd${i}]overlay=${x}:${y}${on}[ro${i}]`);
     cur = `ro${i}`;
@@ -363,7 +393,7 @@ export function encodeRetime(src, dst, { knots, width, height, redact = null } =
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   const len = knots[knots.length - 1][0];
   const lo = Math.min(...knots.map((k) => k[1])), hi = Math.max(...knots.map((k) => k[1]));
-  const offset = Math.max(0, lo - 1);   // 只解用到的區間
+  const offset = seekAt(src, Math.max(0, lo - 1));   // 只解用到的區間；從正在顯示的那一格開始（121）
   const hdr = probeMedia(src).hdr;
   const graph = [hdr ? retimeFilter(knots, offset).replace('[0:v]', `[0:v]${sdrChain(hdr)},`) : retimeFilter(knots, offset)];
   const W = width, H = height;
@@ -417,6 +447,7 @@ export function sceneScores(file, ranges) {
 }
 
 export function rawFrame(file, { at = 0, width, height, hdr = null } = {}) {
+  at = seekAt(file, at);
   const args = ['-v', 'error'];
   if (at > 0) args.push('-ss', String(at));
   args.push('-i', file, '-frames:v', '1');

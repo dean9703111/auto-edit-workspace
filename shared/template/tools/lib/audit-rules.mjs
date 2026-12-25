@@ -1360,6 +1360,71 @@ export function judgeMotion(motion, ctx) {
   return { findings, notes };
 }
 
+// ====================== 121 畫面穩定：主角讓位、卡片長高、整張閃一下（只量內容設計動畫和手改過的模板） ======================
+// 作者：「這個畫面會一直動，但人應該在中才對，否則視覺負擔太大」「後面文字較多，應該一開始就有佔位格」「步驟都被列出來，而不是快速出現又消失」。
+// 門檻用 PPA 01-1～03-4 校過：改壞的 27 段抓到 10 段、還原後的同 27 段只剩 1 段；全部 361 段約一成會提醒
+export const STEADY = { move: 40, item: 90, settle: 0.3, next: 0.8, slow: 2, grow: 40, growW: 200, flash: 1.5, flashLen: 8 };
+export function steadyFindings(motion, { item } = {}) {
+  const out = [];
+  if (!motion || !item || item.type !== 'custom') return out;
+  const S = STEADY, tws = holdTweens(motion), at = (t) => r3(item.start + t);
+  const push = (rule, el, t, msg, fix, data) => out.push({ id: item.id, label: item.label, level: 'warn', rule, el, t: at(t), kind: 'motion', msg, fix, data });
+  const kin = (a, b) => a.key === b.key || (a.chain || []).includes(b.key) || (b.chain || []).includes(a.key);
+  const enter = new Map(), gone = new Map();
+  for (const tw of tws) for (const tg of tw.targets) {
+    if (tw.kind === 'enter' && !enter.has(tg.key)) enter.set(tg.key, { t: tw.start, tg });
+    if (tw.gone) gone.set(tg.key, Math.max(gone.get(tg.key) ?? -1, tw.start));
+  }
+  // 主角讓位：畫面上只有它（標題不算）、停穩之後才移開，接著新東西進場
+  const moves = [];
+  for (const tw of tws) {
+    if (tw.kind !== 'change' || tw.start < S.settle || tw.end - tw.start >= S.slow) continue;
+    for (const tg of tw.targets) {
+      if (tg.keep || !tg.box || !tg.mv || Math.hypot(...tg.mv) < S.move || tg.box[2] < S.item || tg.box[3] < S.item) continue;
+      if ((enter.get(tg.key)?.t ?? -1) > tw.start - S.settle) continue;
+      moves.push({ tw, tg });
+    }
+  }
+  const yields = [];
+  for (const m of moves) {
+    const group = moves.filter((x) => Math.abs(x.tw.start - m.tw.start) < 0.15);
+    if (group[0] !== m) continue;
+    const alone = ![...enter.values()].some((x) => x.t < m.tw.start - 0.1 && !(gone.get(x.tg.key) > x.t && gone.get(x.tg.key) <= m.tw.start + 0.3)
+      && !group.some((y) => kin(y.tg, x.tg)) && !/head|title|ttl/.test(`${x.tg.desc.id} ${x.tg.desc.cls}`));
+    const next = alone && tws.find((x) => x.kind === 'enter' && x.up && x.start >= m.tw.start - 0.05 && x.start <= m.tw.end + S.next && !x.targets.some((y) => group.some((z) => kin(z.tg, y))));
+    if (next) yields.push({ m, group, next });
+  }
+  if (yields.length) {
+    const { m, group, next } = yields[0], [dx, dy] = m.tg.mv.map(Math.round);
+    push('steady-yield', m.tg.desc, m.tw.start, `主角讓位：${group.map((x) => descText(x.tg.desc)).join('、')} 出來停好之後，${fmtT(at(m.tw.start))} 又${dx ? `往${dx > 0 ? '右' : '左'}移 ${Math.abs(dx)}px` : ''}${dx && dy ? '、' : ''}${dy ? `往${dy > 0 ? '下' : '上'}移 ${Math.abs(dy)}px` : ''}，讓位給 ${descText(next.targets[0].desc)}${yields.length > 1 ? `（這段共 ${yields.length} 次）` : ''}`,
+      '一進場就放在最後的位置，整段不移動；旁邊先空著沒關係。故事本身要它走過去的（人拿東西過去）在它身上加 data-allow-move', { n: yields.length, mv: m.tg.mv });
+  }
+  // 卡片長高：字多的卡一截一截變高
+  for (const tw of tws) {
+    const tg = tw.kind === 'change' && tw.targets.find((x) => !x.keep && x.hh && x.hh[1] - x.hh[0] >= S.grow && x.box && x.box[2] >= S.growW);
+    if (!tg) continue;
+    push('steady-grow', tg.desc, tw.start, `卡片長高：${descText(tg.desc)} 在 ${fmtT(at(tw.start))} 從高 ${Math.round(tg.hh[0])}px 變成 ${Math.round(tg.hh[1])}px`,
+      '一開始就是最後的大小，標題和每一列的格子先在，講到哪一列才填上內容；刻意的加 data-allow-move', { hh: tg.hh });
+    break;
+  }
+  // 整張閃一下：有好幾行字的東西出來不到 1.5 秒就收掉，看不完
+  const up = new Map(), flash = [];
+  for (const tw of [...tws].sort((a, b) => a.start - b.start)) for (const tg of tw.targets) {
+    if (tw.kind === 'enter') up.set(tg.key, tw);
+    else if (tw.gone && up.has(tg.key)) {
+      const e = up.get(tg.key), text = [...String(tg.all || '').replace(/\s/g, '')];
+      up.delete(tg.key);
+      if (!tg.emph && tg.box && text.length >= S.flashLen && tw.end - e.start < S.flash) flash.push({ tg, e, tw });
+    }
+  }
+  if (flash.length) {
+    const { tg, e, tw } = flash[0];
+    push('steady-flash', tg.desc, e.start, `閃一下就不見：${flash.map((x) => descText(x.tg.desc)).join('、')} 在 ${fmtT(at(e.start))} 出來，${(tw.end - e.start).toFixed(1)}s 就收掉，看不完（< ${S.flash}s）`,
+      '留在畫面上，下一組排在旁邊或下面；真的要換掉的至少停到看得完', { n: flash.length });
+  }
+  return out;
+}
+
 // 靜止取樣：忙碌段之間 ≥ 0.4 秒的空檔取中點（0 到第一個動作、最後一個動作到完成態也算），最多 8 個（取最長的），和中點／完成態差 < 0.1 秒的不重複
 export function stillTimes(motion, item) {
   if (!motion || !item) return [];

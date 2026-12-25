@@ -110,7 +110,7 @@ export const PUNCH_AIM_JS = `  function punchAim(id, t) {
     return best;
   }
 `;
-const SWAP_KEEP = 'inset(96px 516px 186px 96px)', SWAP_GONE = 'inset(96px 1824px 186px 96px)';   // 換卡：只留內容區 x 96–1404、y 96–894，再往左擦掉
+const SWAP_KEEP = 'inset(96px 516px 136px 96px)', SWAP_GONE = 'inset(96px 1824px 136px 96px)';   // 換卡：只留內容區 x 96–1404、y 96–944（122：全螢幕的內容可以做到字幕上緣，留到 894 會先露出下一段最底下那幾 px），再往左擦掉
 const TRI0 = 'polygon(0% 100%, 0% 100%, 0% 100%)', TRI1 = 'polygon(0% 100%, 0% -100%, 200% 100%)';   // 從左下角斜擦滿版
 const CHX0 = 'polygon(0% 0%, 110.4% 0%, 110.4% 100%, 0% 100%)', CHX1 = 'polygon(0% 0%, 0% 0%, 0% 100%, 0% 100%)';   // 章節卡往左擦掉：右緣從 2120px（細帶右緣，同 EDGE）收到 0
 

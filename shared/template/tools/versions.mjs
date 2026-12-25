@@ -872,7 +872,7 @@ export function beginRound(P, flags, idsIn, sayRaw, log = console.log) {
   const earlier = rq && prevReq && prevReq.revision !== rq.revision ? [...(prevReq.earlier || []), { revision: prevReq.revision, ids: prevReq.ids }] : prevReq?.earlier || [];
   const requests = rq ? { revision: rq.revision, ids: rq.ids, ...(earlier.length ? { earlier } : {}) } : prevReq ?? null;
   const segNotes = { ...(cur?.notes || {}), ...texts };
-  setRound(project, { n, segs, before, say: [...(cur?.say || []), ...(say ? [say] : [])], open: true, time: cur?.time || now(), srt: cur?.srt ?? srtHash(P), rows: cur?.rows || {}, ...(requests ? { requests } : {}), ...(Object.keys(segNotes).length ? { notes: segNotes } : {}) });
+  setRound(project, { n, segs, before, say: [...(cur?.say || []), ...(say ? [say] : [])], open: true, time: cur?.time || now(), srt: cur?.srt ?? srtHash(P), files: cur?.files ?? designHashes(P, plan), rows: cur?.rows || {}, ...(requests ? { requests } : {}), ...(Object.keys(segNotes).length ? { notes: segNotes } : {}) });
   const all = sceneSlices(text);
   const blocks = ids.map((id) => {
     const s = all.find((x) => x.id === id), seg = plan.scenes.find((x) => x?.id === id);
@@ -903,6 +903,12 @@ function printBegin(P, r, log = console.log) {
   log('');
   for (const l of next('只改上面這幾段（情境動畫改 x 檔），改好跑下一行（build、audit、存版本、紀錄、停點都一次做完）', finishCmd(P))) log(l);
 }
+
+// 121 內容設計動畫的檔案雜湊（begin 記、finish 比）：沒點名卻被改到的段，plan.json 比不出來（PPA 01-1 一次改壞 27 段就是這樣）
+const designHashes = (P, plan) => Object.fromEntries((plan.scenes || []).flatMap((s) => {
+  const f = s?.id && (s.src || s.design) ? path.join(P.out, s.src || designFileOf(s)) : null;
+  try { return f && f.endsWith('.html') ? [[s.id, createHash('sha1').update(fs.readFileSync(f)).digest('hex')]] : []; } catch { return []; }
+}));
 
 // 和 plan.json.bak-r<N> 比：哪幾段變了、第一層哪幾個欄位變了
 export function planDiff(a, b) {
@@ -1182,7 +1188,10 @@ function finishOnce(P, flags = {}, log = console.log, steps = {}) {
   const diff = planDiff(bak ?? plan, plan);
   const inPlan = new Set((plan.scenes || []).map((s) => s?.id));
   const removed = [...new Set([...round.segs.filter((id) => !inPlan.has(id)), ...diff.removed])];
-  let extra = [...diff.changed, ...diff.added].filter((id) => !round.segs.includes(id));
+  const hashNow = round.files ? designHashes(P, plan) : {};
+  const fileMoved = Object.keys(round.files || {}).filter((id) => hashNow[id] && hashNow[id] !== round.files[id] && !round.segs.includes(id));
+  if (fileMoved.length) notes.push(`⚠ 沒點名卻改到動畫檔 ${fileMoved.length} 段：${fileMoved.slice(0, 8).join('、')}${fileMoved.length > 8 ? '…' : ''} → 使用者沒說要改的先還原（versions.mjs use --seg <段> --ver v<N>）；真的要改就 begin --seg 指名`);
+  let extra = [...new Set([...diff.changed, ...diff.added, ...fileMoved])].filter((id) => !round.segs.includes(id));
   if (extra.length > ROUND.maxExtra) {
     notes.push(`⚠ 另外 ${extra.length} 段和備份不一樣（多半是重對句號）：${extra.slice(0, 6).join('、')}… → 這輪不驗證、不存版本；真的改了就先跑 begin --seg 指名`);
     extra = [];

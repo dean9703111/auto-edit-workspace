@@ -622,7 +622,7 @@ function prepareMedia(items, out, log) {
   let made = 0;
   const swapLog = [];
   for (const it of media) {
-    const jobs = mediaJobs(it);
+    const jobs = mediaJobs(it, { have: (x) => idx[path.basename(x.rel)]?.key === JSON.stringify(x.key) && fs.existsSync(path.join(out, x.rel)) });
     const main = jobs.main;
     const abs = path.join(out, main.rel);
     const name = path.basename(main.rel);

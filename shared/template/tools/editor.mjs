@@ -36,6 +36,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pathsFrom, projectLabel } from './lib/project.mjs';
+import { PRE_DIR } from './lib/section-chapters.mjs';
 import { splitFlag, valueOf, oneOf, isMain } from './lib/cli.mjs';
 import { cmdLine } from './lib/say.mjs';
 import { jobState, runToolUntilDone } from './lib/job.mjs';
@@ -793,7 +794,7 @@ async function getFraming(ctx) {
       decided: Array.isArray(plan.data?.frame) || !!statOf(framingDecidedFile(ctx)) || (Array.isArray(plan.data?.scenes) && plan.data.scenes.length > 0) },
     preview: builtInfo(ctx, plan),
     look: lookRunState(ctx), ref: refInfo(ctx, cv.format),
-    project: { name: path.basename(P.project) } }];
+    project: { name: projName(P.project) } }];
 }
 
 // 073 頁面的程式（editor/ 底下的 js、css、html、mjs）最後改的時間：開著的分頁比對，換了就提示重新整理
@@ -831,7 +832,7 @@ async function getState(ctx) {
   return {
     app: { port: ctx.port, url: ctx.url },
     hiddenChecks: readHidden(ctx),
-    project: { name: path.basename(P.project), dir: rel },
+    project: { name: projName(P.project), dir: rel },
     commands: {
       build: `node shared/template/tools/build.mjs --project ${rel}`,
       stop: `node shared/template/tools/editor.mjs --stop --project ${rel}`,
@@ -1648,14 +1649,17 @@ export async function runningEditor(stateFile, project, { prune = true } = {}) {
   return null;
 }
 
+// 122 錄音前先做動畫的小專案（projects/<專案>/預製）：名稱帶上專案名，切換影片列的是其他專案的預製
+const isPre = (dir) => path.basename(dir) === PRE_DIR;
+const projName = (dir) => (isPre(dir) ? `${path.basename(path.dirname(dir))}（${PRE_DIR}）` : path.basename(dir));
 // 039 切換影片：和這個專案放在同一個資料夾（projects/）、現在開著剪輯台的專案，含這一個；照資料夾名稱排。
 // 別的專案看它自己的 .editor/server.json（--status 讀的那一份）：行程還在、那個網址回應的也是那個專案才算。
 // 過期的狀態檔不列也不刪：對方只是一時沒回應的話，刪了它就再也找不到自己開著的剪輯台
 export async function listEditors(ctx) {
-  const P = ctx.P, parent = path.dirname(P.project), self = path.basename(P.project);
-  const names = fs.readdirSync(parent).filter((n) => n !== self && !n.startsWith('.'));
-  const others = await Promise.all(names.map(async (name) => {
-    const dir = path.join(parent, name);
+  const P = ctx.P, pre = isPre(P.project), parent = path.dirname(pre ? path.dirname(P.project) : P.project), self = projName(P.project);
+  const dirs = fs.readdirSync(parent).filter((n) => !n.startsWith('.')).map((n) => path.join(parent, n, ...(pre ? [PRE_DIR] : []))).filter((d) => projName(d) !== self);
+  const others = await Promise.all(dirs.map(async (dir) => {
+    const name = projName(dir);
     const s = await runningEditor(path.join(dir, 'work', 'hyperframes', '.editor', 'server.json'), dir, { prune: false });
     return s && { project: projectLabel(P, dir), name, url: s.url, current: false };
   }));

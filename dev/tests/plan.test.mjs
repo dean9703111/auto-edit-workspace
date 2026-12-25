@@ -1020,8 +1020,8 @@ test('v2 轉場（design-system §5）：txIn／txOut 分類；換卡不換景�
   assert.match(html, new RegExp(`id="el-a01"[^>]*data-duration="${r3(a01.end - a01.start + 0.3)}"[^>]*data-prev="speaker" style="z-index:30"`));
   assert.ok(html.includes(`tl.set('#el-a01', { zIndex: 31 }, ${a01.end});`), '108：退場那一刻才墊高一層');
   assert.match(html, /id="el-a02"[^>]*data-prev="fullscreen"/);
-  assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: 'inset(96px 516px 186px 96px)', duration: 0.001, ease: 'none', immediateRender: false }, ${a01.end});`));
-  assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(96px 516px 186px 96px)' }, { clipPath: 'inset(96px 1824px 186px 96px)', duration: 0.3, ease: 'power2.in', immediateRender: false }, ${r3(a01.end + 0.001)});`));
+  assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(0px 0px 0px 0px)' }, { clipPath: 'inset(96px 516px 136px 96px)', duration: 0.001, ease: 'none', immediateRender: false }, ${a01.end});`));
+  assert.ok(html.includes(`tl.fromTo('#el-a01', { clipPath: 'inset(96px 516px 136px 96px)' }, { clipPath: 'inset(96px 1824px 136px 96px)', duration: 0.3, ease: 'power2.in', immediateRender: false }, ${r3(a01.end + 0.001)});`));
   assert.doesNotMatch(html, /tl\.fromTo\('#el-a02', \{ (opacity|clipPath: 'inset\(0% 0% 0% 110)/, '換卡的新幕不淡入、不擦開（新卡由段內進場）');
   // 章節：章節幕直接從左下斜擦 0.45 s，不加主色色塊（換背景會衝突）
   assert.doesNotMatch(html, /txc-c01|v2-tx-ch/);

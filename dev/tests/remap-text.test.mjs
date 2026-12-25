@@ -202,3 +202,13 @@ test('096 --voice-speed：assets/voice/ 的聲音檔接進主軌時變速（真�
   const r2 = MT.joinMain(P, { voiceSpeed: 1.1, log: quiet });
   assert.ok(r2.warnings.some((w) => /--voice-speed 1\.1 沒有用到：主軌裡沒有 assets\/voice\/ 的聲音檔/.test(w)), r2.warnings.join('\n'));
 });
+
+test('122 前後兩句都有同一個詞、字幕一句接一句：綁詞留在原本那一句，不會換到前一句', () => {
+  const old = cuesOf(['儘管手上有備份改壞了還能重來', '但前提是你要先發現它改壞了', '還有要刪除的檔案怎麼處理', '如果任務會改到檔案的內容'], { gap: 0 });
+  const scenes = [{ id: 'x01', type: 'custom', template: 'x-a', from: '#1', to: '#4e', beats: { a: '#1@改壞了', b: '#2@改壞了', c: '#3@檔案', d: '#4@檔案' } }];
+  const beats = (now) => Object.values(M.remapPlanByText({ version: 1, scenes }, old, now).plan.scenes[0].beats);
+  // 前面多一句、語速快 15%
+  assert.deepEqual(beats(cuesOf(['先講一句開場白', ...old.map((c) => c.text)], { gap: 0, rate: 0.85 })), ['#2@改壞了', '#3@改壞了', '#4@檔案', '#5@檔案']);
+  // 時間沒換（照時間換那一條路）也一樣
+  assert.deepEqual(Object.values(M.remapPlanByTime({ version: 1, scenes }, old, old).plan.scenes[0].beats), ['#1@改壞了', '#2@改壞了', '#3@檔案', '#4@檔案']);
+});
