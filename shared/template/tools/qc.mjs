@@ -103,7 +103,7 @@ const rel = (p) => { const r = path.relative(process.cwd(), p); return !r ? '.' 
 const tail = (s, n = 400) => String(s ?? '').trim().slice(-n);
 
 // 判斷門檻
-export const LIMITS = { width: LAND.W, height: LAND.H, fps: 30, durTol: 0.1, lufsMin: -15.5, lufsMax: -12.5, tpMax: -1.0, freeze: 3, black: 0.5, silence: 4, sheetStep: 10, sheetMax: 80 };
+export const LIMITS = { width: LAND.W, height: LAND.H, fps: 30, durTol: 0.1, lufsMin: -15.5, lufsMax: -12.5, tpMax: -1.0, freeze: 3, black: 0.5, silence: 4, sheetStep: 10, sheetMax: 80, endLuma: 20 };
 // 併發：--jobs 預設與上限（storyboard 的截圖行程）；ffmpeg 抽格、Chrome 排版同時幾個
 export const JOBS = { default: 4, max: 8, ffmpeg: 6, chrome: 4 };
 export function jobsOf(v) {
@@ -317,9 +317,17 @@ export function freezeIssues(freezes, items, cuts = [], minDur = LIMITS.freeze, 
   return out;
 }
 
+// 最後一格的平均亮度（0–255）；量不到＝null
+export function endLumaOf(file) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-sseof', '-0.5', '-i', file, '-an', '-vf', 'scale=32:18:out_range=pc,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 24 });
+  const n = 32 * 18, b = r.stdout;
+  if (r.status !== 0 || !b || b.length < n) return null;
+  return b.subarray(b.length - n).reduce((s, v) => s + v, 0) / n;
+}
+
 // ---------- 純函式：判定 ----------
 
-// facts：{ width, height, fps, vfr, hasAudio, dur, expected, loud:{i,tp}, freezes, blacks, silences, items, cuts, tail }
+// facts：{ width, height, fps, vfr, hasAudio, dur, expected, loud:{i,tp}, freezes, blacks, silences, items, cuts, tail, endLuma }
 // tail＝片尾卡 { at, dur }（033；build --check --json 的 ending）：從講者淡出到黑（at − 0.5）到片尾，本來就靜止、黑底、可能沒聲音，凍結／黑畫面／無聲都不判
 // 回傳 { checks:[{ key, level:'ok'|'warn'|'error', text }], errors, warnings, ok }
 export function judge(f) {
@@ -391,6 +399,12 @@ export function judge(f) {
   const bl = notTail(f.blacks || []).filter(([a, b]) => b - a >= L.black - 1e-6);
   if (!bl.length) add('black', 'ok', `沒有 ≥ ${L.black} 秒的黑畫面`);
   for (const rg of bl) add('black', 'warn', `${rng(rg)} 黑畫面 ${r1(rg[1] - rg[0])} 秒${where(rg)} → 可能掉圖，或只有聲音的區間沒用 media 段蓋住；截該段確認`);
+
+  // 118 結尾一律漸隱：最後一格要暗下來（有片尾卡的不看）。endLuma＝最後一格的平均亮度 0–255
+  if (f.endLuma != null && !(f.tail?.dur > 0)) {
+    if (f.endLuma <= L.endLuma) add('ending', 'ok', '結尾有漸暗到全黑');
+    else add('ending', 'error', `結尾沒有漸暗：最後一格還亮著（亮度 ${Math.round(f.endLuma)}，要 ≤ ${L.endLuma}），畫面會突然切掉 → 重跑 build.mjs 再輸出一次；還在就到剪輯台設片尾淡出 1 秒`);
+  }
 
   const sl = notTail(f.silences || []).filter(([a, b]) => b - a >= L.silence - 1e-6);
   if (!f.hasAudio) { /* 沒音軌已在格式判成 ✖ */ }
@@ -724,7 +738,7 @@ export async function finalCheck(P, flags) {
   } finally { if (S) await S.close(); }
   const theme = themeOf(P);
   const { statics, frames, ...measured } = det;
-  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
+  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, endLuma: endLumaOf(file), pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
   const verdict = judge(facts);
   if (exp.error) verdict.checks.splice(2, 0, { key: 'build', level: 'warn', text: `${exp.error} → 時間對不到段落、長度也沒有預期值，先修好專案再重跑 qc` }), verdict.warnings++;
   let sheet = null;

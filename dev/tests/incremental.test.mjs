@@ -439,7 +439,7 @@ test('實跑：改一段、字幕、音效都只重畫改到的（其他畫面�
     assert.ok(fs.existsSync(path.join(R.work, '.jobs', 'final-content.json')), '輸出時留下內容紀錄');
     assert.doesNotMatch(r.stdout, /只重畫改到的/);
     const v0 = frameMd5(R.final), a0 = audioMd5(R.final);
-    assert.equal(v0.length, 20 * 30);
+    assert.equal(v0.length, 21 * 30);   // 結尾漸隱多 1 秒（118）
 
     // 改一段（13–18 秒）的文字：之前的畫面、聲音都不動
     editPlan(R, (p) => { p.scenes[1].slots.text = '**第二段**：改過了'; });
@@ -513,7 +513,7 @@ test('實跑：預先 render 跑到一半存檔（局部）→ 不重開、跑�
     assert.match(r.stdout, /來源：預先 render/);
     assert.equal(preState(), null, '接手後狀態清掉');
     const patched = frameMd5(R.final), a1 = audioMd5(R.final);
-    assert.equal(patched.length, 20 * 30);
+    assert.equal(patched.length, 21 * 30);   // 結尾漸隱多 1 秒（118）
 
     // 對整支 render：改動以外逐格相同、聲音逐位元相同
     r = cli(R, ['--force']);
@@ -522,7 +522,7 @@ test('實跑：預先 render 跑到一半存檔（局部）→ 不重開、跑�
     assert.equal(whole.length, patched.length);
     let diff = [];
     for (let i = 0; i < whole.length; i++) if (whole[i] !== patched[i]) diff.push(i / 30);
-    assert.ok(diff.every((t) => t >= 8 && t < 20), `不同的影格都在重畫的時間窗內：${diff[0]}–${diff[diff.length - 1]}`);
+    assert.ok(diff.every((t) => t >= 8 && t < 21), `不同的影格都在重畫的時間窗內：${diff[0]}–${diff[diff.length - 1]}`);
     assert.equal(audioMd5(R.final), a1);
   } finally {
     cli(R, ['--cancel']);

@@ -385,7 +385,7 @@ test('work/cutpoints.json 讀進 --check 與 build：joins 對在剪接點或 cu
   const html = read('index.html');
   assert.match(html, /tl\.set\('#footage', \{ scale: 1\.08 \}, 11\.5\);/);
   assert.match(html, /tl\.fromTo\('#edit-dip', \{ opacity: 0 \}, \{ opacity: 1, duration: 0\.15, ease: 'sine\.in', immediateRender: false \}, 1\.85\);/);
-  assert.match(html, /data-composition-id="main" data-start="0" data-duration="17\.5"/, '完成影片長度＝rough 18 − cuts 0.5');
+  assert.match(html, /data-composition-id="main" data-start="0" data-duration="18\.5"/, '完成影片長度＝rough 18 − cuts 0.5＋片尾漸隱 1');
   // cutpoints.json 壞掉：⚠ 但照樣能檢查
   fs.writeFileSync(path.join(proj, 'work', 'cutpoints.json'), '{ 壞');
   assert.ok(checkJson().j.warnings.some((x) => /work\/cutpoints\.json 不是合法的 JSON/.test(x)));

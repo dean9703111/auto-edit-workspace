@@ -182,6 +182,21 @@ test('參數：--resolution 4k／4K、--no-captions；其他畫素 → 改法；
   assert.throws(() => CLI.parseDeliverArgs(['--prerender', '--no-captions']), /預先 render 只做 1080p＋燒字幕/);
 });
 
+test('118 這支影片自己的 setting.json：沒寫參數就照它；沒有檔用預設；寫壞了停下來講；設了就不預先 render', () => {
+  const f = path.join(P.project, 'setting.json'), cli = (...a) => spawnSync(process.execPath, [path.join(TOOLS, 'deliver.mjs'), '--project', P.project, ...a], { encoding: 'utf8' });
+  assert.deepEqual(D.projectOutput(P.project), {});
+  fs.writeFileSync(f, '{ "output": { "captions": "off" } }');
+  assert.deepEqual(D.projectOutput(P.project), { captions: 'off' });
+  assert.match(cli('--prerender').stdout, /^略過預先 render：這支影片設定輸出「1080p、不燒字幕，另存 output\/final\.srt」/);
+  for (const bad of ['{ "output": { "captions": "no" } }', '{ "output": { "caption": "off" } }', '{ 壞掉']) {
+    fs.writeFileSync(f, bad);
+    assert.throws(() => D.projectOutput(P.project), /setting\.json 的 output 看不懂 → 只能寫 "captions"/);
+  }
+  const r = cli();
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /setting\.json 的 output 看不懂/);
+});
+
 test('進度：認 @hf-progress 和進度條，一塊一塊來也行、只往上走，[INFO] 裡的 % 不算', () => {
   const got = [];
   const parse = D.progressParser((p, frames) => got.push([p, frames]));
@@ -816,7 +831,7 @@ test('實跑：deliver.mjs 一條指令跑完（build、測試片段、整支、
     assert.ok(fs.existsSync(path.join(R.project, 'output', 'test-clips', 'test-clip.mp4')));
     assert.ok(fs.existsSync(path.join(R.project, 'output', 'qc', 'qc-sheet.jpg')));
     assert.equal(fs.existsSync(path.join(R.work, 'final-rendering.mp4')), false);
-    assert.match(out, /✓ 完成影片：.*final\.mp4（0:10\.0（10\.0 秒），1920×1080、30fps、有音軌/);
+    assert.match(out, /✓ 完成影片：.*final\.mp4（0:11\.0（11\.0 秒），1920×1080、30fps、有音軌/);
     assert.match(out, /驗收截圖：.*qc-sheet\.jpg/);
     assert.match(out, /^人聲響度 /m);
     assert.doesNotMatch(out, /@hf-progress|\[INFO\]|█/, 'render 的 log 不進 agent 的輸出');

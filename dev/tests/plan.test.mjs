@@ -695,13 +695,13 @@ test('outro：錯誤原文 5 種；起點、對齊片尾、淡入淡出取 min�
   const res = run([], { outro: { from: '#11', music: 'bgm-cylinder-five' } });
   assert.deepEqual(res.errors, []);
   const B = L.sfx['bgm-cylinder-five'];
-  assert.deepEqual([res.outro.music, res.outro.start, res.outro.span, res.outro.fadeIn, res.outro.fadeOut, res.outro.credit], ['bgm-cylinder-five', 36, 8, B.fadeIn, B.fadeOut, B.credit]);
-  const long = outroClip(res.outro, 40, VD);
-  assert.deepEqual([long.aligned, long.at, long.dur, long.fadeIn, long.fadeOut], ['from', 36, 8, r3(8 / 3), Math.min(B.fadeOut, r3(8 / 3))]);
-  const short = outroClip(res.outro, 5, VD);
-  assert.deepEqual([short.aligned, short.at, short.dur], ['end', 39, 5]);
-  assert.equal(outroLine(res.outro, short), `結尾配樂：bgm-cylinder-five 只有 5.0 秒，比 outro.from（#11，0:36.00）到片尾的 8.0 秒短，改從 0:39.00 起播、對齊片尾；這首要在影片說明欄標示出處：${B.credit}`);
-  assert.match(outroLine(res.outro, long), /^結尾配樂：bgm-cylinder-five 從 0:36\.00 起播 8\.0 秒（淡入 2\.67 秒、淡出 1\.85 秒，比人聲小 11\.0 dB）；這首要在影片說明欄標示出處：Music: "Cylinder Five" by Chris Zabriskie/);
+  assert.deepEqual([res.outro.music, res.outro.start, res.outro.span, res.outro.fadeIn, res.outro.fadeOut, res.outro.credit], ['bgm-cylinder-five', 36, 9, B.fadeIn, B.fadeOut, B.credit], '到片尾：含最後 1 秒漸隱（118 橫式也有）');
+  const long = outroClip(res.outro, 40, VD + 1);
+  assert.deepEqual([long.aligned, long.at, long.dur, long.fadeIn, long.fadeOut], ['from', 36, 9, 3, Math.min(B.fadeOut, 3)]);
+  const short = outroClip(res.outro, 5, VD + 1);
+  assert.deepEqual([short.aligned, short.at, short.dur], ['end', 40, 5]);
+  assert.equal(outroLine(res.outro, short), `結尾配樂：bgm-cylinder-five 只有 5.0 秒，比 outro.from（#11，0:36.00）到片尾的 9.0 秒短，改從 0:40.00 起播、對齊片尾；這首要在影片說明欄標示出處：${B.credit}`);
+  assert.match(outroLine(res.outro, long), /^結尾配樂：bgm-cylinder-five 從 0:36\.00 起播 9\.0 秒（淡入 3 秒、淡出 1\.85 秒，比人聲小 11\.0 dB）；這首要在影片說明欄標示出處：Music: "Cylinder Five" by Chris Zabriskie/);
   assert.equal(outroLine(run([], { outro: { from: '#11', music: null } }).outro, null), '結尾配樂：這一集不配（outro.music 寫了 null，或 outro 沒寫曲名、工作區也沒有預設）');
 });
 
@@ -1331,4 +1331,27 @@ test('089 字卡動態太短：段長不到 2.5 秒 ⚠（只會閃一下），2
   const w = res.warnings.filter((x) => /字卡動態至少/.test(x));
   assert.equal(w.length, 1, res.warnings.join('\n'));
   assert.match(w[0], /^\[f1 fx 29[^\]]*\] 段長 1\.2s，字卡動態至少 2\.5s（只會閃一下，字來不及看）→ to 往後延到至少 0:\d\d\.\d\d；是 from 為了對到卡上的字才往後挪的，就把卡上的字換成這段前半句講到的詞$/);
+});
+
+test('118 橫式結尾也漸隱：最後是講者就多 1 秒；疊在講者身上的動畫延到片尾停在完成態、角標不擦掉；有片尾卡、剪輯台設了片尾淡出的不加', () => {
+  const tag = { id: 'c01', scene: 'chapter-tag', from: '#2', to: '#3e', slots: { num: '01', name: '開始' } };
+  const own = (to) => ({ id: 'x01', type: 'custom', src: 'compositions/x-c.html', layout: 'overlay', from: '#11', to });
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tail-118-'));
+  fs.mkdirSync(path.join(outDir, 'compositions'));
+  fs.writeFileSync(path.join(outDir, 'compositions', 'x-c.html'), `<template><div id="x-c" data-composition-id="x-c"></div><script>window.__timelines['x-c'] = gsap.timeline({ paused: true });</script></template>`);
+  const end = cueEnd(12) + 0.5;
+  const go = (scenes, extra = {}) => resolvePlan({ plan: { version: 1, speakerBox: [700, 200, 1220, 1000], scenes, ...extra }, cues, videoDur: end, lib: L, outDir });
+  const T = (id) => ({ id, hold: 0, fade: 1, dur: 1, voiceFade: 0.2 });
+  const res = go([tag, own('#12e')]);
+  assert.deepEqual(res.errors, []);
+  const x = byId(res, 'x01');
+  assert.deepEqual([res.tail, res.finalDur, x.tailFade, x.end, x.D], [T('x01'), end + 1, true, end, r3(end - cueStart(11))]);
+  assert.deepEqual([go([tag, own('#11e')]).tail, byId(go([tag, own('#11e')]), 'x01').end], [T(null), cueEnd(11)], '離片尾超過 1 秒的照舊收掉');
+  assert.equal(go([tag, own('#12e')], { edit: { fadeOut: 1 } }).tail, null);
+  const main = (tail) => buildMain({ items: res.items, videoDur: end, captions: null, pip: res.globals.pip, badges: res.badges, tail }).html;
+  const html = main({ ...res.tail, file: 'assets/tail-0123456789.mp4', live: true });
+  assert.match(html, new RegExp(`id="el-x01"[^>]*\\n?[^>]*data-duration="${String(r3(x.D + 1)).replace('.', '\\.')}"`), '動畫多留 1 秒');
+  assert.doesNotMatch(html, /P\.wipeOut\('#chb-1/, '角標留著一起暗');
+  assert.match(main(null), /P\.wipeOut\('#chb-1/, '沒有漸隱時照舊擦掉');
+  fs.rmSync(outDir, { recursive: true, force: true });
 });

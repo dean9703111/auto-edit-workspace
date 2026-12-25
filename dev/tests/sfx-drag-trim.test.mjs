@@ -59,7 +59,7 @@ test('normalizeEdit：sfxAdjust 照 id 排、同一顆留後面那筆（⚠）�
   assert.ok(!('sfxAdjust' in normalizeEdit({ sfxAdjust: [] }, { videoDur: VD }).edit), '空的就沒有這個鍵');
   assert.ok(!('sfxAdjust' in normalizeEdit({ sfxAdjust: [{ id: 's01', shift: 0, trimIn: 0 }] }, { videoDur: VD }).edit));
   const bad = normalizeEdit({ sfxAdjust: [{ id: 's-1' }, { id: 's01', shift: 'x' }, { id: 's01', trimIn: -1 }, { id: 's01', extra: 1 }, { id: 'mood:0' }, 'x'], sfx: [{ at: 1, sound: 'ding', trimOut: 11 }] }, { videoDur: VD }).errors.join('\n');
-  for (const re of [/sfxAdjust\[0\]\.id 要指到一顆音效/, /sfxAdjust\[1\]\.shift 要是 −600～\+600 的秒數/, /sfxAdjust\[2\]\.trimIn 要是 0–10 的秒數/, /sfxAdjust\[3\]\.extra：沒有這個欄位（可用：id、shift、trimIn、trimOut）/, /sfxAdjust\[4\]\.id 要指到一顆音效/, /sfxAdjust\[5\] 要是物件/, /sfx\[0\]\.trimOut 要是 0–10 的秒數/]) assert.match(bad, re);
+  for (const re of [/sfxAdjust\[0\]\.id 要指到一顆音效/, /sfxAdjust\[1\]\.shift 要是 −600～\+600 的秒數/, /sfxAdjust\[2\]\.trimIn 要是 0–10 的秒數/, /sfxAdjust\[3\]\.extra：沒有這個欄位（可用：id、shift、trimIn、trimOut、off）/, /sfxAdjust\[4\]\.id 要指到一顆音效/, /sfxAdjust\[5\] 要是物件/, /sfx\[0\]\.trimOut 要是 0–10 的秒數/]) assert.match(bad, re);
   assert.match(normalizeEdit({ sfxAdjust: {} }, { videoDur: VD }).errors.join('\n'), /sfxAdjust 要寫成陣列/);
 });
 
@@ -130,6 +130,25 @@ test('build：有剪段時，位移照 rough.mp4 的時間軸算；--check --jso
   assert.equal(c.at, r3(1 - L.sfx.ding.peak + F + 2 - 0.5));
   const j = jsonItems(res).find((x) => x.id === 's01').sfx[0];
   assert.deepEqual([j.base, j.at], [r3(1 - L.sfx.ding.peak + F), r3(1 - L.sfx.ding.peak + F + 2)]);
+});
+
+test('120 刪掉一顆（sfxAdjust 的 off）：情緒點、附加音效都不出聲，其他顆一顆都不變；--check --json 給 sfxOff／cueOff；存檔、model 都認得', () => {
+  const off = run({ sfxAdjust: [{ id: 'mood:1', off: true }, { id: 'x01:ding:2', off: true }] }), base = run();
+  assert.deepEqual(off.errors, []);
+  const keys = (r) => cuesOf(r).map((c) => `${c.key}@${c.at}`).sort();
+  const gone = keys(base).filter((k) => /^(mood:1|x01:ding:2)@/.test(k));
+  assert.equal(gone.length, 2);
+  assert.deepEqual(keys(off), keys(base).filter((k) => !gone.includes(k)));
+  assert.equal((html(off).match(/<audio id="sfx-/g) || []).length, (html(base).match(/<audio id="sfx-/g) || []).length - 2);
+  assert.deepEqual(jsonItems(off).find((x) => x.id === 'x01').sfxOff.map((c) => c.key), ['x01:ding:2']);
+  const m = jsonTop(off).moods[0];
+  assert.deepEqual([m.sfx, m.cue, m.cueOff.key], [null, null, 'mood:1']);
+  assert.ok(!('cueOff' in jsonTop(base).moods[0]), '沒刪就沒有這個鍵');
+  assert.deepEqual(sanitizeEdit({ sfxAdjust: [{ id: 'mood:1', off: true }, { id: 's01', off: false }] }, { videoDur: 40, schema: {}, memory: {} }).edit.sfxAdjust, [{ id: 'mood:1', off: true }]);
+  assert.match(normalizeEdit({ sfxAdjust: [{ id: 's01', off: 1 }] }, { videoDur: VD }).errors.join(), /off 只能寫 true/);
+  const e = M.setAdj({ sfxAdjust: [{ id: 'mood:1', shift: 0.4 }] }, 'mood:1', { off: true });
+  assert.deepEqual(e.sfxAdjust, [{ id: 'mood:1', shift: 0.4, off: true }], '拖過的位置留著');
+  assert.deepEqual(M.setAdj(e, 'mood:1', { off: false }).sfxAdjust, [{ id: 'mood:1', shift: 0.4 }]);
 });
 
 test('build：拖出那一段、對不到任何一顆、裁到剩不到 0.1 秒 → ⚠ 並略過那一項（其他照套）', () => {

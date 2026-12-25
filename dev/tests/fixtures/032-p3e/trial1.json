@@ -8949,9 +8949,15 @@
  },
  "bed": null,
  "ending": null,
- "tail": null,
+ "tail": {
+  "id": null,
+  "hold": 0,
+  "fade": 1,
+  "dur": 1,
+  "voiceFade": 0.2
+ },
  "portraitLayout": null,
- "finalDur": 153.543,
+ "finalDur": 154.543,
  "chapterBadge": true,
  "badges": [
   {

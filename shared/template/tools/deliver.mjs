@@ -10,7 +10,7 @@ import path from 'node:path';
 import { pathsFrom } from './lib/project.mjs';
 import { runJob, jobState, clearJob, isJobChild, DEFAULT_WAIT, STILL_RUNNING } from './lib/job.mjs';
 import {
-  runDeliver, runPrerender, cancelPrerender, prerenderInfo, prerenderBlocked, prerenderCanPatch, contentFingerprint, finalIsCurrent, lockHolder, killTree, reapRender,
+  runDeliver, runPrerender, projectOutput, isPlain, optionsLabel, cancelPrerender, prerenderInfo, prerenderBlocked, prerenderCanPatch, contentFingerprint, finalIsCurrent, lockHolder, killTree, reapRender,
   cliDeps, newJob, deliverPaths, QUALITY, FPS, PRERENDER, RESOLUTIONS,
 } from './lib/deliver.mjs';
 import { report, next, cmdLine } from './lib/say.mjs';
@@ -35,6 +35,7 @@ const HELP = `輸出完成影片（一條指令跑完測試片段、整支、驗
 選項： --quality looks（預設）； --fps 30（預設）； --force（內容沒變也重新 render、重跑驗收）； --said "<使用者原話>"（寫進停點紀錄；--say 也收）
 畫素與字幕（使用者指定才加；預設 1080p、字幕燒進影片）： --resolution 4k（畫面更銳利，輸出時間和檔案大小都多好幾倍，磁碟要夠放影格暫存）；
   --no-captions（字幕不燒進影片，另存 output/final.srt）。加了這兩個就不接手預先 render、不走只重畫幾段，整支重新輸出。
+  這支影片每次都要這樣：寫在 projects/<專案>/setting.json，例 { "output": { "captions": "off" } }，之後不用加參數（剪輯台的選項也會先選好）。
 預先 render：--workers <N>（預設 ${PRERENDER.workers}）。內容的指紋（plan.json、rough.srt、合成、kit、assets）相同且做完 → 直接搬成 final.mp4、跑驗收；
 相同還在跑 → 接著等；只改了幾段 → 跑完自動補上；其他改動 → 取消重來（kit、片長、字幕樣式、版式、主題這類改動使用者存檔後它會自己收掉，再下一次 --prerender 才重開）。失敗不影響正式輸出。
 只改了幾段時，輸出和預先 render 都只重畫改到的時間窗、接回上一支（通常不到一分鐘）；不是局部改動就印一行原因、整支重新 render。--force 一律整支。
@@ -211,6 +212,11 @@ async function main() {
   const flags = parseDeliverArgs(process.argv.slice(2));
   if (flags.help) { console.log(HELP); return 0; }
   const P = pathsFrom(flags);
+  // 118 這支影片自己的 setting.json：沒寫參數就照它（下面的指紋、背景行程都用同一組）
+  const own = flags.cancel ? {} : projectOutput(P.project);
+  if (flags.prerender && !isPlain(own)) { console.log(`略過預先 render：這支影片設定輸出「${optionsLabel(own)}」，背景先算的用不上`); return 0; }
+  flags.resolution ??= own.resolution;
+  if (own.captions === 'off') flags['no-captions'] = true;
   const name = flags.prerender ? 'prerender' : 'deliver';
   if (isJobChild('prerender') && flags.prerender) {
     return runJob({ project: P.project, name: 'prerender', run: () => prerenderChild(P, flags) });

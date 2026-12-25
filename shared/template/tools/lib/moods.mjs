@@ -92,8 +92,9 @@ export function moodCues(moods, { cues, sfxConf = {}, videoDur = Infinity, frame
 
 // 講者爆衝推近的區間：詞開口 0.2 秒推到 1.25 倍，停到這句講完（最多 2.5 秒、遇到接點或整張幕就提早收），收的時候直接切回。
 //   speakerVisible(t) → 講者那一刻是不是滿版看得到；blockedUntil(a, b) → [a, b] 之間第一個蓋住講者的時間（沒有回 null）
+//   coveredAt(b) → 119：收的時候後面半秒內接整張幕，就停到幕蓋滿那一刻才切回（作者：「人物都已經放大了，接下來要切入章節，就不需要再縮小一次」）；不是就回 null
 //   screenAt(a, b) → 034：講者看不到時，[a, b] 整段都在同一個可以推的全畫面段裡就回那一段的 id（推那一段的畫面：{ screen: id }），不行回 null
-export function zoomSpans(list, { cues, cutPoints = [], videoDur, speakerVisible = () => true, blockedUntil = () => null, screenAt = () => null } = {}) {
+export function zoomSpans(list, { cues, cutPoints = [], videoDur, speakerVisible = () => true, blockedUntil = () => null, coveredAt = () => null, screenAt = () => null } = {}) {
   const zooms = [], notes = [];
   const want = list.filter((x) => x.zoom).sort((a, b) => b.rank - a.rank || a.event - b.event);
   const perMin = new Map();
@@ -124,6 +125,7 @@ export function zoomSpans(list, { cues, cutPoints = [], videoDur, speakerVisible
       if ((cut2 != null && cut2 < ext) || blockedUntil(a, ext) != null) { notes.push(`${x.where} 的推近拿掉：${MOOD_ZOOM.minHold} 秒內就有接點或整張幕，推了馬上被切掉`); continue; }
       b = ext;
     }
+    b = Math.min(coveredAt(b) ?? b, videoDur);
     if (zooms.some((z) => a < z.b && b > z.a)) { notes.push(`${x.where} 的推近拿掉：和前一次推近重疊`); continue; }
     perMin.set(k, (perMin.get(k) || 0) + 1);
     zooms.push({ a: r3(a), b: r3(b), scale: MOOD_ZOOM.scale, dur: MOOD_ZOOM.dur, where: x.where, i: x.i });

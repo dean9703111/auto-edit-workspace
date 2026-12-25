@@ -442,6 +442,38 @@ test('音效：換、靜音、還原某一段的主音效；在任意時間加�
   assert.doesNotMatch(await toastText(), /沒有存成功/);
 });
 
+test('120 情緒點的音效、段落的附加音效：點一下按 Delete 就刪掉那一顆，再按一次放回來；右鍵也能刪', { timeout: 240000 }, async (t) => {
+  const plan = structuredClone(PLAN);
+  plan.moods = [{ at: '#6', kind: 'win' }];
+  plan.scenes.find((s) => s.id === 'm01').clicks = ['+2'];
+  const { page, errors, readPlan, until, app, lclick, rclick, menu, pick } = await setup(t, plan, { media: true });
+  const mark = (key) => app((key) => { const m = window.__editor.sfxView.find((x) => x.key === key); return m && { at: m.at, len: m.len, muted: m.muted }; }, key);
+  const off = () => (readPlan().edit?.sfxAdjust || []).filter((a) => a.off).map((a) => a.id);
+  // 檢查報告回來了（刪掉的那一顆報告會改放 cueOff／sfxOff）
+  const reported = (key, gone) => until(() => app((key, gone) => { const A = window.__editor; return gone === (!!A.moodView.find((m) => m.cueOff?.key === key) || A.items.some((it) => it.sfxOff?.some((c) => c.key === key))); }, key, gone), `${key} 的檢查報告`);
+  for (const key of ['mood:1', 'm01:click']) {
+    const m = await mark(key);
+    assert.ok(m && !m.muted, `${key} 要在時間軸上：${JSON.stringify(await app(() => window.__editor.sfxView.map((x) => x.key)))}`);
+    await lclick('sfx', m.at + 0.05);
+    await page.keyboard.press('Delete');
+    await until(() => off().includes(key), `${key} 要刪掉並存檔`);
+    assert.equal((await mark(key))?.muted, true, `${key} 存檔後還在`);
+    await reported(key, true);
+    assert.equal((await mark(key))?.muted, true, `${key} 重新檢查之後畫成灰的，還選得到`);
+    await page.keyboard.press('Delete');
+    await until(() => !off().includes(key), `${key} 再按一次要放回來`);
+    assert.equal((await mark(key))?.muted, false);
+    await reported(key, false);
+    assert.equal((await mark(key))?.muted, false);
+  }
+  assert.equal(readPlan().scenes.find((s) => s.id === 'm01').sfx, undefined, '刪附加音效不會動到這段的主音效');
+  await rclick('sfx', (await mark('mood:1')).at + 0.05);
+  assert.ok((await menu()).items.some((x) => x.label === '刪掉這一顆' && x.key === 'Delete' && !x.off));
+  await pick('刪掉這一顆');
+  await until(() => off().includes('mood:1'), '右鍵刪掉');
+  assert.deepEqual(errors, []);
+});
+
 test('初剪預覽（還沒排段落）：字幕的項目照常能用；加音效、寫修改單灰掉並寫原因', { timeout: 120000 }, async (t) => {
   const { errors, rclick, menu, item } = await setup(t, { version: 1 });
   await rclick('sfx', 5);

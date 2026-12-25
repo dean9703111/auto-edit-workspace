@@ -350,6 +350,21 @@ test('輸出選項：頁面選的畫素與字幕傳給流程（render 加 --reso
   assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'burn' });
 });
 
+test('118 這支影片自己的 setting.json：頁面拿得到要先選好的選項；沒選就照它；頁面選的優先；寫壞了不開始', async () => {
+  const f = path.join(project, 'setting.json');
+  fs.writeFileSync(f, '{ "output": { "captions": "off" } }');
+  await start();
+  assert.deepEqual((await state()).own, { captions: 'off' });
+  assert.equal((await post('/api/export')).status, 200);
+  assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'off' });
+  assert.equal((await post('/api/export', { captions: 'burn' })).status, 200);
+  assert.deepEqual((await finished()).options, { resolution: '1080p', captions: 'burn' });
+  fs.writeFileSync(f, '{ "output": { "captions": "no" } }');
+  const r = await post('/api/export');
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).message, /setting\.json 的 output 看不懂/);
+});
+
 test('整體百分比：四步照比重，render 那一步照它的 %，沒有 % 的步驟照時間慢慢上去但不超過那一步；只往上', async () => {
   const { overallPercent } = await imp('editor/server/export.mjs');
   const t0 = 1_000_000;

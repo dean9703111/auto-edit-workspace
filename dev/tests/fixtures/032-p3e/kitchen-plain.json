@@ -5031,8 +5031,8 @@
   "auto": false,
   "source": "plan.json",
   "start": 99,
-  "end": 106,
-  "span": 7,
+  "end": 107,
+  "span": 8,
   "fadeIn": 3.2,
   "fadeOut": 1.85,
   "gain": 0.39786553082388554,
@@ -5048,9 +5048,15 @@
   "gainDb": -2.005
  },
  "ending": null,
- "tail": null,
+ "tail": {
+  "id": null,
+  "hold": 0,
+  "fade": 1,
+  "dur": 1,
+  "voiceFade": 0.2
+ },
  "portraitLayout": null,
- "finalDur": 106,
+ "finalDur": 107,
  "chapterBadge": false,
  "badges": [],
  "theme": "light",

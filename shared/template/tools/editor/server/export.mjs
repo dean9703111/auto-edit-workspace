@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { STEPS, RESOLUTIONS, CAPTIONS, runDeliver, spawnRunner, killTree, newJob, lockHolder, deliverPaths, prerenderInfo, prerenderCanPatch, planCheckJson } from '../../lib/deliver.mjs';
+import { STEPS, RESOLUTIONS, CAPTIONS, projectOutput, runDeliver, spawnRunner, killTree, newJob, lockHolder, deliverPaths, prerenderInfo, prerenderCanPatch, planCheckJson } from '../../lib/deliver.mjs';
 
 const LOG_TAIL = 6000;
 // 整體百分比：四步各佔多少（整支影片佔大部分）；沒有百分比的步驟照經過的時間慢慢往上（est 秒走到約 63%，最多 90%），換到下一步就跳到下一步的起點
@@ -48,11 +48,14 @@ export function overallPercent(j, now = Date.now()) {
   return j.overall;
 }
 
+// 這支影片的 setting.json 固定的輸出選項：選擇視窗先選好（寫壞了就不選，按開始輸出時會講）
+function ownOutput(ctx) { try { return projectOutput(ctx.P.project); } catch { return {}; } }
+
 export function exportState(ctx) {
   const j = ctx.exportJob;
   const now = j?.finishedAt || Date.now();
   return {
-    overall: overallPercent(j), options: j?.options ?? null, choices: { resolution: RESOLUTIONS, captions: CAPTIONS },
+    overall: overallPercent(j), options: j?.options ?? null, own: ownOutput(ctx), choices: { resolution: RESOLUTIONS, captions: CAPTIONS },
     running: !!j?.running, started: !!j, step: j?.step ?? null, steps: STEPS.map(([id, label]) => ({ id, label })), eta: etaSeconds(j),
     percent: j?.percent ?? null, ok: j?.ok ?? null, canceled: !!j?.canceled, message: j?.message ?? '', errors: j?.errors ?? [], warnings: j?.warnings ?? [],
     log: (j?.log ?? '').slice(-LOG_TAIL), seconds: j ? Math.round((now - j.startedAt) / 1000) : 0, final: finalInfo(ctx),
@@ -69,9 +72,11 @@ export function startExport(ctx, deps, body = {}) {
   if (Object.values(deps.requestStates?.() || {}).some((s) => s?.state === 'generating')) return [409, { error: 'generating', message: 'AI 正在照修改單修改，等它改完再輸出' }];
   const other = lockHolder(ctx.P);
   if (other && other.pid !== process.pid) return [409, { error: 'busy', message: 'AI 正在背景輸出完成影片，等它跑完（或請 AI 取消）再按' }];
-  // 畫素與字幕：頁面選的（不認得的值當成沒選，用預設）
-  const resolution = RESOLUTIONS.includes(body?.resolution) ? body.resolution : RESOLUTIONS[0];
-  const captions = CAPTIONS.includes(body?.captions) ? body.captions : CAPTIONS[0];
+  // 畫素與字幕：頁面選的（不認得的值當成沒選，用這支影片的 setting.json，再來是預設）；setting.json 寫壞了就不開始
+  let own;
+  try { own = projectOutput(ctx.P.project); } catch (e) { return [400, { error: 'setting', message: e.message }]; }
+  const resolution = RESOLUTIONS.includes(body?.resolution) ? body.resolution : own.resolution || RESOLUTIONS[0];
+  const captions = CAPTIONS.includes(body?.captions) ? body.captions : own.captions || CAPTIONS[0];
   const job = newJob();
   ctx.exportJob = job;
   const log = (s) => { job.log = (job.log + s).slice(-LOG_TAIL * 4); };

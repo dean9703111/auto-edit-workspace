@@ -49,6 +49,18 @@ export const FPS = 30;
 // 輸出選項（剪輯台的選擇、deliver.mjs 的參數）：第一個是預設
 export const RESOLUTIONS = ['1080p', '4k'];
 export const CAPTIONS = ['burn', 'off'];
+// 118 這支影片固定的輸出選項：projects/<專案>/setting.json 的 "output": { "captions": "off", "resolution": "4k" }（都選填；沒有檔＝{}，用預設）。
+// 寫壞了要停下來講，不能安靜地用預設（PPA 正課要不燒字幕，漏掉一次就整批重出）
+export function projectOutput(project) {
+  const f = path.join(project, 'setting.json');
+  if (!fs.existsSync(f)) return {};
+  const o = readJson(f)?.output;
+  const known = { resolution: RESOLUTIONS, captions: CAPTIONS };
+  if (!o || typeof o !== 'object' || Object.entries(o).some(([k, v]) => !known[k]?.includes(v))) {
+    throw new Error(`${path.basename(project)}/setting.json 的 output 看不懂 → 只能寫 "captions"（${CAPTIONS.join('、')}；off＝不燒字幕、另存 output/final.srt）、"resolution"（${RESOLUTIONS.join('、')}），例：{ "output": { "captions": "off" } }`);
+  }
+  return { ...o };
+}
 export const NOCAPS = { comp: 'compositions/final-nocaps.html', srt: 'final-nocaps.srt' };   // build.mjs --nocaps 產生在 work/hyperframes/
 const FRAME_4K_BYTES = 1.2 * 1024 ** 2;   // 4K 一格的影格暫存（1080p 實測約 300 KB，4 倍像素）
 export const isPlain = (o = {}) => (o.resolution || RESOLUTIONS[0]) === RESOLUTIONS[0] && (o.captions || CAPTIONS[0]) === CAPTIONS[0];

@@ -637,7 +637,7 @@ test('實跑（real-deliver）：區塊輸出的總格數、聲音和整支一�
     const first = path.join(R.root, 'first.mp4');
     fs.copyFileSync(R.final, first);
     const v1 = frameMd5(first);
-    assert.equal(v1.length, 615, '20.5 秒＝615 格');
+    assert.equal(v1.length, 645, '20.5 秒＋結尾漸隱多的 1 秒（118）＝645 格');
     const cache = path.join(R.work, 'render-cache', 'blocks');
     assert.equal(B.readCache(cache).entries.length, total, '畫好的區塊留著');
 
@@ -650,7 +650,7 @@ test('實跑（real-deliver）：區塊輸出的總格數、聲音和整支一�
     assert.equal(Number(m[1]), total - 1);
     assert.equal(Number(m[2]), 1);
     const v2 = frameMd5(R.final);
-    assert.equal(v2.length, 615);
+    assert.equal(v2.length, 645);
     assert.deepEqual(v2.slice(0, 13 * 30), v1.slice(0, 13 * 30), '13 秒以前逐格相同（照搬）');
     assert.notDeepEqual(v2.slice(14 * 30, 17 * 30), v1.slice(14 * 30, 17 * 30), '第二段的畫面變了');
 
@@ -666,7 +666,7 @@ test('實跑（real-deliver）：區塊輸出的總格數、聲音和整支一�
     r = cli(R, ['--force'], { AUTO_EDIT_CHUNK_SEC: '0' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.doesNotMatch(r.stdout, /區塊輸出|分段輸出/);
-    assert.equal(frameMd5(R.final).length, 615);
+    assert.equal(frameMd5(R.final).length, 645);
     assert.equal(audioMd5(R.final), blocksAudio, '聲音逐位元相同');
     const db = psnr(R.final, first);
     assert.ok(db >= 40, `區塊和整支的畫面 PSNR ${db} dB`);
@@ -687,7 +687,7 @@ test('實跑（real-deliver 4K）：4K 也走區塊——每塊都是 3840×2160
     const first = path.join(R.root, 'first.mp4');
     fs.copyFileSync(R.final, first);
     const v1 = frameMd5(first);
-    assert.equal(v1.length, 615);
+    assert.equal(v1.length, 645);
     // 改第二段：只重畫 13 秒那一塊，前面照搬
     R.plan('**第二段**：字改過了');
     r = cli(R, ['--resolution', '4k'], BLK);
