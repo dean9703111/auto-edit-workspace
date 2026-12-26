@@ -75,7 +75,7 @@ function splitArgs(b, from, to) {
 const trimR = (b, s, e) => { while (s < e && /\s/.test(b[s])) s++; while (e > s && /\s/.test(b[e - 1])) e--; return [s, e]; };
 
 // 第幾個參數是秒數：P 的動作預設第 2 個；這幾個是第 3 個；P.at 第 1 個；tl 的補間照 GSAP
-const P_AT = { swap: 2, axis: 2, focus: 2, spot: 2, rack: 2, along: 2, at: 0, sfx: 1 };
+const P_AT = { swap: 2, retext: 2, shape: 2, axis: 2, focus: 2, spot: 2, rack: 2, along: 2, at: 0, sfx: 1 };
 const P_NONE = new Set(['dur', 'region', 'prev', 'pushEase', 'end', 'U', 'V2']);
 const TL_AT = { to: 2, from: 2, set: 2, fromTo: 3, add: 1, addLabel: 1, addPause: 0, call: 3 };
 const SAFE = new Set(['P', 'D', 'Math', 'gsap', 'tl', 'this', 'window', 'document']);

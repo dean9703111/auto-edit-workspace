@@ -668,21 +668,21 @@ const STAGE_V1 = {
   note: '/* 舞台：內容放進 #xd-stage，整組自動上下置中（內容區 y 120–870、x 120–1300；沒有講者的全螢幕段會自動移到畫面正中間）。舞台裡用一般排版（flex、grid），不用自己算 top */',
   rule: '#x-design #xd-stage { position: absolute; left: 120px; top: 120px; width: 1180px; height: 750px; display: flex; flex-direction: column; align-items: center; justify-content: center; }',
 };
-export function withStage(html, { v1 = false } = {}) {
+export function withStage(html, { v1 = false, v2 = false } = {}) {
   const s = String(html);
   const note = v1 ? STAGE_V1.note : STAGE_NOTE, rule = v1 ? STAGE_V1.rule : STAGE_RULE;
   const fill = /(\n([ \t]*)#x-design \.fill \{[^\n]*\})/, idea = /\n([ \t]*)(<div id="xd-idea"[^\n]*<\/div>)/, ideaPos = '#x-design #xd-idea { position: absolute; left: 120px; top: 300px; ';
   if (s.includes('xd-stage') || !fill.test(s) || !idea.test(s) || !s.includes(ideaPos)) return s;
   return s.replace(fill, (all, line, ind) => `${line}\n${ind}${note}\n${ind}${rule}`)
     .replace(ideaPos, '#x-design #xd-idea { ')
-    .replace(idea, (all, ind, el) => `\n${ind}<div id="xd-stage"${v1 ? '' : ' data-autofit'}>\n${ind}  ${el}\n${ind}</div>`);   // 059 data-autofit：kit 太大自動縮（只給新畫布，做好的舊動畫不動）
+    .replace(idea, (all, ind, el) => `\n${ind}<div id="xd-stage"${v1 ? '' : ' data-autofit'}${v1 || v2 ? '' : ' data-soft-exit'}>\n${ind}  ${el}\n${ind}</div>`);   // 059 data-autofit：kit 太大自動縮（只給新畫布，做好的舊動畫不動）；124 data-soft-exit：audit 量「消失太快」（也只給新畫布）
 }
 
 // 內容設計動畫的空白畫布：整個檔還是空白就跟著最新的構想更新；設計師動手之後工具不再覆寫
-// stage: false＝032 之前的舊骨架（沒有舞台）、'v1'＝059 之前的舞台範圍：materializeFills 認得它們，還是空白就換成新的
+// stage: false＝032 之前的舊骨架（沒有舞台）、'v1'＝059 之前的舞台範圍、'v2'＝124 之前（沒有 data-soft-exit）：materializeFills 認得它們，還是空白就換成新的
 export function blankFor(customDir, seg, { stage = true } = {}) {
   const raw = fs.readFileSync(path.join(customDir, '_blank.html'), 'utf8');
-  const html = stage ? withStage(raw, { v1: stage === 'v1' }) : raw;
+  const html = stage ? withStage(raw, { v1: stage === 'v1', v2: stage === 'v2' }) : raw;
   const idea = String(seg.story?.idea || '內容設計動畫（製作中）');
   // 疊在講者上的（layout: "overlay"）不要底圖
   return (seg.layout === 'overlay' ? html.replace(/\s*<div class="sc-surface-fs fill"><\/div>/, '') : html)
@@ -772,7 +772,7 @@ export function materializeFills({ plan, outDir, lib, prune = false, kitDir = nu
       // 032 之前的舊骨架（沒有舞台）還是空白的，也換成有舞台的新骨架
       const same = (b) => blankShape(cur) === blankShape(b);
       if (cur == null) { fs.writeFileSync(abs, blank); written.push(file); }
-      else if (cur !== blank && (same(blank) || same(blankFor(lib.customDir, seg, { stage: false })) || same(blankFor(lib.customDir, seg, { stage: 'v1' }))) && rewriteIfSame(abs, cur, blank)) written.push(file);   // 設計師可能剛好在存：內容變了就不寫
+      else if (cur !== blank && (same(blank) || same(blankFor(lib.customDir, seg, { stage: false })) || same(blankFor(lib.customDir, seg, { stage: 'v1' })) || same(blankFor(lib.customDir, seg, { stage: 'v2' }))) && rewriteIfSame(abs, cur, blank)) written.push(file);   // 設計師可能剛好在存：內容變了就不寫
       Object.defineProperty(seg, '__blank', { value: true, enumerable: false, configurable: true });
     }
     live.add(file);

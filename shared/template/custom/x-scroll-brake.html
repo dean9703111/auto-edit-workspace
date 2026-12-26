@@ -17,7 +17,7 @@
 
   【要改的地方】
   1. 文字：視窗標題（.sc-wcard__bar，≤ 10 字）、左邊小標 #xsb-eye（≤ 6 字）、單位 #xsb-unit（≤ 7 字，例「個 AI 剪輯工具」）、
-     急剎後換上的小標 #xsb-eye2（選填，≤ 6 字；不要就刪掉這個元素和 P.swap 那一行）、膠囊字 #xsb-keep（≤ 4 字）。
+     急剎後換上的小標 #xsb-eye2（選填，≤ 6 字；不要就刪掉這個元素和換小標那兩行）、膠囊字 #xsb-keep（≤ 4 字）。
   2. 清單：只改 <script> 開頭 ITEMS 那一行（JSON 寫法，12–30 項，每項 ≤ 6 字，半形算半個字）和 PICK（留下的是第幾項，從 1 數；8 起，最多到倒數第 4 項，
      下面要有 3 列墊著）。列、編號、捲動距離、急剎停的位置都由程式算，不寫座標；計數停在 ITEMS 的項數。
   3. 綁句：<script> 開頭 TC、TB 的句號與詞（見【綁句欄位】），P.sfx 的句號跟著 TB 改。
@@ -218,7 +218,8 @@
     P.pop('#xsb-keep', TB + 0.3, { from: 0.6, dy: 0 });
 
     // 收：左邊小標換成急剎後的那一句、數字換成主色的 1（淡出 → 彈出重拍）；完成態停到段尾
-    P.swap('#xsb-eye', '#xsb-eye2', TB + 0.45);         // @if eyebrowEnd
+    P.out('#xsb-eye', TB + 0.29, { dur: 0.3 });         // @if eyebrowEnd
+    P.in('#xsb-eye2', TB + 0.59, { dur: 0.26 });        // @if eyebrowEnd
     P.out('#xsb-num', TB + 0.45, { dur: 0.2 });
     P.pop('#xsb-num2', TB + 0.5, { from: 0.7, dy: 0 });
 

@@ -19,7 +19,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { pageSeekSource, pageMeasureSource, pageMotionSource, pageFxDoneSource } from './audit-page.mjs';
+import { SWAP_DIR, SWAP_FILES, withSwapKit } from './swap-kit.mjs';
+import { pageSeekSource, pageMeasureSource, pageMotionSource, pageCrowdSource, pageFxDoneSource } from './audit-page.mjs';
 import { hfLocal, HF_MISSING } from './hf.mjs';
 
 const WIN = process.platform === 'win32';
@@ -108,12 +109,13 @@ export function startServer(dir, runtimeFile, extra = '') {
     try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end(); return; }
     if (p === RUNTIME_URL) { res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' }); fs.createReadStream(runtimeFile).pipe(res); return; }
     if (p === '/' || p === '') p = '/index.html';
-    const f = path.resolve(root, '.' + p);
-    if ((f !== root && !f.startsWith(root + path.sep)) || !exists(f)) { res.writeHead(404); res.end(); return; }
+    let f = path.resolve(root, '.' + p);
+    if (SWAP_FILES.includes(path.basename(f)) && p.startsWith('/kit/') && !exists(f)) f = path.join(SWAP_DIR, path.basename(f));   // 123：這一集還沒 build 過換字、變形的檔，拿模板那一份
+    else if ((f !== root && !f.startsWith(root + path.sep)) || !exists(f)) { res.writeHead(404); res.end(); return; }
     const ext = path.extname(f).toLowerCase();
     if (SKIP_MEDIA.has(ext)) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    if (p === '/index.html') res.end(injectRuntime(fs.readFileSync(f, 'utf8'), extra));
+    if (p === '/index.html') res.end(injectRuntime(withSwapKit(fs.readFileSync(f, 'utf8')), extra));
     else fs.createReadStream(f).pipe(res);
   });
   return new Promise((resolve, reject) => {
@@ -301,6 +303,7 @@ async function compositionPage(browser, { url, W, H, readyTimeout }) {
     async measure(opts) { return evaluate(pageMeasureSource(opts)); },
     // 003：custom 段的時間軸（__renderReady 之後就有）與 P.at 記下的綁句錯誤（specs/contracts/cues.md §4.4）
     async motion(opts) { return evaluate(pageMotionSource(opts)); },
+    async crowd(opts) { return evaluate(pageCrowdSource(opts), 60000); },   // 123：逐格量同時有幾件事在變（先 seek 到段中間）
     async cueErrors() { return evaluate('(window.__cueErrors || []).slice()'); },
     async fxDone(opts) { return evaluate(pageFxDoneSource(opts)); },   // 056：字卡動態的完成態（段內秒數或 null）
     evaluate,

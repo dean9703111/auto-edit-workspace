@@ -23,8 +23,9 @@
 //       glyphs：字級 ≥ 120 的每個字 [{ ch, r, moving, alpha, near }]（去背段比對講者遮罩）；
 //       lines：svg 裡只描邊的形狀每 8px 一點 [{ svg（els 索引）, tag, id, pts:[[x,y]…], closed, moving }]（線穿過字或卡片）
 //     另回傳 tops：custom root 與 .fill 直接底下的元素 [{ desc, pos, w, h, parent }]（給「未定位頂層」）
+//   crowdInPage({ hostId, compId }) → 逐格走一遍這一段，回傳同時有幾件事在變、換字時新舊字疊多久（123）
 //   collectMotionInPage({ hostId, compId }) → 不 seek，讀 window.__timelines[compId] 的每個 tween：
-//     { D, marks, tweens: [{ start, end, kind: 'enter'|'exit'|'draw'|'change', call, role, fn, targets: [{ key, parentKey, desc, chain, emph, box, il, line }] }] }；
+//     { D, marks, tweens: [{ start, end, kind: 'enter'|'exit'|'draw'|'change', gone, fade（124：淡掉的過程看得到幾秒）, call, role, fn, targets: [{ key, parentKey, desc, chain, emph, box, il, line }] }] }；
 //     il＝目標是示意元件（.il）或包著元件、line＝不在 .il／.sc-icon 裡的 svg 線（連接線）；
 //     call／role／fn＝SceneMotion 打在 tween data 的「第幾個 P.* 呼叫／enter｜focus｜accent｜micro／方法名」（motion.md §4；舊 kit 沒有就是 null）；
 //     逐字的 span[data-sc-ch] 併回字所在的元素；
@@ -537,6 +538,30 @@ export function collectMotionInPage({ hostId, compId }) {
     last.set(el, st);
     return { mv: [r3(mv[0]), r3(mv[1])], hh: Number.isFinite(h1) && !/%$/.test(String(v.height)) ? [r3(h0), r3(h1)] : null };
   };
+  // 124 淡掉的過程看得到幾秒：從還有九成亮到剩一成（曲線越往後加速，看得到的時間越短）
+  const fadeSec = (tw, v) => {
+    const f = gsap.parseEase(v.ease || (tl.vars && tl.vars.defaults && tl.vars.defaults.ease) || 'power1.out') || ((p) => p);
+    let a = 0, b = 1;
+    for (let i = 0; i <= 100; i++) { const o = 1 - f(i / 100); if (o >= 0.9) a = i / 100; if (o > 0.1) b = Math.min(1, (i + 1) / 100); }
+    return r3((b - a) * tw.duration());
+  };
+  // 交接：同一個位置已經有新的出來了（人物換姿勢、圖示換狀態），舊的收得快也看不出來，不算消失太快；加了 data-allow-move 的（闔上的筆電、被蓋住的）也不算
+  const ups = [];
+  const handed = (els, s) => {
+    if (els.every((a) => a.closest('[data-allow-move]'))) return true;
+    if (!ups.length) for (const tw of kids) {
+      const o = num(endsOf(tw).v1.opacity);
+      if (!(o >= 0.5)) continue;
+      let at = tw.startTime();
+      for (let p = tw.parent; p && p !== tl; p = p.parent) at += p.startTime();
+      for (const el of tw.targets()) if (el && el.nodeType === 1) ups.push({ el, at });
+    }
+    return els.some((a) => { const A = a.getBoundingClientRect(); return ups.some((u) => {
+      if (u.at > s + 0.03 || u.at < s - 0.6 || u.el === a || u.el.contains(a) || a.contains(u.el)) return false;
+      const B = u.el.getBoundingClientRect(), w = Math.min(A.right, B.right) - Math.max(A.left, B.left), h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+      return w > 0 && h > 0 && w * h >= 0.6 * Math.max(A.width * A.height, B.width * B.height);
+    }); });
+  };
   const tweens = [];
   let kids = [];
   try { kids = tl.getChildren(true, true, false); } catch { kids = []; }
@@ -563,7 +588,7 @@ export function collectMotionInPage({ hostId, compId }) {
     const grow = sc0.length > 0 && Math.min(...sc0) <= 0.01 && (!sc1.length || Math.min(...sc1) > 0.01);
     const up = Number.isFinite(o0) && Number.isFinite(o1) ? o1 > o0 + 1e-3 : kind === 'enter' || kind === 'draw' || grow;
     const oEnd = num(v.opacity ?? v.autoAlpha);
-    tweens.push({ start: r3(s), end: r3(e), kind, up, ...(kind === 'exit' || (kind === 'change' && oEnd < 0.2) ? { gone: true } : {}),   // gone：這個補間把它收掉（tl.to 沒寫起點的也算）
+    tweens.push({ start: r3(s), end: r3(e), kind, up, ...(kind === 'exit' || (kind === 'change' && oEnd < 0.2) ? { gone: true, ...(oEnd < 0.2 && !(dat && FN_KIND[dat.fn]) && !handed(raw, s) ? { fade: fadeSec(tw, v) } : {}) } : {}),   // gone：這個補間把它收掉（tl.to 沒寫起點的也算）
       call: dat && dat.sc ? dat.sc : raw0, role: dat && dat.role ? dat.role : null, fn: dat && dat.fn ? dat.fn : null, targets: targets.map((t) => {
       const svgShape = t instanceof SVGElement && t.tagName.toLowerCase() !== 'svg';
       const emph = !svgShape && emphOf(t);
@@ -578,6 +603,104 @@ export function collectMotionInPage({ hostId, compId }) {
   const marks = ((window.SceneMotion && window.SceneMotion.marks) || {})[compId] || [];
   return { D: r3(tl.duration()), marks: marks.map((m) => ({ ref: m.ref, t: m.t })), tweens };
 }
+
+// 123：把這一段的動畫逐格走一遍（15 fps），量畫面上同時有幾件事在變、換字時新舊兩組字疊在一起多久。呼叫前先 seek 到這一段中間（host 要看得見）。
+//   「一件事」＝同一次呼叫（一排卡片依序出現算一件）、一串同樣的動作（方格一格一格補），或靠在一起（< 44px）的東西；微動、強調、聚焦（role micro／accent／focus）、加了 data-allow-move 的不算
+//   → { frames: [[段內秒數, [[in｜mv｜out｜col, 名稱], …]], …]（只列有東西在變的格）, swaps: [{ from, to, out, in }], gaps: [{ at, len, out, in }]（124 換圖中間空一下） }
+export function crowdInPage({ hostId, compId }) {
+  const tl = (window.__timelines || {})[compId], host = document.getElementById(hostId);
+  if (!tl || !host || typeof tl.getChildren !== 'function') return null;
+  const FPS = 15, NEAR = 44, D = tl.duration(), back = tl.time();
+  const tws = [];
+  let rawN = 0;
+  for (const tw of tl.getChildren(true, true, false)) {
+    let s = tw.startTime(), dat = tw.data;
+    for (let p = tw.parent; p && p !== tl; p = p.parent) { s += p.startTime(); if (!(dat && dat.sc)) dat = p.data; }
+    const sc = dat && dat.sc;
+    if (tw.totalDuration() > 0.002) tws.push({ s, e: s + tw.totalDuration(), call: sc || `gsap#${rawN++}`, soft: /^(micro|accent|focus)$/.test((dat && dat.role) || ''), targets: (tw.targets() || []).filter((t) => t && t.nodeType === 1) });
+  }
+  // 同一種元素、一樣長、前後差不到 0.4 秒的幾次呼叫，看起來是一串同樣的動作（線一條一條劃、方格一格一格補），算一件
+  const kindOf = (w) => { const e = w.targets[0], c = e && ((e.className && e.className.baseVal) ?? e.className); return e ? String(c || e.tagName).split(/\s+/)[0] : ''; };
+  tws.sort((a, b) => a.s - b.s);
+  tws.forEach((w, i) => { const same = tws.slice(0, i).reverse().find((z) => w.s - z.s < 0.4 && Math.abs(z.e - z.s - w.e + w.s) < 0.02 && kindOf(z) === kindOf(w)); if (same) w.call = same.call; });
+  const own = (e) => Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+  const boxed = (s) => (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') || s.backgroundImage !== 'none' || parseFloat(s.borderTopWidth) > 0 || parseFloat(s.borderLeftWidth) > 0;
+  const L = Array.from(host.querySelectorAll('*')).filter((e) => !/^(STYLE|SCRIPT|BR|DEFS|TEMPLATE)$/i.test(e.tagName) && !(e.ownerSVGElement && !(e.id || e.getAttribute('class')))
+    && (e.tagName === 'IMG' || e instanceof SVGElement || own(e) || boxed(getComputedStyle(e))));
+  const txt = L.map((e) => !(e instanceof SVGElement) && own(e));
+  const by = L.map((e) => tws.filter((w) => w.targets.some((t) => t === e || t.contains(e))));   // 會動到這個元素的補間
+  const snap = () => {
+    const H = host.getBoundingClientRect(), k = (host.offsetWidth || H.width) / (H.width || 1), memo = new Map();
+    const eff = (e) => {
+      if (!e || e === host) return [1, ''];
+      if (memo.has(e)) return memo.get(e);
+      const s = getComputedStyle(e), p = eff(e.parentElement), f = /opacity\(([\d.]+)\)/.exec(s.filter);
+      const o = s.visibility === 'hidden' || s.display === 'none' ? 0 : parseFloat(s.opacity) * p[0] * (f ? parseFloat(f[1]) : 1);
+      const v = [o, p[1] + (s.clipPath !== 'none' ? s.clipPath : '') + (s.filter !== 'none' ? s.filter : '')];
+      memo.set(e, v);
+      return v;
+    };
+    return L.map((e, i) => {
+      const s = getComputedStyle(e), [o, x] = eff(e), clip = /inset\(([^)]*)\)/.exec(x);
+      let r = e.getBoundingClientRect();
+      if (txt[i] && !boxed(s)) { const g = document.createRange(); g.selectNodeContents(e); const q = g.getBoundingClientRect(); if (q.width > 1) r = q; }
+      return { x: (r.left - H.left) * k, y: (r.top - H.top) * k, w: r.width * k, h: r.height * k, o: clip && clip[1].split(/\s+/).some((v) => parseFloat(v) >= 99) ? 0 : o,
+        d: e instanceof SVGElement ? e.getAttribute('d') : null, c: `${x}|${s.color}|${s.backgroundColor}|${s.borderColor}${e instanceof SVGElement ? `|${s.strokeDashoffset}${s.fill}${s.stroke}` : ''}` };
+    });
+  };
+  const near = (a, b) => Math.max(Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w), Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h)) < NEAR;
+  const nameOf = (i) => { const e = L[i], c = String((e.className && e.className.baseVal) ?? e.className ?? '').split(/\s+/)[0], t = txt[i] ? e.textContent.replace(/\s+/g, ' ').trim().slice(0, 10) : ''; return t ? `「${t}」` : e.id ? `#${e.id}` : c ? `.${c}` : e.tagName.toLowerCase(); };
+  const frames = [], ghost = new Map(), pics = L.map((e) => e.tagName === 'IMG' || (e.tagName.toLowerCase() === 'svg' && !e.closest('.sc-icon'))), lit = L.map(() => []);   // lit：每張圖看得見（≥ 一半亮）的時段
+  let pv = null;
+  for (let n = 0; n <= Math.ceil(D * FPS); n++) {
+    const t = Math.min(D, n / FPS);
+    tl.seek(t, false);
+    const s = snap();
+    s.forEach((v, i) => { if (!pics[i] || v.o < 0.5 || v.w * v.h < 12000) return; const g = lit[i], z = g[g.length - 1]; if (z && z.n === n - 1) { z.n = n; z.b = t; z.r = v; } else g.push({ a: t, b: t, n, r: v }); });
+    if (pv) {
+      const why = {}, I = [];
+      s.forEach((v, i) => {
+        const p = pv[i];
+        if (Math.max(v.o, p.o) < 0.06 || (v.w < 2 && p.w < 2) || (v.w > 1700 && v.h > 900)) return;
+        const mv = Math.abs(v.x + v.w / 2 - p.x - p.w / 2) + Math.abs(v.y + v.h / 2 - p.y - p.h / 2), sz = Math.abs(v.w - p.w) + Math.abs(v.h - p.h), o = v.o - p.o;
+        const k = Math.abs(o) > 0.025 ? (o > 0 ? 'in' : 'out') : mv > 1.6 || sz > 2.5 || v.d !== p.d ? 'mv' : v.c !== p.c ? 'col' : '';
+        if (k) { why[i] = k; I.push(i); }
+      });
+      // 換字相疊：兩塊字的位置重疊 ≥ 較小那塊的四成，一塊正在淡掉、一塊正在出現，兩塊都看得見
+      for (const a of I) for (const b of I) {
+        if (why[a] !== 'out' || why[b] !== 'in' || !txt[a] || !txt[b] || s[a].o < 0.12 || s[b].o < 0.12 || L[a].contains(L[b]) || L[b].contains(L[a])) continue;
+        const ta = L[a].textContent.replace(/\s+/g, ''), tb = L[b].textContent.replace(/\s+/g, '');
+        if (ta.includes(tb) || tb.includes(ta)) continue;   // 同樣的字換顏色、換底：本來就要疊著變
+        const A = s[a], B = s[b], w = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x), h = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+        if (w <= 0 || h <= 0 || w * h < 0.4 * Math.min(A.w * A.h, B.w * B.h)) continue;
+        const key = `${a}/${b}`, g = ghost.get(key);
+        if (g) g.to = t; else ghost.set(key, { from: pv.t, to: t, out: nameOf(a), in: nameOf(b) });
+      }
+      const act = {}, J = I.filter((i) => { if (L[i].closest('[data-allow-move]')) return false; act[i] = by[i].filter((w) => w.s < t + 1e-6 && w.e > pv.t - 1e-6); return !act[i].length || act[i].some((w) => !w.soft); });
+      const g = {}, root = (i) => { while (g[i] !== i) i = g[i]; return i; };
+      J.forEach((i) => { g[i] = i; });
+      for (let x = 0; x < J.length; x++) for (let y = 0; y < x; y++) {
+        const a = J[x], b = J[y];
+        if (near(s[a], s[b]) || act[a].some((w) => !w.soft && act[b].some((z) => z.call === w.call))) g[root(a)] = root(b);
+      }
+      const G = {};
+      J.forEach((i) => { (G[root(i)] = G[root(i)] || []).push(i); });
+      const list = Object.values(G).map((v) => [v.every((i) => why[i] === 'out') ? 'out' : v.some((i) => why[i] === 'mv') && !v.every((i) => why[i] === 'in') ? 'mv' : v.some((i) => why[i] === 'in') ? 'in' : 'col', nameOf(v.find((i) => txt[i]) ?? v[0])]);
+      if (list.length > 1) frames.push([Math.round(t * 1000) / 1000, list]);
+    }
+    pv = s; pv.t = t;
+  }
+  // 換圖空一下：一張圖不見之後 0.13～0.5 秒，同一個位置才出現另一張。跟著一大塊一起退場的（整個畫面換下一個）、加了 data-allow-move 的不算
+  const gaps = [], picOf = (i) => { const n = nameOf(i), src = L[i].getAttribute('src'); return n === 'img' && src ? src.split('/').pop() : n; };
+  const alone = (i, t, r) => !L[i].closest('[data-allow-move]') && !by[i].some((w) => w.s <= t + 0.1 && w.e >= t - 0.1 && w.targets.some((x) => { if (x === L[i] || !x.contains(L[i])) return false; const q = x.getBoundingClientRect(), H = host.getBoundingClientRect(), k = (host.offsetWidth || H.width) / (H.width || 1); return q.width * q.height * k * k > 1.8 * r.w * r.h; }));
+  lit.forEach((g, i) => g.forEach((z) => lit.forEach((q, j) => { if (i !== j) q.forEach((y) => {
+    const d = y.a - z.b, A = z.r, B = y.r, w = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x), h = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+    if (d > 0.13 + 1 / FPS - 1e-6 && d <= 0.5 && w > 0 && h > 0 && w * h >= 0.6 * Math.max(A.w * A.h, B.w * B.h) && alone(i, z.b, A) && !L[j].closest('[data-allow-move]')) gaps.push({ at: Math.round(z.b * 1000) / 1000, len: Math.round((d - 1 / FPS) * 1000) / 1000, out: picOf(i), in: picOf(j) });
+  }); })));
+  tl.seek(back, false);
+  return { frames, gaps, swaps: Array.from(ghost.values()).map((g) => ({ ...g, from: Math.round(g.from * 1000) / 1000, to: Math.round(g.to * 1000) / 1000 })) };
+}
+export const pageCrowdSource = (opts) => `(${crowdInPage.toString()})(${JSON.stringify(opts)})`;
 
 // 送進頁面的程式碼字串
 export const pageSeekSource = (t) => `(${seekInPage.toString()})(${JSON.stringify(t)})`;

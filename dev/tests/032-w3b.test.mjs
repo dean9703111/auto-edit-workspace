@@ -340,7 +340,7 @@ test('B8：空白畫布有上下置中的舞台（占位在裡面）；isBlankDe
   const seg = { id: 'd01', type: 'custom', design: true, from: '#1', to: '#2e', story: { idea: '一個構想' } };
   const fresh = F.blankFor(CUSTOM, seg), old = F.blankFor(CUSTOM, seg, { stage: false });
   assert.match(fresh, /#x-design-d01 #xdd01-stage \{ position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; \}/);
-  assert.match(fresh, /<div id="xdd01-stage" data-autofit>\s*<div id="xdd01-idea" data-design-blank[^\n]*一個構想[^\n]*<\/div>\s*<\/div>/);
+  assert.match(fresh, /<div id="xdd01-stage" data-autofit data-soft-exit>\s*<div id="xdd01-idea" data-design-blank[^\n]*一個構想[^\n]*<\/div>\s*<\/div>/);
   assert.doesNotMatch(fresh, /#xdd01-idea \{ position: absolute/, '占位跟著舞台置中');
   assert.doesNotMatch(old, /stage/);
   assert.ok(F.isBlankDesign(fresh) && F.isBlankDesign(old));

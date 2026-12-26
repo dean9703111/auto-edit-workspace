@@ -50,10 +50,18 @@ test('提示卡：A 專案關掉 → 另一個 port 的 B 專案不再跳；三�
   const until = async (fn, what) => { for (let i = 0; i < 80; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what()); };
   const seenIs = (want) => until(() => JSON.stringify(readSetting().editor?.seen) === JSON.stringify(want), () => `shared/setting.json 的 editor.seen 要是 ${JSON.stringify(want)}，現在 ${JSON.stringify(readSetting().editor)}`);
 
+  // 等剪輯台收到「記好了」的回應才換頁：太早換頁會把這個請求打斷，剪輯台就改記在瀏覽器裡（正常的退路），後面看到的就不是這裡要測的
+  const closeCard = async (card) => {
+    const done = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/hints' && r.request().method() === 'POST');
+    await page.click(`#${card}Close`);
+    await (await done).json();
+    await page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
+  };
+
   // A：第一次打開會跳；關掉＝記到設定檔（講者、子代理數量都留著），瀏覽器自己不用記
   await open(a);
   assert.deepEqual(await shown(), ['coachRough']);
-  await page.click('#coachRoughClose');
+  await closeCard('coachRough');
   assert.deepEqual(await shown(), []);
   await seenIs(['coach-rough.v1']);
   assert.deepEqual(readSetting(), { speaker, agents: 7, editor: { seen: ['coach-rough.v1'] } });
@@ -69,7 +77,7 @@ test('提示卡：A 專案關掉 → 另一個 port 的 B 專案不再跳；三�
   // 另外兩張也是同一套：各記各的代號
   for (const [card, want] of [['coachFinal', ['coach-rough.v1', 'coach-final.v1']], ['coach', ['coach-rough.v1', 'coach-final.v1', 'coach.v3']]]) {
     await page.evaluate((id) => { document.getElementById(id).hidden = false; }, card);
-    await page.click(`#${card}Close`);
+    await closeCard(card);
     assert.deepEqual(await shown(), []);
     await seenIs(want);
   }

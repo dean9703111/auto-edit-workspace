@@ -39,7 +39,7 @@
   <div class="sc-lt__tag"><span class="sc-lt__tagin">步驟&nbsp;<span class="st-num">{{#steps}}<span id="n{{n}}">0{{n}}</span>{{/steps}}</span></span></div>
 </div>
 <!-- @timeline -->
-/* v2（shared/template/BEATS.md §2 的動作）：外殼擦開＋左移 → 標籤彈出 → 第 1 步上漂 → 之後每一步：內容 P.axis 往左換、標籤數字 P.swap（每步停 ≥ 0.65＋1.2）→ 段尾向左擦掉 */
+/* v2（shared/template/BEATS.md §2 的動作）：外殼擦開＋左移 → 標籤彈出 → 第 1 步上漂 → 之後每一步：內容 P.axis 往左換、標籤數字舊的先退乾淨、新的才進（每步停 ≥ 0.65＋1.2）→ 段尾向左擦掉 */
 /* 056 直式：每一步照詞換行（kit P.wrapWords；橫式不動），兩行時只在詞與詞之間換行 */
 P.wrapWords('#gCard .st-body .sc-t54');
 const stepAt = [{{#steps}}{{{at}}}{{^last}}, {{/last}}{{/steps}}];
@@ -49,7 +49,8 @@ P.pop('#gCard .sc-lt__tag', {{{in}}} + 0.12, { from: 0.4, dy: 18 });
 P.rise('#s1', stepAt[0]);
 for (let i = 1; i < stepAt.length; i++) {
   P.axis('#s' + i, '#s' + (i + 1), stepAt[i]);
-  P.swap('#n' + i, '#n' + (i + 1), stepAt[i]);
+  P.out('#n' + i, stepAt[i] - 0.16, { dur: 0.3 });
+  P.in('#n' + (i + 1), stepAt[i] + 0.14, { dur: 0.26 });
 }
 {{#stepsHasIcon}}
 P.icon('#s1 .sc-icon', stepAt[0] + 0.15);
