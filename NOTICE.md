@@ -83,7 +83,7 @@
 
 ### GSAP 3.14.2
 
-- 檔案：`shared/template/kit/gsap.min.js`
+- 檔案：`shared/template/kit/gsap.min.js`、`shared/template/kit/MorphSVGPlugin.min.js`（變形用的外掛，同一版、同一份授權）
 - 授權：GSAP Standard License，條款見 https://gsap.com/standard-license
 - 說明：檔頭的版權註解（Copyright 2025, GreenSock）不可移除。GSAP 不是 MIT，也不在本 repo 的 MIT 授權範圍內
 

@@ -102,6 +102,7 @@ import { assembleScene, sceneParts, hashOf, verifyHash } from './lib/assemble.mj
 import { buildCaptions, captionWarnings } from './lib/captions.mjs';
 import { CAP_FONTS, EXTRA_FONT_FILES, fontFiles, fontLicense } from './lib/caption-style.mjs';
 import { resolvePlan, formatReport, pipGeometry, sceneSfxCues, jsonItems, jsonTop, outroClip, outroLine } from './lib/plan.mjs';
+import { SWAP_FILES, swapKitOf } from './lib/swap-kit.mjs';
 import { buildMain, buildPreview, KIT_LINKS, withTheme } from './lib/main.mjs';
 import { prepareTail, liveSource } from './lib/tail.mjs';
 import { run, probeDuration, probeMedia, useProbeCache, saveProbeCache, encodeFootage, encodeMedia, encodeRetime, redactImage, blackDetect, extractFrames, rawFrame, writeJpg, transcriptFresh, sceneScores } from './lib/ff.mjs';
@@ -1052,7 +1053,8 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const mt = ensureMattes({ outDir: P.out, root: path.resolve(HERE, '..', '..', '..'), items: res.items, tm: res.tm, assetVideo, log, speakerBox: res.globals.speakerBox });
   if (mt.made || mt.reused) log(`人物去背層：${mt.made + mt.reused} 段（新做 ${mt.made}、沿用 ${mt.reused}）`);
   if (mt.problems.length) { for (const x of mt.problems) log(`✖ [${x.id}] ${x.msg}`); return { ok: false, res }; }
-  const mainOpts = { holds, items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
+  const swapKit = swapKitOf(res.items, P.out);   // 123 換字、變形：有用到才載入
+  const mainOpts = { holds, swapKit, items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
   if (mainOpts.retakes.length) log(`補錄：${mainOpts.retakes.length} 處新錄音疊在原本那一句上（初剪、底片都沒動）`);
   const main = buildMain({ ...mainOpts, captions: cap });
   let test = null;
@@ -1121,7 +1123,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const capFont = capStyle ? CAP_FONTS[capStyle.font] : null;
   const capKeep = new Set([...fontFiles(capStyle, { bold: capMarks.length > 0 || capWords.length > 0 }).map((x) => x.file), ...(capFont?.files.length ? [fontLicense(capFont)] : [])]);
   const fontSkip = EXTRA_FONT_FILES.filter((f) => !capKeep.has(f));
-  let kitN = copyDir(path.join(P.templateDir, 'kit'), path.join(P.out, 'kit'), [...kitSkip, ...PACK_KIT, ...fontSkip]);
+  let kitN = copyDir(path.join(P.templateDir, 'kit'), path.join(P.out, 'kit'), [...kitSkip, ...PACK_KIT, ...fontSkip, ...SWAP_FILES.filter((f) => !swapKit.includes(f))]);
   // 主色與外框：風格包的（沒有就 shared/template/kit/ 的）；比內容，換包時同樣大小的 brand.css 也會換
   for (const f of PACK_KIT) {
     const src = localDesign && fs.existsSync(path.join(localDesign.dir, f)) ? path.join(localDesign.dir, f) : pack && fs.existsSync(path.join(pack, f)) ? path.join(pack, f) : path.join(P.templateDir, 'kit', f);

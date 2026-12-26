@@ -1246,7 +1246,7 @@ const boxOverlap = (a, b) => {
   if (w <= 0 || h <= 0) return 0;
   return (w * h) / Math.max(1, Math.min(a[2] * a[3], b[2] * b[3]));
 };
-// 新元素：進場、不是亮框、不是同位置換內容、不是跟著祖先 0.3 秒內一起出現；
+// 新元素：進場、不是亮框、不是同位置換內容（舊的同時退，或 124 提早退、新的進場時剛好退完）、不是跟著祖先 0.3 秒內一起出現；
 // v2：同一個 P.* 呼叫（stagger 群組、逐字）只算最早那一個（design-system.md §13），微動（role micro）不算
 export const isMicro = (tw) => tw && tw.role === 'micro';
 // 完成態停留、最後一幕只看進場與焦點補間（design-system.md §13）：強調（漣漪、光澤、重拍、螢光筆）也不算
@@ -1256,9 +1256,9 @@ export function motionUnits(motion) {
   const enters = [], exits = [];
   for (const tw of tws) for (const tg of tw.targets) {
     if (tw.kind === 'enter' && !tg.emph) enters.push({ t: tw.start, tg, call: tw.call || null });
-    if (tw.kind === 'exit') exits.push({ t: tw.start, tg });
+    if (tw.kind === 'exit') exits.push({ t: tw.start, e: tw.end, tg });
   }
-  const swapped = (u) => exits.some((x) => x.tg.key !== u.tg.key && x.tg.parentKey === u.tg.parentKey && Math.abs(x.t - u.t) <= SWAP_WIN + 1e-6 && boxOverlap(x.tg.box, u.tg.box) >= 0.5);
+  const swapped = (u) => exits.some((x) => x.tg.key !== u.tg.key && x.tg.parentKey === u.tg.parentKey && (Math.abs(x.t - u.t) <= SWAP_WIN + 1e-6 || (x.t < u.t && x.e >= u.t - SWAP_WIN - 1e-6)) && boxOverlap(x.tg.box, u.tg.box) >= 0.5);
   const kept = [];
   for (const u of enters.filter((x) => !swapped(x)).sort((a, b) => a.t - b.t)) {
     if (kept.some((k) => (u.tg.chain || []).includes(k.tg.key) && u.t - k.t >= -1e-6 && u.t - k.t <= MERGE_WIN + 1e-6)) continue;
@@ -1421,6 +1421,65 @@ export function steadyFindings(motion, { item } = {}) {
     const { tg, e, tw } = flash[0];
     push('steady-flash', tg.desc, e.start, `閃一下就不見：${flash.map((x) => descText(x.tg.desc)).join('、')} 在 ${fmtT(at(e.start))} 出來，${(tw.end - e.start).toFixed(1)}s 就收掉，看不完（< ${S.flash}s）`,
       '留在畫面上，下一組排在旁邊或下面；真的要換掉的至少停到看得完', { n: flash.length });
+  }
+  return out;
+}
+
+// ====================== 124 消失太快、換圖中間空一下：看起來像啪一下不見、在閃（只量新畫布做的內容設計動畫） ======================
+// 作者：「很多動畫結束都是直接消失，改成漸隱或許更好」「視覺流暢不會閃來閃去」。先做好的 130 段旁白動畫，淡出多半是 0.2 秒 power2.in，看得到淡掉的只有 3–4 格。
+// 改成 0.4 秒 sine.inOut（7 格）、提早開始、淡完的時間不變。量從九成亮到剩一成幾秒：0.3 秒 sine.in（P.out）0.2、0.3 秒 power2.in 0.15。
+// 換圖：同一個人物換姿勢，舊的先退乾淨、新的才進，人會不見一下（130 段裡 56 處換圖，多半這樣）→ 用 P.swap 接著疊化。
+// 只有舞台標了 data-soft-exit 的才量（124 之後的空白畫布）：之前做好、作者看過的動畫改一小處時，不會被叫去改整段
+export const FADE = { min: 0.17, area: 12000 };
+export function fadeFindings(motion, { item, html, crowd = null } = {}) {
+  if (!item || !/\sdata-soft-exit\b/.test(String(html || ''))) return [];
+  const out = [], g = crowd?.gaps?.[0];
+  if (g) out.push({ id: item.id, label: item.label, level: 'warn', rule: 'swap-gap', el: null, t: r3(item.start + g.at), kind: 'motion',
+    msg: `換圖中間空一下：${g.out}在 ${fmtT(r3(item.start + g.at))} 不見，${g.len.toFixed(1)}s 後同一個位置才出現${g.in}，看起來在閃${crowd.gaps.length > 1 ? `（這段共 ${crowd.gaps.length} 處，都要改）` : ''}`,
+    fix: "同一個位置換圖（人物換姿勢、圖示換狀態）用 P.swap('#舊的', '#新的', T2)，新舊接著疊化；一起出現的字另外寫", data: { n: crowd.gaps.length, len: g.len } });
+  const hits = [];
+  for (const tw of motion?.tweens || []) {
+    if (tw.fade == null || tw.fade >= FADE.min || /^(micro|focus|accent)$/.test(tw.role || '')) continue;
+    const tg = tw.targets.find((x) => x.box && !x.emph && x.box[2] * x.box[3] >= FADE.area);
+    if (tg) hits.push({ tw, tg });
+  }
+  if (!hits.length) return out;
+  const { tw, tg } = hits[0], t = r3(item.start + tw.start);
+  return [...out, { id: item.id, label: item.label, level: 'warn', rule: 'fade-fast', el: tg.desc, t, kind: 'motion',
+    msg: `消失太快：${descText(tg.desc)} 在 ${fmtT(t)} 淡掉只看得到 ${Math.round(tw.fade * 30)} 格，像啪一下不見${hits.length > 1 ? `（這段共 ${hits.length} 處，都要改）` : ''}`,
+    fix: "淡出寫 { opacity: 0, duration: 0.4, ease: 'sine.inOut' }，位置參數提早 0.4 秒（例：T2 - 0.4），淡完的那一刻下一個才進場", data: { n: hits.length, fade: tw.fade } }];
+}
+
+// ====================== 123 一次只動一處：同時好幾處在變、換字時新舊疊在一起（只量內容設計動畫和手改過的模板） ======================
+// 作者：「三個東西都在動會有點亂」「動畫不要同時有多個地方在改變，這會增加閱讀理解負擔」。資料來自 crowdInPage（逐格量畫面）。
+// 門檻用 PPA 01-1～03-4 校過：同一批 237 段，改之前 38 段會提醒、改好之後 18 段；作者點名的 01-1 2:52 那一版抓到 2:52.3、改好那版不報；現在 335 段提醒 23 段（7%）
+export const CROWD = { two: 0.5, three: 0.2, swap: 0.06 };
+const KIND_TEXT = { in: '出現', out: '消失', mv: '移動' };
+export function crowdFindings(crowd, { item } = {}) {
+  const out = [];
+  if (!crowd || !item) return out;
+  const push = (rule, t, msg, fix, data) => out.push({ id: item.id, label: item.label, level: 'warn', rule, el: null, t: r3(item.start + t), kind: 'motion', msg, fix, data });
+  const spans = (n, moving) => {
+    const list = [];
+    for (const [t, all] of crowd.frames) {
+      const g = all.filter((x) => x[0] !== 'col');
+      if (g.length < n || (moving && !g.some((x) => x[0] === 'mv')) || g.every((x) => x[0] === 'out')) continue;
+      const last = list[list.length - 1];
+      if (last && t - last.b < 0.14) { last.b = t; if (g.length > last.g.length) last.g = g; } else list.push({ a: Math.max(0, t - 1 / 15), b: t, g });
+    }
+    return list;
+  };
+  const hits = [...spans(3, true).filter((x) => x.b - x.a >= CROWD.three - 1e-6), ...spans(2, false).filter((x) => x.b - x.a >= CROWD.two - 1e-6)].sort((x, y) => x.a - y.a);
+  if (hits.length) {
+    const h = hits.reduce((x, y) => (y.g.length > x.g.length ? y : x));
+    push('crowd', h.a, `同時好幾處在動：${fmtT(r3(item.start + h.a))} 起 ${(h.b - h.a).toFixed(1)}s 有 ${h.g.length} 處一起在變：${h.g.slice(0, 4).map(([k, n]) => `${n}${KIND_TEXT[k]}`).join('、')}`,
+      '一次只動一處：主角先動，配角等它停了再淡入（晚 0.4 秒），其他不動；本來就是一組的寫在同一個呼叫（用 stagger）；故事要它們一起動的加 data-allow-move', { n: h.g.length, len: r3(h.b - h.a), hits: hits.length });
+  }
+  const sw = crowd.swaps.filter((g) => g.to - g.from >= CROWD.swap);
+  if (sw.length) {
+    const g = sw.reduce((x, y) => (y.to - y.from > x.to - x.from ? y : x));
+    push('swap-over', g.from, `換字時新舊疊在一起：${g.out}還沒退完，${g.in}就出來了（${fmtT(r3(item.start + g.from))}）`,
+      "用 P.retext('#舊的', '#新的', T)：舊的先退乾淨、新的才進；自己寫 GSAP 的，新的等舊的淡完再開始", { n: sw.length, len: r3(g.to - g.from) });
   }
   return out;
 }

@@ -57,6 +57,8 @@
 | `P.drift`、`P.in`、`P.out`（舊） | — | 滑入、淡入、淡出 |
 | `P.chars(sel, at, {mode:'rise'\|'pop'\|'drop', stagger, dy, dur})` | 拆 `span[data-sc-ch]`：中文一字一格，英文單字、數字整個一格（不會在字中間換行）；已經有 `data-sc-ch` 的元素（例 15 的引號）不拆 | 逐字上浮／逐字彈出／逐字落下 |
 | `P.type`、`P.count`（舊） | — | 打字、數字滾動 |
+| `P.retext(舊, 新, at)`（123） | 舊的 at − 0.3 秒開始淡（`sine.inOut`）、at 剛好退完，新的才 0.26 秒進；上移＋模糊，照字級算 | 換字 |
+| `P.shape(來源, 目標, at, {dur:0.6, ease:'power2.inOut'})`（123） | 目標 `display:none` 只當參考；多條線先併成一條再變；viewBox 要一樣、不能帶 transform | 變形 |
 | `P.stroke`、`P.icon`、`P.check`（舊） | — | 描線、圖示描線、描圈打勾 |
 | `P.comet(path, at, {dur:0.8, r:9u, keepDash})` | 描線＋發光頭 | 彗星描線 |
 | `P.strike(sel, at, {dim:0.5, dur:0.35})` | 插 `.sc-strike` 劃過、不擦回，再退焦 | 劃掉 |
@@ -71,6 +73,8 @@
 | `P.cam(sel, at, {to, k, scale, x, y, dur:1.0})` | dur ≥ 2 算微動；009 直式舞台縮放（`window.__regions`＋root 寬 > 高）時 `to` 不帶位移、原點 `50% 0%`，`P.region` 用橫式預設 | 鏡頭慢推、鏡頭跟焦點（`to`＋`k`）、鏡頭回正 |
 | `P.idle(sel, at, {y:4u, x, scale, period:3.2, ramp:0.8, until})` | 寫 CSS `translate`／`scale`；`until` 沒寫才讀 `P.dur()`（情境模板一律寫 `until: D`，模板沒有 cue 表） | 漂浮、呼吸（`scale`） |
 | `P.sfx(name, ref, off)` | 見 §5 | （音效拍點欄） |
+
+`P.retext`、`P.shape` 在 `kit/scene-swap.js`（123）：動畫檔有寫到，build 才把它（`P.shape` 再加 `MorphSVGPlugin.min.js`）放進 `kit/` 和 `<head>`；沒寫到的專案產生的檔案和以前逐位元相同。audit 送頁面時兩個檔都會補上，剛寫好還沒 build 也量得到。
 
 build 內建（custom 不寫）：講者慢推、色帶擦開、子母畫面飛入、色帶收回（002 的 `.v2-tx`）。換卡不換景：新卡在 custom 寫 `P.wipe`＋`P.pop`，舊卡由 build 補 `P.wipeOut`。給剪片 AI 看的同一張表在 `shared/template/BEATS.md` §2（001 維護；`audit.test` 逐列比對名稱與第一個 `P.*`）。分鏡「動態」欄寫的名稱與上表的對應，在 `tools/lib/audit-beats.mjs` 的 `VOCAB`（45 個＋拍型縮寫「開場」），audit 用它檢查語彙與「分鏡用了沒做的動作」（cli-003 §2.3d）。
 

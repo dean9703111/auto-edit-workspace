@@ -75,6 +75,10 @@
  *   主角讓位       121：custom 段裡大元素（≥ 90×90）停好之後又移開 ≥ 40px，讓位給接著進場的東西（移開那一刻畫面上沒有別的，標題不算）→ 一進場就放在最後的位置；故事要它走過去的加 data-allow-move
  *   卡片長高       121：寬 ≥ 200 的卡在進場之後又變高 ≥ 40px → 一開始就是最後的大小，每一列的格子先在
  *   閃一下就不見   121：有 8 個字以上的東西，從出來到收掉 < 1.5 秒 → 留在畫面上，下一組排旁邊
+ *   同時好幾處在動 123：內容設計動畫、手改過的模板逐格量，同時 2 處在變 ≥ 0.5 秒、或 3 處（有東西在移動）≥ 0.2 秒 → 一次只動一處；故事要一起動的加 data-allow-move
+ *   換字新舊疊在一起 123：同一個位置換字，舊的還看得見新的就出來了 → 用 P.retext（舊的先退乾淨、新的才進）；同樣的字換顏色不算
+ *   消失太快       124：淡掉的過程（九成亮到一成）看得到不到 0.17 秒 → 0.4 秒 sine.inOut、提早 0.4 秒開始；只量舞台有 data-soft-exit 的（124 之後的空白畫布）；同一個位置已經有新的出來了、加了 data-allow-move 的不算
+ *   換圖中間空一下 124：同一個位置換圖，舊的不見 0.13～0.5 秒後新的才出現 → P.swap；範圍同上；整個畫面一起換掉、加了 data-allow-move 的不算
  *   沒有動畫分鏡   這段的拍點正本沒有「#### 動畫分鏡 <段 id>」表（模板段照 plan.json 產生；內容設計動畫、手改過的模板段在 work/designs/<段 id>.md；拍型照 shared/template/BEATS.md §3）
  *   分鏡用了沒做的動作 分鏡「動態」欄寫了某個動作，custom 檔裡沒有對應的 P.*（例：寫「漣漪」卻沒有 P.ripple）
  *   分鏡沒寫的動作 custom 檔裡有 P.spot／P.dim／P.idle／P.cam，分鏡表一拍都沒寫聚焦、退焦、漂浮、鏡頭（多半是範例沒改到的殘留）
@@ -127,7 +131,7 @@ import { createHash } from 'node:crypto';
 import { groupWarnings, runCount } from './lib/flow.mjs';
 import { contactSheet, poolOn } from './lib/raster.mjs';
 import { FULL, gateCheck, pickItems, sampleTimes, layoutOf, pipOnAt, speakerWarnOf, judgeSample, mergeFindings, formatFinding, customDuration, fmtT, CANVAS, portraitPlan,
-  judgeLayout, judgeMotion, steadyFindings, stillTimes, cueFindings, motionUnits, busySpans, cueTextFindings, atNames, staticFindings, floorFindings, fontShrinkFindings, rootSelectorFindings,
+  judgeLayout, judgeMotion, steadyFindings, crowdFindings, fadeFindings, stillTimes, cueFindings, motionUnits, busySpans, cueTextFindings, atNames, staticFindings, floorFindings, fontShrinkFindings, rootSelectorFindings,
   judgeFeedback, matteGlyphFindings, bindLateFindings, judgeEdges, EDGE } from './lib/audit-rules.mjs';
 import { matteKindOf, matteFrontOf } from './lib/matte.mjs';
 import { templateFor, formatReport as checkTable } from './lib/plan.mjs';
@@ -382,7 +386,7 @@ export async function audit(flags, { log = console.log } = {}) {
   const S0 = G.sessions[0];
   const plans = new Map();
   // custom 段：先讀時間軸（子合成掛上之後才有；第一次 seek 到第一段的起點），排靜止取樣、之後判節奏
-  const motions = new Map();
+  const motions = new Map(), crowds = new Map();
   const fxDone = new Map();   // 056：字卡動態的完成態（catalog 的 done，段內秒數）
   const customs = pick.list.filter((it) => it.type === 'custom' && it.compId);
   let cueErrs = [];
@@ -487,7 +491,9 @@ export async function audit(flags, { log = console.log } = {}) {
       const x = dm ? await at(tX) : null;
       last.raw.push(...judgeEdges({ starts, d: dm, x }, { item: it, tX, W: pl ? pl.W : CANVAS[0], H: pl ? pl.H : CANVAS[1] }));
     };
-    const done = await poolOn(G.sessions, groups, async (S, g) => { const out = []; for (const j of g.jobs) out.push(await measureJob(S, j)); await edgeJob(S, g.it, out); return out; });
+    // 123：逐格走一遍（約 0.2 秒一段），放在這一段最後做
+    const crowdJob = async (S, it) => { if (it.type !== 'custom' || !(it.seg?.design || handTpl(it))) return; await S.seek(r3((it.start + it.end) / 2)); crowds.set(it.id, await S.crowd({ hostId: `el-${it.id}`, compId: it.compId })); };
+    const done = await poolOn(G.sessions, groups, async (S, g) => { const out = []; for (const j of g.jobs) out.push(await measureJob(S, j)); await edgeJob(S, g.it, out); await crowdJob(S, g.it); return out; });
     for (const r of done.flat().sort((a, b) => a.t0 - b.t0)) {
       segs.get(r.id).samples.push(r.sample);
       raw.push(...r.raw);
@@ -527,6 +533,8 @@ export async function audit(flags, { log = console.log } = {}) {
     motion.push(...bindLateFindings(motions.get(it.id), { item: it, cuesOut: res.cuesOut || [], names: atN }));   // 055 N7
     motion.push(...staticFindings(motions.get(it.id), { item: it, cuesOut: res.cuesOut || [] }));
     motion.push(...steadyFindings(motions.get(it.id), { item: it }));   // 121 主角讓位、卡片長高、閃一下就不見
+    motion.push(...crowdFindings(crowds.get(it.id), { item: it }));   // 123 同時好幾處在動、換字新舊疊在一起
+    if (it.seg?.design) motion.push(...fadeFindings(motions.get(it.id), { item: it, html: htmlOf(it), crowd: crowds.get(it.id) }));   // 124 消失太快、換圖中間空一下
     // 分鏡對齊：這段拍點正本的「#### 動畫分鏡 <段 id>」表和檔裡的 P.at 逐拍比（cli-003 §2.3d）。032 B6：只讀正本——
     // 模板段照 plan.json 的 slots 產生、手寫段讀 work/designs/<段>.md；不讀 storyboard.md（那是副本）、不比修改時間。手改模板段第一次被發現就建鏡位腳本
     const bs = it.seg ? beatSourceOf(P, it.seg, { seed: true }) : { owner: 'none', file: null, sheet: null, list: null };
@@ -596,8 +604,9 @@ export async function audit(flags, { log = console.log } = {}) {
 
 // 059：弱模型一輪（想、改、驗收）要 2–3 分鐘；工具量得出來的版面問題已經自動處理（舞台縮放、只量完成態），還有 ✖ 改 4 次就交回主代理
 export const AUDIT_TRY_MAX = 4;
-// 第一次 0 個 ✖ 時要順手修掉的 ⚠（畫面撐不起來、顏色不跟主題）；其他 ⚠ 寫進報告就好
-const MUST_FIX = { 'design-sparse': '畫面太空', 'design-hero': '主角太小', 'design-color': '顏色寫死', 'design-rotate': '旋轉了非 90 度的角度' };
+// 第一次 0 個 ✖ 時要順手修掉的 ⚠（畫面撐不起來、顏色不跟主題、畫面會跳會閃）；其他 ⚠ 寫進報告就好
+const MUST_FIX = { 'design-sparse': '畫面太空', 'design-hero': '主角太小', 'design-color': '顏色寫死', 'design-rotate': '旋轉了非 90 度的角度', crowd: '同時好幾處在動', 'swap-over': '換字新舊疊在一起',
+  'steady-yield': '主角讓位', 'steady-grow': '卡片長高', 'steady-flash': '閃一下就不見', 'fade-fast': '消失太快', 'swap-gap': '換圖中間空一下' };
 
 // --only 的驗收最後一行：下一步只有一個，照做就好（弱模型看到「可以交件」還會再改一輪、再驗一次）
 export function nextLine(r) {

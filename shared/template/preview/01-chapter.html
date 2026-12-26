@@ -32,8 +32,9 @@
   .sc-surface-ch { background-image: url("../bg-ch.jpg"), url("../bg.jpg"), var(--sc-ch-pattern); background-size: cover, cover, 1920px 1080px; background-position: center, center, 0 0; background-repeat: no-repeat; }
   .sc-surface-side { background-image: url("../bg-side.jpg"), url("../bg.jpg"), var(--sc-side-pattern); background-size: cover, 1920px auto, 960px 1080px; background-position: center, 0 50%, 0 0; background-repeat: no-repeat; }
   #pv-chapter #pv-chGroup { position: absolute; left: 0; right: 0; top: 510px; margin: 0 auto; display: flex; align-items: flex-start; gap: var(--sc-gap-lg); width: max-content; }
-  #pv-chapter #pv-chCol { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
-  #pv-chapter #pv-chSub { margin-left: 40px; }
+  #pv-chapter #pv-chCol { display: flex; flex-direction: column; align-items: stretch; justify-content: center; align-self: stretch; gap: 20px; }
+  #pv-chapter #pv-chTitle, #pv-chapter #pv-chSub { width: auto; justify-content: center; }
+  #pv-chapter #pv-chTitle .sc-opt, #pv-chapter #pv-chSub .sc-opt { text-align: center; }
   #pv-chapter #pv-chIcon { position: absolute; left: 0; top: -220px; display: grid; place-items: center; width: 180px; height: 180px; border-radius: 28px; background: var(--sc-chnum-bg); color: var(--sc-chnum-num); box-shadow: inset 0 0 0 2px var(--sc-ch-sub-line); }
   #pv-chapter #pv-chIcon svg { display: block; width: 112px; height: 112px; }
 </style>

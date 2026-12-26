@@ -193,7 +193,8 @@
     P.pop('#xsb-keep', TB + 0.3, { from: 0.6, dy: 0 });
 
     // 收：左邊小標換成急剎後的那一句、數字換成主色的 1（淡出 → 彈出重拍）；完成態停到段尾
-    P.swap('#xsb-eye', '#xsb-eye2', TB + 0.45);
+    P.out('#xsb-eye', TB + 0.29, { dur: 0.3 });
+    P.in('#xsb-eye2', TB + 0.59, { dur: 0.26 });
     P.out('#xsb-num', TB + 0.45, { dur: 0.2 });
     P.pop('#xsb-num2', TB + 0.5, { from: 0.7, dy: 0 });
 

@@ -12,7 +12,9 @@
 | 貼上、撕走 | `P.stick(sel, at, {rot})`、`P.peel(sel, at, {rot})`：元素加 `class="sc-sticker"`（白邊＋落影）；rot 是貼好後的角度（預設 -4），兩個要寫一樣 |
 | 長出 | `P.grow(sel, at)`（卡片要固定寬高） |
 | 抽屜 | `P.slide(sel, at, {from})`、`P.slideOut(sel, at, {to})`（外層 overflow:hidden） |
-| 淡入、淡出、換內容 | `P.in(sel, at, {dur, stagger})`、`P.out(sel, at)`、`P.swap(舊, 新, at)` |
+| 淡入、淡出、換圖 | `P.in(sel, at, {dur, stagger})`、`P.out(sel, at)`（0.3 秒；從 `T2 - 0.3` 開始，T2 剛好淡完）、`P.swap(舊, 新, at)`（同一個位置換圖：人物換姿勢、圖示換狀態，新舊接著疊化） |
+| 換字 | `P.retext(舊, 新, at)`：同一個位置換字、換數字；舊的提早 0.3 秒開始淡，`at` 那一刻剛好退完、新的進來，帶一點模糊。兩個元素疊在同一個位置 |
+| 變形 | `P.shape(來源, 目標, at, {dur, ease})`：來源（圖示 `data-icon`、`<svg>`、形狀）變成目標的形狀，預設 0.6 秒；目標會自動藏起來、只當參考。兩個要同樣的 viewBox、形狀不要帶 transform；顏色照來源的。接著再變下一個就再寫一行，來源一樣 |
 | 逐字 | `P.chars(sel, at, {mode, stagger})`（mode：rise、pop、drop） |
 | 打字 | `P.type(sel, at, {cps})` |
 | 逐詞壓印 | `P.press(sel, at, {stagger})`：詞從放大、微糊壓到定位（每詞 0.14 秒；沒寫 `<wbr>` 就自動斷詞，`<span>` 整個一個詞）；at 給陣列＝每個詞一個時刻；`P.pressDone`＝最後一個詞落定的秒數 |

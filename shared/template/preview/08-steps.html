@@ -77,7 +77,7 @@ window.__PREVIEW = {"key":"steps","duration":8,"cues":[]};
     [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
     [ 'swap', 'axis' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
     const D = 8;
-    /* v2（shared/template/BEATS.md §2 的動作）：外殼擦開＋左移 → 標籤彈出 → 第 1 步上漂 → 之後每一步：內容 P.axis 往左換、標籤數字 P.swap（每步停 ≥ 0.65＋1.2）→ 段尾向左擦掉 */
+    /* v2（shared/template/BEATS.md §2 的動作）：外殼擦開＋左移 → 標籤彈出 → 第 1 步上漂 → 之後每一步：內容 P.axis 往左換、標籤數字舊的先退乾淨、新的才進（每步停 ≥ 0.65＋1.2）→ 段尾向左擦掉 */
     /* 056 直式：每一步照詞換行（kit P.wrapWords；橫式不動），兩行時只在詞與詞之間換行 */
     P.wrapWords('#pv-gCard .st-body .sc-t54');
     const stepAt = [0.15, 2.75, 5.35];
@@ -87,7 +87,8 @@ window.__PREVIEW = {"key":"steps","duration":8,"cues":[]};
     P.rise('#pv-s1', stepAt[0]);
     for (let i = 1; i < stepAt.length; i++) {
       P.axis('#pv-s' + i, '#pv-s' + (i + 1), stepAt[i]);
-      P.swap('#pv-n' + i, '#pv-n' + (i + 1), stepAt[i]);
+      P.out('#pv-n' + i, stepAt[i] - 0.16, { dur: 0.3 });
+      P.in('#pv-n' + (i + 1), stepAt[i] + 0.14, { dur: 0.26 });
     }
     P.icon('#pv-s1 .sc-icon', stepAt[0] + 0.15);
     for (let i = 1; i < stepAt.length; i++) P.icon('#pv-s' + (i + 1) + ' .sc-icon', stepAt[i] + P.AXIS_LAG + 0.15);
