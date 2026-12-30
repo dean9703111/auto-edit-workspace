@@ -65,7 +65,8 @@ import { writeLearn } from './lib/learn.mjs';
 import { designState, designAsset, designPreviews, setDesignColor, uploadDesign, prepareDesignRequest, importDesignCandidate, restoreOriginalBackground, candidateAsset, applyDesign, discardDesign, removeReference, designRequestStatus, setDesignRequestStatus } from './editor/server/design.mjs';
 import { retakeTakeMode, retakeMarkCue, retakeUndo, retakeSubtitle, retakeMark, retakeExport, retakePicture, retakeState, retakeClip, retakeDecide, retakeTake, retakeDeleteTake, retakeManual, retakeShrink, retakeApply, retakeRevert, retakeFile } from './editor/server/retake.mjs';
 import { watchList, watchFile, watchCaption } from './editor/server/watch.mjs';
-import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, coverAsset, coverVideo } from './editor/server/cover.mjs';
+import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, uploadOpenCover, removeOpenCover, coverAsset, coverVideo } from './editor/server/cover.mjs';
+import { openCover, openCoverKey, readOpenInfo } from './lib/cover-open.mjs';
 import { r3 } from './lib/time.mjs';
 import { LOUD } from './lib/audio.mjs';
 import { LOCAL_ROLES, localSfxDir, wavSeconds } from './lib/sfx-local.mjs';
@@ -643,7 +644,7 @@ function mediaKind(src) {
   return ['.jpg', '.jpeg', '.png', '.webp'].includes(e) ? 'image' : 'video';
 }
 
-// 完成影片預覽是不是最新的：plan.json、字幕（058：改字幕的字也要更新預覽才看得到）、本集風格比 index.html 新就不是。
+// 完成影片預覽是不是最新的：plan.json、字幕（058：改字幕的字也要更新預覽才看得到）、本集風格比 index.html 新就不是；影片開頭的封面換了、拿掉了也不是（125）。
 // 058 liveOnly＝跟上一次 build 比只差直接套得上的欄位（聲音、字幕樣式、重點字幕；.cache/live.json 的指紋一樣、而且聲音的差在預覽裡套得上）：
 // 頁面直接改播放器，不用按「更新預覽」；sound＝那一次做進去的聲音（頁面算要補多少倍）。live.json 對不上這一份 index.html（舊版 build 沒寫、被換過）就當沒有
 // 092 分章預覽：長片的完成影片預覽一次只載入一章（最多 12 分鐘，lib/incremental.mjs previewWindows），index.html 沒變就沿用上次算的
@@ -662,11 +663,12 @@ function windowsOf(ctx) {
 function builtInfo(ctx, plan) {
   const P = ctx.P, idx = statOf(path.join(P.out, 'index.html'));
   const design = statOf(path.join(P.project, 'work', 'design', 'applied.json')), srt = statOf(P.srt);
-  const stale = !!(idx && Math.max(plan.mtime || 0, srt?.mtimeMs || 0, design?.mtimeMs || 0) > idx.mtimeMs + 1);
+  const coverChanged = !!idx && openCoverKey(openCover(P.project)) !== readOpenInfo(P.out);
+  const stale = coverChanged || !!(idx && Math.max(plan.mtime || 0, srt?.mtimeMs || 0, design?.mtimeMs || 0) > idx.mtimeMs + 1);
   const info = idx ? readJson(path.join(P.out, LIVE_INFO)) : null;
   const ok = isObj(info) && info.v === LIVE_INFO_V && info.index === Math.floor(idx.mtimeMs) && isObj(info.sound) && typeof info.fp === 'string';
   let liveOnly = false;
-  if (stale && ok && isObj(plan.data) && !(design && design.mtimeMs > idx.mtimeMs + 1)) {
+  if (stale && !coverChanged && ok && isObj(plan.data) && !(design && design.mtimeMs > idx.mtimeMs + 1)) {
     const text = srt ? fs.readFileSync(P.srt, 'utf8') : '';
     let look;
     try { look = lookKey({ plan: plan.data, templateDir: P.templateDir }); } catch { look = undefined; }   // kit/look.json 讀不到：照 plan.json 原樣比
@@ -1295,7 +1297,7 @@ async function handle(ctx, req, res) {
   if (req.method === 'POST') {
     if (!postOk(ctx, req)) return sendJson(res, 403, { error: 'forbidden', message: '只接受剪輯頁面送來的 JSON' });
     let body;
-    try { body = await readBody(req, p === '/api/design/upload' ? 18 * 1024 * 1024 : p === '/api/retake/take' ? 32 * 1024 * 1024 : 4 * 1024 * 1024); } catch (e) { return sendJson(res, e.status || 400, { error: 'badbody', message: e.message }); }
+    try { body = await readBody(req, p === '/api/design/upload' || p === '/api/cover/open' ? 18 * 1024 * 1024 : p === '/api/retake/take' ? 32 * 1024 * 1024 : 4 * 1024 * 1024); } catch (e) { return sendJson(res, e.status || 400, { error: 'badbody', message: e.message }); }
     if (p.startsWith('/api/design/')) {
       try {
         if (p === '/api/design/request/status') return sendJson(res, 200, setDesignRequestStatus(ctx, body));
@@ -1319,7 +1321,7 @@ async function handle(ctx, req, res) {
     }
     if (p.startsWith('/api/cover/')) {
       try {
-        const result = p === '/api/cover/request' ? prepareCoverRequest(ctx, body) : p === '/api/cover/options' ? setCoverOptions(ctx, body) : p === '/api/cover/edit' ? editCover(ctx, body) : p === '/api/cover/pick' ? pickCoverChoice(ctx, body) : null;
+        const result = p === '/api/cover/request' ? prepareCoverRequest(ctx, body) : p === '/api/cover/options' ? setCoverOptions(ctx, body) : p === '/api/cover/edit' ? editCover(ctx, body) : p === '/api/cover/pick' ? pickCoverChoice(ctx, body) : p === '/api/cover/open' ? uploadOpenCover(ctx, body) : p === '/api/cover/open/remove' ? removeOpenCover(ctx) : null;
         return result ? sendJson(res, 200, result) : sendJson(res, 404, { message: '找不到這個操作' });
       } catch (e) { return sendJson(res, e.status || 400, { message: e.message }); }
     }

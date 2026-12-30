@@ -1,0 +1,123 @@
+// 影片開頭的封面（125）：0:00 先放封面圖，再淡掉露出影片。疊在最上層，聲音、字幕、片長都不動。
+// 一支影片只有一張生效：
+//   1. projects/<專案>/assets/cover/ 裡的那張圖（自己放的，或在封面台上傳的：上傳就是放進這個資料夾）
+//   2. 資料夾沒有圖：封面台「選這張」選定的 output/cover/cover.jpg
+//   資料夾裡有兩張以上不猜用哪一張：build 停下來（✖），封面台也會說
+//
+//   openCover(project)                      → null（沒有封面）｜{ file, from: 'folder'|'studio' }｜{ problem }
+//   openCoverKey(cover)                     → 這張圖的指紋（換了圖就不一樣；剪輯台拿它判斷預覽是不是舊的）
+//   prepareOpenCover(cover, outDir, { W, H }) → 加上 out（相對 work/hyperframes/）、note（比例不合時的 ⚠）；同一張圖不重做
+//   openCoverParts(cover, { t0, DUR, base, nextTrack }) → { html, tl }（main.mjs 主合成）
+//   openCoverLine(cover, project)           → 報告那一行
+//   writeOpenInfo(outDir, cover)／readOpenInfo(outDir)  上一次 build 做進去的是哪一張（指紋；沒有＝null）
+//   putOpenCover(project, bytes, ext)       → 上傳：驗過是圖才換進資料夾，原本的移到 work/cover/replaced/
+//   dropOpenCover(project)                  → 拿掉現在這張（一樣移到 work/cover/replaced/，不刪）
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { probeMedia, run } from './ff.mjs';
+import { r3 } from './time.mjs';
+import { coverDir, coverOut, readCover, writeCover } from './cover.mjs';
+
+export const COVER_DIR = 'assets/cover';
+export const OPEN = { hold: 0.6, fade: 0.4, z: 90 };   // 停 0.6 秒、淡掉 0.4 秒；蓋過字幕（60）、淡入淡出（70）、片尾卡（80）
+const EXT = ['.jpg', '.jpeg', '.png', '.webp'];
+const n3 = (x) => String(r3(x));
+const posix = (p) => p.split(path.sep).join('/');
+const folderOf = (project) => path.join(project, 'assets', 'cover');
+
+// 資料夾裡看得到的檔（.DS_Store、Thumbs.db 這類系統檔不算）
+function filesIn(project) {
+  try { return fs.readdirSync(folderOf(project), { withFileTypes: true }).filter((d) => !d.isDirectory() && !/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(d.name)).map((d) => d.name).sort(); } catch { return []; }
+}
+const isImage = (name) => EXT.includes(path.extname(name).toLowerCase());
+
+export function openCover(project) {
+  const files = filesIn(project), images = files.filter(isImage);
+  if (images.length > 1) return { problem: `${COVER_DIR}/ 有 ${images.length} 張圖（${images.join('、')}），影片開頭只能放一張 → 留要用的那一張，其他移到別的地方` };
+  if (images.length) return { file: path.join(folderOf(project), images[0]), from: 'folder' };
+  if (files.length) return { problem: `${COVER_DIR}/${files[0]} 不能當封面 → 換成 JPG、PNG 或 WebP，或把它移走` };
+  const picked = path.join(coverOut(project), 'cover.jpg');
+  return readCover(project).pick && fs.existsSync(picked) ? { file: picked, from: 'studio' } : null;
+}
+
+export function openCoverKey(cover) {
+  if (!cover?.file) return null;
+  const st = fs.statSync(cover.file);
+  return createHash('sha1').update(`${path.basename(cover.file)}|${st.size}|${Math.round(st.mtimeMs)}`).digest('hex').slice(0, 10);
+}
+
+// 做成和畫布一樣大的 JPG：整張都放得進去，比例不合時空的地方用同一張放大模糊補滿（不裁掉封面上的字，也不留黑邊）
+export function prepareOpenCover(cover, outDir, { W, H }) {
+  if (!cover?.file) return cover;
+  const { width, height } = probeMedia(cover.file);
+  const out = path.join('assets', 'brand', `cover-${W}x${H}-${openCoverKey(cover)}.jpg`), dst = path.join(outDir, out);   // 結尾是內容雜湊：增量輸出認得，換封面只重畫開頭（incremental.mjs HASHED_NAME）
+  if (!fs.existsSync(dst)) {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    const tmp = `${dst}.tmp.jpg`;
+    const r = run('ffmpeg', ['-y', '-v', 'error', '-i', cover.file, '-filter_complex',
+      `[0:v]format=rgba,split[a][b];[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=40[bg];[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuvj420p`,
+      '-frames:v', '1', '-q:v', '2', tmp]);
+    if (r.status !== 0) { fs.rmSync(tmp, { force: true }); throw new Error(`${path.basename(cover.file)} 讀不了：${String(r.stderr).trim().slice(-200)}`); }
+    fs.renameSync(tmp, dst);
+  }
+  const off = Math.abs((width / height) / (W / H) - 1) > 0.02;
+  return { ...cover, out: posix(out), note: off ? `影片開頭的封面是 ${width}×${height}，和影片（${W}×${H}）比例不一樣：整張都放進去，空的地方用同一張模糊補滿 → 要滿版就換一張 ${W}×${H} 的` : null };
+}
+
+export function openCoverParts(cover, { t0 = 0, DUR, base = '', nextTrack }) {
+  const end = r3(OPEN.hold + OPEN.fade - t0);
+  if (!cover?.out || end <= 0) return { html: '', tl: [] };
+  const at = r3(OPEN.hold - t0);
+  return {
+    html: `  <div id="cover-open" class="clip" data-layout-ignore data-start="0" data-duration="${n3(Math.min(end, DUR))}" data-track-index="${nextTrack()}" style="position:absolute;inset:0;z-index:${OPEN.z};pointer-events:none"><img src="${base}${cover.out}" alt="" style="position:absolute;inset:0;width:100%;height:100%"></div>`,
+    tl: [`tl.fromTo('#cover-open', { opacity: ${at >= 0 ? 1 : n3(end / OPEN.fade)} }, { opacity: 0, duration: ${n3(Math.min(OPEN.fade, end))}, ease: 'sine.inOut' }, ${n3(Math.max(0, at))});`],
+  };
+}
+
+export const openCoverLine = (cover, project) => (cover?.file ? `影片開頭的封面：0:00 放 ${posix(path.relative(project, cover.file))}，${OPEN.hold} 秒後淡掉（聲音照常從 0:00 開始，片長不變）` : null);
+
+const infoFile = (outDir) => path.join(outDir, '.cache', 'cover-open.json');
+export function writeOpenInfo(outDir, cover) {
+  const f = infoFile(outDir), key = openCoverKey(cover);
+  if (!key) { fs.rmSync(f, { force: true }); return; }
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, `${JSON.stringify({ v: 1, key })}\n`);
+}
+export function readOpenInfo(outDir) {
+  try { return JSON.parse(fs.readFileSync(infoFile(outDir), 'utf8')).key ?? null; } catch { return null; }
+}
+
+// ---------- 換、拿掉（封面台）----------
+
+// 換下來的圖移到 work/cover/replaced/（同名就加編號）：使用者的檔不刪
+function setAside(project, file) {
+  const dir = path.join(coverDir(project), 'replaced'), { name, ext } = path.parse(file);
+  fs.mkdirSync(dir, { recursive: true });
+  let dst = path.join(dir, name + ext);
+  for (let i = 2; fs.existsSync(dst); i++) dst = path.join(dir, `${name}-${i}${ext}`);
+  fs.copyFileSync(file, dst);
+  fs.rmSync(file);
+  return posix(path.relative(project, dst));
+}
+
+export function putOpenCover(project, bytes, ext) {
+  const dir = folderOf(project), tmp = path.join(dir, `.upload.${ext}`);   // 點開頭：還沒驗過之前不算資料夾裡的圖
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(tmp, bytes);
+  try {
+    if (run('ffmpeg', ['-v', 'error', '-nostdin', '-i', tmp, '-frames:v', '1', '-f', 'null', '-']).status !== 0) throw new Error('這個檔讀不出圖片，請換一張 JPG、PNG 或 WebP。');
+    for (const f of filesIn(project)) setAside(project, path.join(dir, f));
+    fs.renameSync(tmp, path.join(dir, `cover.${ext}`));
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+export function dropOpenCover(project) {
+  const files = filesIn(project);
+  if (files.length) return files.map((f) => setAside(project, path.join(folderOf(project), f)));
+  const cur = openCover(project);
+  if (!cur?.file) return [];
+  const { pick, ...rest } = readCover(project);   // 封面台選定的那張：取消選定，三張成品都還在
+  writeCover(project, rest);
+  return [setAside(project, cur.file)];
+}

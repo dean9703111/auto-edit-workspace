@@ -77,7 +77,7 @@
  *       印出做封面的完整指令（三個情境各一張、cover.json 的寫法與上限、生圖走哪條路、出圖指令），照它做；和封面台「複製封面指令」是同一段。
  *       使用者在封面台改過情境的描述、取消過情境，這裡照用；--title 是使用者指定的標題（每一張都用它）。
  *   node shared/template/tools/media.mjs cover --project projects/<專案> --pick <cutout|mock|icon>
- *       選定一張：複製成 output/cover/cover.jpg。
+ *       選定一張：複製成 output/cover/cover.jpg；影片 0:00 也會自動放這一張（assets/cover/ 有圖就放那一張，只有一張生效；用不到就在封面台按「拿掉」）。
  *   node shared/template/tools/media.mjs matte-setup
  *       下載人物去背模型（u2net_human_seg，約 170 MB，只下載一次；放在使用者家目錄的 .cache/hyperframes/）。用到講者去背的模板動畫（x-wall 這類，
  *       填資料規格寫 "matte": true）時 build 會說要先跑這條；跑之前先問使用者。不用 --project。已經下載過就只印 ✓。
@@ -163,7 +163,7 @@
  *       前面的保留原本的聲音、字幕不動。處理和補錄台錄的一樣：去掉頭尾空白和按鍵聲、變速放進原本的位置、音量對齊前後句、前後至少留 0.1 秒；選用、待套用，
  *       印對到哪幾句、聽到什麼、檢查結果。全部匯入完跑一次 retake apply 套用（之前可以在補錄台試聽比較）。
  *   node shared/template/tools/media.mjs new <名稱>
- *       開新專案：建 projects/<名稱>/ 與 assets/camera、voice、screen、images 四個空資料夾；已經有就 ✖。印要告訴使用者「各放什麼」的那段話。
+ *       開新專案：建 projects/<名稱>/ 與 assets/camera、voice、screen、images、cover 五個空資料夾；已經有就 ✖。印要告訴使用者「各放什麼」的那段話。
  *
  * --project：專案資料夾（projects/example，或只寫名稱 example）；沒寫時規則同 build.mjs。測試用：--template <shared/template 資料夾>
  * 每個旗標都可以寫成 --旗標=值（只在第一個 = 切：--said="a=b"、--edit=audio:threshold=0.1）；--said 也可以寫成 --say。要值的旗標後面沒接值（或接著另一個旗標）✖。

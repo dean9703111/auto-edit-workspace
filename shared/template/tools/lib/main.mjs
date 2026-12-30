@@ -13,6 +13,7 @@
 //     test      { t0, len }：產生測試片段（root 長度＝len，底片 data-media-start＝t0，全部平移 −t0）
 //     cues      完成影片秒數的字幕（resolvePlan().cuesOut）：有 custom 段時注入 window.__cues（specs/contracts/cues.md §2）
 //     outro     { file, at, dur }：結尾配樂（build 用 renderBgmClip 做好的 wav；at 是完成影片秒數）
+//     cover     lib/cover-open.mjs prepareOpenCover() 的結果：影片開頭的封面，疊在 0:00 起的最上層（片長不變）；cut 時不放
 //     ending    lib/ending.mjs prepareEnding() 的結果：片尾卡接在 videoDur 之後（root 長度＝videoDur＋ending.dur；底片、字幕只到 videoDur）、訂閱動畫；cut 時不放
 //     badges    resolvePlan().badges：常駐章節角標 [{ k, num, name, start, end, show: [[s, e]] }]（完成影片秒數；plan.json "chapterBadge": false 時是空陣列）
 //               02 章節角標段（it.noHost）不放 host，只留音效
@@ -34,6 +35,7 @@ import { mediaParts, EXIT } from './media.mjs';
 import { CANVAS, stageTransform, regionsScript } from './canvas.mjs';
 import { fxStage } from './speaker-side.mjs';
 import { endingParts } from './ending.mjs';
+import { openCoverParts } from './cover-open.mjs';
 import { captionFontFace } from './caption-style.mjs';
 
 const FADE = 0.5;
@@ -257,7 +259,7 @@ const FX_BG = { dark: '#232733', light: 'var(--fx-light-bg, #f3efe6)', accent: '
 //   { kind: 'seg', id, keepFootage }  只放這一段（含它的子母畫面與音效）；透明底、沒有字幕、角標、主軌聲音、剪輯台過黑／淡入淡出；
 //                                      keepFootage＝側邊欄段（講者被推到右邊）連底片一起放（靜音），剪映疊上去才對得起來
 //   { kind: 'main' }                  主軌：只有底片＋人聲＋剪輯台（跳接放大、過黑、淡入淡出、使用者自己加的音效）＋片尾配樂；沒有情境、字幕、角標、段落音效
-export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, tail = null, userSfx = [], retakes = [], holds = [], swapKit = [] }) {
+export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide = null, items, videoDur, captions, pip, sideShift = 480, bg = false, test = null, footage = null, editFx = null, cues = null, outro = null, bed = null, badges = [], canvas = null, cut = null, moods = [], zooms = null, speakerBox = null, ending = null, cover = null, tail = null, userSfx = [], retakes = [], holds = [], swapKit = [] }) {
   const C = canvas || CANVAS.landscape, portrait = C.format === 'portrait', W = C.W, H = C.H;
   const segCut = cut?.kind === 'seg', mainCut = cut?.kind === 'main';
   // 027 講者位置：面板在右時底片往左移；容器帶 data-panel-side／data-card-side，kit/scene.css、scene-motion.js 照它鏡像（預設在左時不加屬性，輸出和以前一樣）
@@ -272,6 +274,7 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     if (segCut) userSfx = [];   // 自己加的音效（050）不屬於任何一段：跟著主軌走
     if (segCut) retakes = [];   // 疊上去的補錄是人聲：跟著主軌走
     ending = null;   // 剪映素材不放片尾模板（作者剪映的預設組合裡已經有）
+    cover = null;    // 封面也不放（剪映有自己的「設定封面」）
     tail = null;     // 剪映素材也不做片尾停留（每段一支透明影片，沒有「整個畫面」）
   }
   const compName = segCut ? `capcut-${cut.id}` : mainCut ? 'capcut-main' : test ? 'test-clip' : 'main';
@@ -630,6 +633,9 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
   // 片尾模板（033）：訂閱動畫＋片尾卡（黑底蓋過字幕與剪輯台的淡出）
   const endP = endingParts(ending, { t0, DUR, videoDur, base, W, H, nextTrack: () => track++ });
   tl.push(...endP.tl);
+  // 影片開頭的封面（125）：蓋在最上層，停一下就淡掉
+  const openP = openCoverParts(cover, { t0, DUR, base, nextTrack: () => track++ });
+  tl.push(...openP.tl);
   // 情境動畫綁句：句子時間＋每個 custom 段的起點、段長、預先算好的 P.at 秒數（和 host data-start 同一基準）
   let cueScript = '';
   const customs = list.filter((it) => it.type === 'custom');
@@ -725,7 +731,7 @@ ${captions ? `  <!-- L3 字幕 -->
   <div id="el-captions" data-composition-id="${captions.compId}" data-composition-src="${captions.file}"
        data-track-kind="captions" data-start="0" data-duration="${n3(FOOT)}" data-track-index="${capTrack}"
        data-width="${W}" data-height="${H}" style="z-index:60"></div>
-` : ''}${overlays.length ? `\n  <!-- 剪輯台：dip 過黑（字幕下面）、整支淡入淡出（連字幕一起）；片尾漸暗 -->\n${overlays.join('\n')}\n` : ''}${endP.html.length ? `\n  <!-- 片尾模板：訂閱動畫、片尾卡（shared/setting.json 的 ending；lib/ending.mjs）-->\n${endP.html.join('\n')}\n` : ''}
+` : ''}${overlays.length ? `\n  <!-- 剪輯台：dip 過黑（字幕下面）、整支淡入淡出（連字幕一起）；片尾漸暗 -->\n${overlays.join('\n')}\n` : ''}${endP.html.length ? `\n  <!-- 片尾模板：訂閱動畫、片尾卡（shared/setting.json 的 ending；lib/ending.mjs）-->\n${endP.html.join('\n')}\n` : ''}${openP.html ? `\n  <!-- 影片開頭的封面（lib/cover-open.mjs）-->\n${openP.html}\n` : ''}
   <!-- L4 音效 -->
 ${sfx.join('\n')}
 </div>

@@ -6,12 +6,15 @@
 //   setCoverOptions(ctx, body)       → { at }：換講者那一格，「去背＋內容」出過就重出
 //   editCover(ctx, body)             → { scene, cover }：改一張的內容，檢查過了才存、重出那一張
 //   pickCoverChoice(ctx, body)       → { scene }：選定，複製成 output/cover/cover.jpg
-//   coverAsset(ctx, name)            → 頁面能讀的圖（三張成品、選定的那張、候選格）
+//   uploadOpenCover(ctx, body)       → { image: dataURL }：上傳影片開頭的封面，放進 assets/cover/（125，lib/cover-open.mjs）
+//   removeOpenCover(ctx)             → 影片開頭不放現在這張
+//   coverAsset(ctx, name)            → 頁面能讀的圖（三張成品、選定的那張、候選格、影片開頭的封面 open）
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { COVER, coverSource, coverInfo, coverProblems, coverPrompt, readCover, writeCover, pickCover, coverOut, coverDir, coverFile } from '../../lib/cover.mjs';
+import { openCover, putOpenCover, dropOpenCover } from '../../lib/cover-open.mjs';
 
 const TOOLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -22,6 +25,12 @@ const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
 //   coverVideo(ctx)                  → 時間軸播的影片（091）
 export const coverVideo = (ctx) => coverSource(ctx.P.project);
+// 125 影片開頭的封面：現在生效的是哪一張（file 相對專案；problem＝資料夾裡放了兩張這類，要使用者處理）
+function openState(ctx) {
+  const c = openCover(ctx.P.project);
+  if (!c?.file) return { problem: c?.problem ?? null, image: null };
+  return { problem: null, from: c.from, file: path.relative(ctx.P.project, c.file).split(path.sep).join('/'), image: `/cover/file/open?v=${Math.round(fs.statSync(c.file).mtimeMs)}` };
+}
 export function coverState(ctx) {
   const P = ctx.P, name = path.basename(P.project);
   const info = coverInfo({ project: P.project, templateDir: P.templateDir });
@@ -35,6 +44,7 @@ export function coverState(ctx) {
       id, name: COVER.names[id], preset: COVER.notes[id], note: req.scenes?.[id]?.note ?? COVER.notes[id], on: req.scenes?.[id]?.on !== false,
       data: info.covers[id].data, image: info.covers[id].mtime ? `/cover/file/cover-${id}.jpg?v=${Math.round(info.covers[id].mtime)}` : null,
     })),
+    open: openState(ctx),
     title: req.title || '', prompt: fs.existsSync(rf) ? fs.readFileSync(rf, 'utf8') : '', savedTo: rel(ctx, coverDir(P.project)), out: rel(ctx, coverOut(P.project)),
     job: ctx.coverJob ? { running: ctx.coverJob.running, ok: ctx.coverJob.ok, message: ctx.coverJob.message } : null,
     limits: { lines: COVER.lines, lineMax: COVER.lineMax, kicker: COVER.kicker, sub: COVER.sub, chips: COVER.chips, chip: COVER.chip },
@@ -111,7 +121,21 @@ export function pickCoverChoice(ctx, body) {
   return coverState(ctx);
 }
 
+export function uploadOpenCover(ctx, body) {
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body?.image || '');
+  if (!m) throw fail('請上傳 JPG、PNG 或 WebP 圖片。');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw fail('圖片請小於 12 MB。');
+  putOpenCover(ctx.P.project, bytes, m[1] === 'jpeg' ? 'jpg' : m[1]);
+  return coverState(ctx);
+}
+export function removeOpenCover(ctx) {
+  const moved = dropOpenCover(ctx.P.project);
+  return { ...coverState(ctx), moved };
+}
+
 export function coverAsset(ctx, name) {
+  if (name === 'open') return openCover(ctx.P.project)?.file ?? null;
   if (!/^(?:cover(?:-(?:cutout|mock|icon))?\.jpg|cand-[1-9]\.jpg)$/.test(name)) return null;
   const f = path.join(name.startsWith('cand-') ? coverDir(ctx.P.project) : coverOut(ctx.P.project), name);
   return fs.existsSync(f) ? f : null;

@@ -1,6 +1,6 @@
 // 素材清單（A10）：media.mjs prep 做完時記下 assets/ 底下每個檔和 講稿.md 的大小、修改時間；
 // status.mjs 拿來比對：之後的初剪、字幕、分鏡都是照那時候的素材做的，素材被換掉或搬走要提醒。
-// 多出來的新檔不算（使用者常先把之後才用得到的素材丟進來）。零依賴。
+// 多出來的新檔不算（使用者常先把之後才用得到的素材丟進來）；assets/cover/ 也不算（125 影片開頭的封面，換了不影響初剪、字幕、分鏡）。零依賴。
 //   manifestFile(project)   → work/.jobs/assets-manifest.json
 //   listAssets(project)     → [{ path: 'assets/camera/a.mp4'（相對專案、/ 分隔）, size, mtimeMs }]
 //   writeManifest(project)  → 寫清單，回傳 { file, files }
@@ -27,7 +27,7 @@ function walk(dir, out) {
 }
 
 export function listAssets(project) {
-  const files = walk(path.join(project, 'assets'), []);
+  const files = walk(path.join(project, 'assets'), []).filter((f) => !posix(path.relative(project, f)).startsWith('assets/cover/'));
   const script = path.join(project, '講稿.md');
   if (statOf(script)?.isFile()) files.push(script);
   return files.map((abs) => {
