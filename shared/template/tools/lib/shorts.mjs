@@ -7,7 +7,7 @@
 //   shortsMarkdown(list, { project }) → work/shorts.md 的內容（候選表）
 //   cropFor({ width, height, speakerBox }) → { x, y, w, h }：來源畫面裡 9:16 的直條，水平置中在講者身上；已經是直的就不裁
 //   pickRange(cues, spec) → { a, z, start, end }：spec 寫 "#12-#25"
-//   makeShort({ project, name, range, root, log }) → 建 projects/<name>/（assets 四個資料夾、assets/camera/<name>.mp4、講稿.md）
+//   makeShort({ project, name, range, root, log }) → 建 projects/<name>/（assets 五個資料夾、assets/camera/<name>.mp4、講稿.md）
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -103,7 +103,7 @@ export function makeShort({ project, name, range, root, log = console.log }) {
   try { plan = JSON.parse(fs.readFileSync(path.join(project, 'work', 'hyperframes', 'plan.json'), 'utf8')); } catch { plan = null; }
   const crop = cropFor({ width: info.width, height: info.height, speakerBox: plan?.speakerBox || null });
   const start = Math.max(0, r.start - SHORTS.pad), dur = r3(Math.min(info.duration, r.end + SHORTS.pad) - start);
-  for (const d of ['assets/camera', 'assets/voice', 'assets/screen', 'assets/images']) fs.mkdirSync(path.join(dst, d), { recursive: true });
+  for (const d of ['assets/camera', 'assets/voice', 'assets/screen', 'assets/images', 'assets/cover']) fs.mkdirSync(path.join(dst, d), { recursive: true });
   const out = path.join(dst, 'assets', 'camera', `${name}.mp4`);
   // 裁成直條後放大到 1080×1920（來源不夠大時會偏軟）；聲音原樣重新編碼
   const vf = crop ? `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y},scale=1080:1920:flags=lanczos` : 'scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2';

@@ -63,6 +63,13 @@
   .cv-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
   .cv-msg { font-size: 13px; color: var(--mute); white-space: pre-line; }
   .cv-msg.err { color: var(--warn-kw); }
+  /* 125 影片開頭的封面 */
+  .cv-open { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); gap: 14px; align-items: center; }
+  .cv-open.portrait { grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); }
+  .cv-open.portrait .cv-shot { aspect-ratio: 9 / 16; }
+  .cv-open.is-dragover { border-color: var(--accent); }
+  .cv-open h2 { margin: 0; font-size: 15px; }
+  .cv-open .cv-now { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
   .cv-blocked { padding: 40px 16px; text-align: center; color: var(--mute); }
   @media (max-width: 900px) { .cv-main, .cv-card, .cv-card.portrait { grid-template-columns: minmax(0, 1fr); } }
 </style>
@@ -104,7 +111,22 @@
       <details id="promptBox" hidden><summary>指令與儲存位置</summary><p id="savedTo"></p><textarea id="prompt" readonly rows="8" aria-label="已儲存的封面指令"></textarea></details>
     </section>
   </aside>
-  <div class="cv-list" id="list"></div>
+  <div class="cv-list" id="list">
+    <section class="cv-panel cv-open" id="open" aria-labelledby="hOpen">
+      <div class="cv-shot" id="openShot"></div>
+      <div>
+        <h2 id="hOpen">影片開頭的封面</h2>
+        <p class="cv-hint">影片 0:00 先放這張，0.6 秒後淡掉露出影片，聲音和片長都不變。只會放一張。</p>
+        <p class="cv-now" id="openNow"></p>
+        <div class="cv-actions">
+          <button class="small primary" id="openUpload">上傳圖片</button><input type="file" id="openFile" accept="image/png,image/jpeg,image/webp" hidden>
+          <button class="small" id="openRemove">拿掉</button>
+        </div>
+        <p class="cv-msg" id="openMsg" role="status"></p>
+        <p class="cv-hint">也可以把圖拖進這一格，或直接放進專案的 <code>assets/cover/</code>（只放一張）。那裡有圖就用那張，沒有才用下面選的。</p>
+      </div>
+    </section>
+  </div>
 </main>
 <div class="cv-blocked" id="blocked" hidden></div>
 

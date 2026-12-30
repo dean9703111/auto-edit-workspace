@@ -204,13 +204,14 @@ export function newProject(root, name, log = console.log) {
   if (!n || !/^[^\\/:*?"<>|\s.][^\\/:*?"<>|]*$/.test(n)) throw new Error(`要寫新專案的資料夾名稱（不能有 / \\ : * ? " < > |，不能用點或空白開頭），現在是「${name ?? ''}」→ node shared/template/tools/media.mjs new <名稱>`);
   const dst = path.join(root, 'projects', n), p = `projects/${n}`;
   if (fs.existsSync(dst)) throw new Error(`${p} 已經有了 → 換一個名稱（不會動既有的專案）；要接著做這個專案就說「繼續」`);
-  for (const d of Object.values(KINDS)) fs.mkdirSync(path.join(dst, d), { recursive: true });
-  log(`✓ 新專案：${p}（assets/camera、voice、screen、images 四個空資料夾）`);
+  for (const d of [...Object.values(KINDS), 'assets/cover']) fs.mkdirSync(path.join(dst, d), { recursive: true });
+  log(`✓ 新專案：${p}（assets/camera、voice、screen、images、cover 五個空資料夾）`);
   log('各放什麼（照貼給使用者）：');
   log(`- 有畫面的講解 → ${p}/assets/camera/`);
   log(`- 只有聲音的旁白 → ${p}/assets/voice/（畫面會配螢幕錄影或圖片）`);
   log(`- 螢幕錄影 → ${p}/assets/screen/（邊錄邊講的也放這裡，會自動接進主軌）`);
   log(`- 截圖、照片 → ${p}/assets/images/`);
+  log(`- 封面圖（選填，只放一張）→ ${p}/assets/cover/（影片 0:00 自動放這張；也可以之後在封面台上傳）`);
   log(`- 講稿 → 存成 ${p}/講稿.md`);
   log('- 只有開頭結尾露臉的片：開頭結尾的錄影放 assets/camera/、中間的旁白放 assets/voice/，檔名照順序編號（01-開場.mp4、02-中段.m4a、03-結語.mp4；順序不對，剪輯清單會照講稿提示），中間沒有講者的地方自動用全螢幕');
   log(next('素材放好後說「剪乾淨」')[0]);

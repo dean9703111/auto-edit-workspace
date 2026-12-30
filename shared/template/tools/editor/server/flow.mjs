@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readStopLog } from '../../status.mjs';
+import { openCover } from '../../lib/cover-open.mjs';
 
 const exists = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 
@@ -17,8 +18,8 @@ export function flowState(ctx) {
     { id: 'storyboard', no: '③', label: '分鏡表', stop: '③ 分鏡表', url: '/storyboard', ready: exists(path.join(work, 'storyboard.md')) },
     { id: 'final', no: '④', label: '完成影片', stop: '④ 完成影片預覽', url: '/?view=final', ready: exists(P.plan) && exists(path.join(P.out, 'index.html')) },
   ].filter((s) => !s.skip);
-  // 091 封面：不是停點、不算步數（optional），剪乾淨之後就能去；選定了一張（output/cover/cover.jpg）算走過
-  const cover = { id: 'cover', no: '◎', label: '封面', url: '/cover', optional: true, ready: exists(path.join(work, 'rough.mp4')) || exists(path.join(work, 'main.mp4')), state: exists(path.join(P.project, 'output', 'cover', 'cover.jpg')) ? 'done' : 'none', said: null };
+  // 091 封面：不是停點、不算步數（optional），剪乾淨之後就能去；選定了一張（output/cover/cover.jpg）或自己放了一張（assets/cover/，125）算走過
+  const cover = { id: 'cover', no: '◎', label: '封面', url: '/cover', optional: true, ready: exists(path.join(work, 'rough.mp4')) || exists(path.join(work, 'main.mp4')), state: exists(path.join(P.project, 'output', 'cover', 'cover.jpg')) || openCover(P.project)?.file ? 'done' : 'none', said: null };
   // 093 補錄台：也是 optional（不算步數），有初剪就能去；停點 ⑦ 通過算走過
   const retakeRow = log.last?.get('⑦ 補錄台');
   const retake = { id: 'retake', no: '◎', label: '補錄台', url: '/retake', optional: true, ready: exists(path.join(work, 'rough.mp4')), state: !retakeRow ? 'none' : ['通過', '略過'].includes(retakeRow.state) ? 'done' : 'waiting', said: retakeRow?.state ?? null };

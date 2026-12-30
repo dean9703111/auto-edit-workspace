@@ -141,12 +141,12 @@ test('sort 講稿：已經有講稿.md → .md 待確認；好幾份候選 → �
 });
 
 // ---------- A6 new ----------
-test('new <名稱>：建專案與四個素材資料夾、印各放什麼、最後一行；已經有 ✖；名稱不合法 ✖', (t) => {
+test('new <名稱>：建專案與五個素材資料夾、印各放什麼、最後一行；已經有 ✖；名稱不合法 ✖', (t) => {
   const root = mkRoot(t);
   const r = cli(root, ['new', '第一集']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const d of ['camera', 'voice', 'screen', 'images']) assert.ok(fs.statSync(path.join(root, 'projects', '第一集', 'assets', d)).isDirectory(), d);
-  assert.ok(!fs.existsSync(path.join(root, 'projects', '第一集', 'work')), '只建四個素材資料夾');
+  for (const d of ['camera', 'voice', 'screen', 'images', 'cover']) assert.ok(fs.statSync(path.join(root, 'projects', '第一集', 'assets', d)).isDirectory(), d);
+  assert.ok(!fs.existsSync(path.join(root, 'projects', '第一集', 'work')), '只建素材資料夾');
   assert.match(r.stdout, /有畫面的講解 → projects\/第一集\/assets\/camera\//);
   assert.match(r.stdout, /講稿 → 存成 projects\/第一集\/講稿\.md/);
   assert.equal(lines(r).at(-1), '→ 下一步：素材放好後說「剪乾淨」');

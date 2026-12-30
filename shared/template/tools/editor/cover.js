@@ -1,4 +1,5 @@
 // 封面台（090）：挑講者的表情、勾情境寫描述、複製封面指令給 AI；出好的三張在右邊，改字按「重新出圖」，喜歡的按「選這張」。
+// 右邊最上面是影片開頭的封面（125）：0:00 放哪一張、上傳、拿掉。
 // 狀態都在伺服器（/api/cover）；這一頁每 2.5 秒看一次有沒有新出的圖。正在打字的那一張不會被蓋掉。
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 2500;
@@ -103,6 +104,42 @@ const requestBody = () => ({
   scenes: Object.fromEntries([...document.querySelectorAll('.cv-scene')].map((el) => [el.dataset.scene, { on: el.querySelector('input').checked, note: el.querySelector('textarea').value.trim() }])),
 });
 
+// ---------- 影片開頭的封面（125）----------
+
+let openMsg = { text: '', err: false };
+let openBusy = false;
+function renderOpen() {
+  const o = state.open, shot = $('openShot');
+  $('open').hidden = !o;   // 剪輯台是更新前啟動的（舊的伺服器沒有這個欄位）
+  if (!o) return;
+  $('open').classList.toggle('portrait', state.format === 'portrait');
+  const src = o.image || (o.problem ? 'problem' : 'none');
+  if (shot.dataset.src !== src) { shot.innerHTML = o.image ? `<img src="${esc(src)}" alt="影片開頭的封面">` : `<div class="cv-empty">${o.problem ? '還不能決定放哪一張，處理好才能輸出。' : '還沒有封面，影片直接開始。'}</div>`; shot.dataset.src = src; }
+  const picked = state.scenes.find((s) => s.id === state.pick)?.name;
+  $('openNow').textContent = o.problem ? '' : !o.image ? '' : o.from === 'folder' ? `現在放的是 ${o.file}` : `現在放的是下面選的「${picked}」`;
+  $('openUpload').textContent = o.image ? '換一張' : '上傳圖片';
+  $('openUpload').disabled = openBusy;
+  $('openRemove').hidden = !o.image && !o.problem;
+  $('openRemove').disabled = openBusy;
+  const m = o.problem ? { text: o.problem.split(' → ').join('\n'), err: true } : openMsg;
+  $('openMsg').textContent = openBusy ? '處理中…' : m.text;
+  $('openMsg').classList.toggle('err', !openBusy && m.err);
+}
+async function openDo(path, body, done) {
+  if (openBusy) return;
+  openBusy = true; renderOpen();
+  try { const next = await api(path, body); openMsg = { text: done(next), err: false }; openBusy = false; apply(next); }
+  catch (err) { openMsg = { text: err.message, err: true }; }
+  finally { openBusy = false; renderOpen(); }
+}
+const NEXT = '下次輸出就會放進去；想先看，回剪輯頁按「更新預覽」。';
+const readImage = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('讀不到圖片，請重新選擇。')); r.readAsDataURL(file); });
+async function uploadOpen(files) {
+  const f = files[0];
+  if (files.length !== 1 || !['image/png', 'image/jpeg', 'image/webp'].includes(f.type) || f.size > 12 * 1024 * 1024) { openMsg = { text: '請選一張 12 MB 以內的 JPG、PNG 或 WebP。', err: true }; renderOpen(); return; }
+  await openDo('/api/cover/open', { image: await readImage(f) }, () => `已放進 assets/cover/。${NEXT}`);
+}
+
 // ---------- 右邊三張 ----------
 
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
@@ -187,6 +224,7 @@ function apply(next) {
   $('main').hidden = false; $('blocked').hidden = true;
   if (!sideReady) renderSide();
   renderFrame();
+  renderOpen();
   next.scenes.forEach(renderCard);
   if (next.job?.running) setSave('busy', '出圖中…');
   else if (next.job && next.job.ok === false) setSave('error', '出圖沒有成功');
@@ -218,6 +256,12 @@ $('copy').addEventListener('click', async () => {
     setStatus(copied ? '已複製。貼給 AI，出好的圖會出現在右邊。' : '需求已存檔，但沒辦法自動複製：請手動複製下面那一段貼給 AI。', !copied);
   } catch (err) { setStatus(err.message, true); }
 });
+$('openUpload').addEventListener('click', () => $('openFile').click());
+$('openFile').addEventListener('change', async (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) await uploadOpen(files).catch((err) => { openMsg = { text: err.message, err: true }; renderOpen(); }); });
+$('openRemove').addEventListener('click', () => openDo('/api/cover/open/remove', {}, (n) => `原本的圖移到 ${n.moved.join('、')}。${n.open.image ? '現在改放下面選的那張；也不要的話再按一次「拿掉」。' : '影片會直接開始。'}`));
+for (const type of ['dragenter', 'dragover']) $('open').addEventListener(type, (e) => { e.preventDefault(); $('open').classList.add('is-dragover'); });
+$('open').addEventListener('dragleave', (e) => { if (!$('open').contains(e.relatedTarget)) $('open').classList.remove('is-dragover'); });
+$('open').addEventListener('drop', (e) => { e.preventDefault(); $('open').classList.remove('is-dragover'); uploadOpen([...e.dataTransfer.files]).catch((err) => { openMsg = { text: err.message, err: true }; renderOpen(); }); });
 $('list').addEventListener('input', (e) => { const card = e.target.closest('.cv-card'); if (card) dirty.add(card.dataset.scene); });
 $('list').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.target.closest('.cv-card')?.querySelector('[data-act="render"]')?.click(); });
 $('list').addEventListener('click', async (e) => {
@@ -232,7 +276,7 @@ $('list').addEventListener('click', async (e) => {
       apply(next);
     } else {
       apply(await api('/api/cover/pick', { scene: id }));
-      message.set(id, { text: `已選：${state.out}/cover.jpg` });
+      message.set(id, { text: `已選：${state.out}/cover.jpg。${state.open?.from === 'studio' ? '影片開頭也會放這張。' : '影片開頭現在放的是你自己的圖；要換成這張，按最上面的「拿掉」。'}` });
       renderCard(state.scenes.find((x) => x.id === id));
     }
   } catch (err) { message.set(id, { text: err.message, err: true }); renderCard(s); }

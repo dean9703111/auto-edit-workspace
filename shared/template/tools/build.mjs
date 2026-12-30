@@ -118,6 +118,7 @@ import { cjkSpace } from './editor/text.mjs';
 import { bedPlan, renderBedClip, bedLine, bedDucks, bedJson, bedDips, writeBedInfo, writeEndInfo, partBoostDb } from './lib/music.mjs';
 import { soundOf, liveFingerprint, LIVE_INFO, LIVE_INFO_V } from './editor/live-sound.mjs';
 import { prepareEnding, endingLines } from './lib/ending.mjs';
+import { openCover, prepareOpenCover, openCoverLine, writeOpenInfo } from './lib/cover-open.mjs';
 import { ensureLook, lookCheck, lookKey } from './lib/look.mjs';
 import { ensureMattes } from './lib/matte.mjs';
 import { residualWarnings } from './lib/rough/residual.mjs';   // 055 C20：--check 印初剪後還沒剪的重講、試講
@@ -846,6 +847,9 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 093 補錄：套用過的新錄音在重新編碼底片時接進人聲（換了就重新編碼）
   const retakes = P.project ? appliedRetakes(P.project) : [];
   const retakeSig = P.project ? retakeKey(P.project) : null;
+  // 125 影片開頭的封面：assets/cover/ 的那張（或封面台選定的）；放了兩張就停下來，不猜用哪一張
+  let cover = P.project ? openCover(P.project) : null;
+  const coverErr = cover?.problem ? [cover.problem] : [];
   const stampFile = path.join(P.out, '.cache', 'footage-audio.json');
   const stamp = readStamp(stampFile);
   const wantKey = fs.existsSync(footSrc) ? audioKey({ src: footSrc, cutpoints: cp.list.map((c) => c.at), ...audioOpts, frame: plan.frame ?? null, look: look?.key ?? null, format: C.format, retakes: retakeSig }) : null;
@@ -871,7 +875,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     if (resolver) return { P, check: checkerOf({ base: ctx(videoDur, voiceOnly), filled: plan, speaker, cues }) };
     const res = resolvePlan(ctx(videoDur, voiceOnly));
     const spk = speakerIssues(speaker, res);
-    res.errors.unshift(...fmtErrors, ...rb.errors, ...styleErrors(P, res), ...spk.errors);
+    res.errors.unshift(...fmtErrors, ...rb.errors, ...styleErrors(P, res), ...spk.errors, ...coverErr);
     const capW = captionWarnings(cues, C, res.captionStyle);
     res.errors.unshift(...fills.errors);
     res.warnings.unshift(...fills.warnings, ...cp.warnings, ...boxWarnings(plan, src, C), ...textSyncOffWarnings(P, plan), ...spk.warnings, ...residualWarnings(P.project, plan), ...driftRuns(cues, cues.pauses).map((r) => driftText(cues, r, projectRel)));
@@ -901,7 +905,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     }
     printIssues(res, log, flags);
     for (const w of capW) log(`⚠ ${w}`);
-    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending)] }, flags));
+    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project)] }, flags));
     log(res.errors.length ? `\n未通過：${res.errors.length} 個錯誤（✖），${res.warnings.length + capW.length} 個提醒（⚠）。照 → 後面的建議改 plan.json 再跑一次。` : `\n通過：${res.items.length} 段，${res.warnings.length + capW.length} 個提醒（⚠）。`);
     return { ok: !res.errors.length, res };
   }
@@ -937,7 +941,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const rb = roughBlackCheck(projectDir, voiceOnlyOf(P, fs.existsSync(P.video) ? P.video : assetVideo, log), projectRel);
   const res = resolvePlan(ctx(videoDur, rb.voiceOnly));
   const spk = speakerIssues(speaker, res);
-  res.errors.unshift(...fills.errors, ...fmtErrors, ...rb.errors, ...styleErrors(P, res), ...spk.errors);
+  res.errors.unshift(...fills.errors, ...fmtErrors, ...rb.errors, ...styleErrors(P, res), ...spk.errors, ...coverErr);
   res.warnings.unshift(...fills.warnings, ...cp.warnings, ...boxWarnings(plan, assetVideo, C), ...textSyncOffWarnings(P, plan), ...spk.warnings);
   // 人聲響度、音效比例（005 的 sfxBudget）、剪接點微淡化；音效比例的 ⚠ 已在 warnings 裡就不重印
   for (const l of audioReportLines(audioInfo, { ...audioOpts, cutpointsExist: cp.list.length > 0, sfx: res.sfxBudget })) {
@@ -1011,6 +1015,8 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 片尾模板（033）：片尾卡的圖複製進 assets/brand/、訂閱動畫轉成透明 webm（同檔不重做）
   let ending;
   try { ending = prepareEnding(res.ending, P.out); } catch (e) { log(`✖ 片尾：${e.message} → 換一個檔：node shared/template/tools/brand.mjs ending --subscribe <檔>，或這一集不要片尾：build.mjs --set ending=false`); return { ok: false, res }; }
+  try { cover = prepareOpenCover(cover, P.out, { W: C.W, H: C.H }); } catch (e) { log(`✖ 影片開頭的封面：${e.message} → 換一張 JPG、PNG 或 WebP`); return { ok: false, res }; }
+  if (cover?.note) log(`⚠ ${cover.note}`);
   // 片尾（052）：講完接原始錄影 tail.dur 秒（不定格），主合成讓畫面和聲音一起淡出；原始錄影接不上（或講者有瘦臉底片）才凍結最後一格；兩種都做不出來就照舊在片尾暗掉
   let tail = null;
   if (res.tail) {
@@ -1054,7 +1060,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   if (mt.made || mt.reused) log(`人物去背層：${mt.made + mt.reused} 段（新做 ${mt.made}、沿用 ${mt.reused}）`);
   if (mt.problems.length) { for (const x of mt.problems) log(`✖ [${x.id}] ${x.msg}`); return { ok: false, res }; }
   const swapKit = swapKitOf(res.items, P.out);   // 123 換字、變形：有用到才載入
-  const mainOpts = { holds, swapKit, items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
+  const mainOpts = { holds, swapKit, items: res.items, videoDur: outDur, pip: res.globals.pip, sideShift: res.globals.sideShift, panelSide: res.globals.panelSide, cardSide: res.globals.cardSide, speakerSide: res.globals.speakerSide, speakerBox: res.globals.speakerBox, bg, footage: res.footage, editFx: res.editFx, cues: res.cuesOut, outro, bed, badges: res.badges || [], canvas: C, moods: res.moods || [], zooms: res.zooms || null, ending, cover, tail, userSfx: res.userSfx || [], retakes: res.retakes?.length ? overlayAssets({ outDir: P.out, cues: res.retakes, list: overlayList, rough: P.video, asset: assetVideo, log }) : [] };
   if (mainOpts.retakes.length) log(`補錄：${mainOpts.retakes.length} 處新錄音疊在原本那一句上（初剪、底片都沒動）`);
   const main = buildMain({ ...mainOpts, captions: cap });
   let test = null;
@@ -1154,6 +1160,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     outro: outro && { file: outro.file, music: res.outro.music, at: outro.at, dur: outro.dur, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
     ending: ending?.card?.file && ending.dur > 0 ? { at: outDur, dur: ending.dur, image: ending.card.file, quote: ending.card.quote?.lines ?? [], motion: ending.card.motion ?? null } : null,
   });
+  writeOpenInfo(P.out, cover);   // 125 這次做進去的是哪一張：封面換了，剪輯台的預覽要更新
   // index.html 的修改時間＝最後一次 build：內容沒變也更新時間（剪輯台「完成影片預覽是舊的」、audit、status、qc 都拿它和 plan.json 比；
   //   剪輯台存檔時已經重新產生過，再跑 build 不重寫 index.html，舊時間會讓它們誤報「plan.json 比 index.html 新」）
   if (W.res.same.includes('index.html')) { const now = new Date(); fs.utimesSync(path.join(P.out, 'index.html'), now, now); }
@@ -1183,7 +1190,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 032 C10：寫完專案的 index.html 記一筆（一般 build、--storyboard、--review 都走這裡）；--out 指到別處時不是這個專案的產物，不記
   if (P.project && path.resolve(P.out) === path.join(P.project, 'work', 'hyperframes')) markStep(P.project, 'build');
 
-  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending)] }, flags));
+  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project)] }, flags));
   log(`\n產生：${W.res.written.length} 個檔（沒變 ${W.res.same.length}）；kit 更新 ${kitN} 個檔${mediaN ? `；插入素材更新 ${mediaN} 個` : ''}${removed.length ? `；刪掉舊檔 ${removed.join('、')}` : ''}`);
   if (W.res.skipped.length) log(`⚠ 這些檔被手改過，沒有覆寫：${W.res.skipped.join('、')} → 把改動搬進 plan.json 後加 --force`);
   if (test) {
