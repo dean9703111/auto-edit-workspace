@@ -107,6 +107,8 @@ function start() {
   $('#full').addEventListener('click', (e) => { full(); e.currentTarget.blur(); });
   rate.addEventListener('change', () => { v.playbackRate = Number(rate.value) || 1; rate.blur(); });
   seek.addEventListener('pointerdown', () => { dragging = true; });
+  // 放開就算拖完：只按一下圓點、位置沒變時不會有 change，不在這裡解除的話進度列就不再跟著時間走
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { dragging = false; });
   seek.addEventListener('input', () => { v.currentTime = Number(seek.value); $('#time').textContent = `${fmtTime(Number(seek.value))} / ${fmtTime(v.duration)}`; });
   seek.addEventListener('change', () => { dragging = false; seek.blur(); });
   v.addEventListener('loadedmetadata', () => { seek.max = String(v.duration || 0); v.playbackRate = Number(rate.value) || 1; fit(); render(); });
