@@ -21,6 +21,7 @@ export function buildCustomPreview({ name, html, pipStyle, kitLinks = [], format
   if (!/^x-[\w-]+$/.test(String(name || ''))) throw new Error(`預覽頁的名稱要是 x-<名稱>，現在是「${name}」`);
   const m = stripMarkers(String(html)).match(new RegExp(`<template id="${name}-template"[^>]*>([\\s\\S]*)</template>`, 'i'));   // 填空標記是給工具看的，預覽頁不用
   if (!m) throw new Error(`custom/${name}.html 沒有 <template id="${name}-template">`);
+  m[1] = m[1].replace(/data-illus-src="kit\//g, 'data-illus-src="../kit/');   // 127：圖庫的圖在專案裡是 kit/pics/…，預覽頁在 preview/ 底下，要往上一層
   const title = (String(html).match(/<title>([^<]*)<\/title>/i) || [])[1] || name;
   const st = pipStyle || { left: 0, top: 0, width: 432, height: 324 };
   const PIP = CANVAS.landscape.pip.box;

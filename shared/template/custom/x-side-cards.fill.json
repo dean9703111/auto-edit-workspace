@@ -1,0 +1,135 @@
+{
+  "template": "x-side-cards",
+  "prefix": "xsd",
+  "beat": "C",
+  "layout": "overlay",
+  "portrait": "none",
+  "portraitAlt": "05 兩側圖示卡",
+  "when": "講者滿版露臉，連續點到一兩樣有畫面的東西（工具、角色、文件、前後兩種做法）：講到哪一樣，臉旁邊就出一張圖卡（圖＋一行大字），兩樣是對照時各蓋一個勾或叉",
+  "slots": {
+    "cards": {
+      "label": "圖卡（1–2 張；第 1 張在講者左邊、第 2 張在右邊）",
+      "type": "list",
+      "min": 1,
+      "maxItems": 2,
+      "required": true,
+      "item": {
+        "title": {
+          "label": "卡片上緣的標題列（選填，例「以前」「現在」；兩張要嘛都寫、要嘛都不寫）",
+          "type": "text",
+          "max": 6
+        },
+        "pic": {
+          "label": "圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "text": {
+          "label": "圖下面的一行大字（用字幕原詞）",
+          "type": "text",
+          "max": 6,
+          "required": true
+        },
+        "at": {
+          "label": "講到這一樣的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        },
+        "mark": {
+          "label": "判定（選填）：good＝綠勾、bad＝紅叉；不寫＝不蓋",
+          "type": "enum",
+          "options": [
+            "good",
+            "bad"
+          ]
+        },
+        "markAt": {
+          "label": "蓋上判定的時間（選填；不寫＝卡片出現後 0.6 秒。要寫就寫在下一張卡出現之前講到的詞）",
+          "type": "at",
+          "ref": "M{n}"
+        }
+      }
+    }
+  },
+  "sample": {
+    "cards": [
+      {
+        "title": "以前",
+        "pic": "notes",
+        "text": "手動整理",
+        "at": "#611@手動",
+        "mark": "bad",
+        "markAt": "#612@出錯"
+      },
+      {
+        "title": "現在",
+        "pic": "robot",
+        "text": "自動彙整",
+        "at": "#613@自動",
+        "mark": "good",
+        "markAt": "#614@準時"
+      }
+    ]
+  },
+  "sampleMin": {
+    "cards": [
+      {
+        "pic": "robot",
+        "text": "AI 助理",
+        "at": "#611@手動"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "each": "cards",
+      "from": 1,
+      "to": 1,
+      "beat": "1",
+      "at": "`{at}`",
+      "show": "第 {n} 張圖卡：圖＋「{text}」",
+      "moves": "彈出（圖卡）",
+      "focus": "「{text}」"
+    },
+    {
+      "each": "cards",
+      "from": 1,
+      "to": 1,
+      "if": "markAt",
+      "beat": "1 判",
+      "at": "`{markAt}`",
+      "show": "第 {n} 張圖卡蓋上判定章、卡片換成判定的框色",
+      "moves": "彈出（判定章）；淡入（框色）",
+      "focus": "判定章"
+    },
+    {
+      "each": "cards",
+      "from": 2,
+      "to": 2,
+      "beat": "2",
+      "at": "`{at}`",
+      "show": "第 {n} 張圖卡：圖＋「{text}」",
+      "moves": "彈出（圖卡）",
+      "focus": "「{text}」"
+    },
+    {
+      "each": "cards",
+      "from": 2,
+      "to": 2,
+      "if": "markAt",
+      "beat": "2 判",
+      "at": "`{markAt}`",
+      "show": "第 {n} 張圖卡蓋上判定章、卡片換成判定的框色",
+      "moves": "彈出（判定章）；淡入（框色）",
+      "focus": "判定章"
+    },
+    {
+      "beat": "收",
+      "at": "段尾 −0.4",
+      "show": "—",
+      "moves": "淡出（整組）",
+      "focus": "講者"
+    }
+  ]
+}

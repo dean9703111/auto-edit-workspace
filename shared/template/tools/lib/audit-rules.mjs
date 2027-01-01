@@ -679,7 +679,8 @@ export function judgeLayout(meas, ctx) {
       const filled = ctx.item.wide && ctx.item.seg?.design && U[3] - U[1] >= FULL.tall && U[1] >= FULL.top - 1 && U[3] <= FULL.y[1] + 1;
       // 059：內容設計動畫只量完成態。開場一拍一拍長出來（craft.md「一張圖慢慢長大」）時，只出現一部分本來就不置中；
       // 以前每一格都量，設計師怎麼移都消不掉、來回改好幾輪
-      const partial = ctx.item.seg?.design && ctx.kind !== 'done';
+      // 127：模板的舞台標 data-layout-grow（主體先在、項目一個一個出現，位置一開始就保留）也只量完成態；沒標的模板照舊每一格都量
+      const partial = (ctx.item.seg?.design || els.some((e) => e.allowGrow)) && ctx.kind !== 'done';
       if (!filled && !partial && Math.abs(diff) > VBAL_MAX + 1e-6 && !(diff < 0 && room < VBAL_MAX / 2)) {
         const k = Math.min(Math.abs(Math.round((down - up) / 2)), diff < 0 ? Math.max(0, Math.floor(room)) : Infinity), dir = diff < 0 ? 1 : -1, each = Math.round((up + down) / 2);
         // 032 B8：印移完的目標（內容 y 幾到幾、上下留白各幾 px），照抄就能改；內容設計動畫的畫布有舞台容器，放進去就自動置中

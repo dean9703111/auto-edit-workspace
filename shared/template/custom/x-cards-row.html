@@ -1,0 +1,170 @@
+<!-- 預設拍型：D 清單（BEATS.md §3 D；並列的幾樣東西各一張圖卡，講到哪張亮哪張） -->
+<!doctype html>
+<!--
+  x-cards-row：並排圖卡依序亮（第二層 custom，layout: "fullscreen"；全螢幕底＋右下角講者小視窗）
+
+  【適用的講解】
+  一口氣點名 2–4 樣並列的東西（幾個工具、幾種方案、幾類工作），每一樣都有畫面可以放，
+  例如「每天都在回信、排行程、寫報告、找檔案，這些都可以交給 AI」。
+  一排同寬的圖卡：左上角編號方塊＋圖＋名稱＋一行小說明，上面可以有一句大字標題。
+  第 1 張卡的圖從段起點就在，講到它才出現名稱；之後講到哪一樣，那張卡彈出來亮著、前面講過的壓暗；
+  最後一拍全部亮回來，停在完成態。
+
+  【不要用在哪裡】
+  - 每一項是一整句話、沒有圖：用 04a（整句的清單）。
+  - 有先後順序的步驟：用 x-steps（圖片步驟）。
+  - 只有兩樣而且是前後或好壞對照：用 x-compare-cards（左右對照卡）。
+  - 講者滿版露臉、只點一兩樣：用 x-side-cards（講者兩側圖卡）。
+  - 五樣以上：拆成兩段，或改用清單。
+
+  【要改的地方】
+  1. 標題 #xcr-title（選填，≤ 10 字）：不要就刪掉這一行（沒有標題、只有 2 張卡時圖會自動放大）。
+  2. 圖卡 #xcr-c1…#xcr-c4（2–4 張）：編號 .xcr-num、圖 .xcr-pic、名稱 .xcr-text（≤ 4 字）、小說明 .xcr-sub（選填，≤ 8 字）；名稱和小說明包在 .xcr-cap。
+     少一張就刪掉那一張整塊和 script 裡帶那個號碼的幾行，再把 #xcr-row 的 data-n 改成張數（卡寬、圖的大小照它換）。
+  3. 字數照張數：2 張、3 張名稱 ≤ 4 字；4 張卡片比較窄，名稱 ≤ 3 字（寫到 4 個字左右只剩 15px，audit 會提醒內距不足）。
+     小說明一行放得下 2 張 8 字、3 張 5 字、4 張 3 字，超過會平均排成兩行（4 張時 ≤ 6 字）。
+  4. 圖 .xcr-pic（外面包一層 .xcr-fig 佔位置）裡面放一張圖，.xcr-pic 標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  5. 綁句：<script> 開頭的 T1–T4（講到每一樣）和 TA（全部亮回來；不寫就是段尾前 2 秒）。
+  6. 這支沒有圖示（.sc-icon）：圖都放在 .xcr-pic。
+
+  【綁句欄位】
+  T1 = P.at('#661@回信')：講到第 1 樣的時刻，第 1 張卡的名稱淡入（圖從段起點就在）。
+  T2 = P.at('#662@行程')、T3 = P.at('#663@報告')、T4 = P.at('#664@檔案')：講到那一樣的時刻，那張圖卡彈出、前一張壓暗。
+  TA = P.at('#665@交給')：講到總結（「這些都…」）的時刻，全部亮回來。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 0.5（build 的淡入）
+  T2 ≥ T1 + 2.0
+  T3 ≥ T2 + 2.0
+  T4 ≥ T3 + 2.0
+  TA ≥ T4 + 2.0（只有 2、3 張時從最後一張算）
+  D ≥ TA + 2.5（D＝plan.json 這段的長度）
+  沒寫 TA 時全部亮回來在段尾前 2 秒，D 要比最後一張卡晚 4 秒以上。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  舞台 1180×708（x 120–1300，右下角留給講者小視窗），標題和一排卡片整組上下左右置中；沒有講者小視窗時 kit 放大 1.2 倍。
+  白卡 3px 框、圓角 32、不加陰影。卡片一進場就在最後的位置，整段不移動、不變大。
+  卡寬／卡距：2 張 560／40、3 張 368／38、4 張 277／24。圖（--pic，寫在 #xcr-row）：2 張 270（沒有標題 360）、3 張 250、4 張 190。
+  卡片上緣的留白跟著圖算（圖庫線稿的畫布比圖框大 1.4 倍，不能蓋到框線）。
+  標題 96；名稱 72（4 張時 60）；小說明 60、次要色。編號方塊 80（字 60），壓在卡片左上角外緣。
+  名稱不換行：英文比較寬、放不下時 script 每次縮 4px（下限 52）；小說明排成兩行讓整組超過舞台高度時，script 把圖縮小（下限 200），字不縮。
+  壓暗＝亮度 0.4（P.dim），不換顏色、不加框。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-cards-row 並排圖卡依序亮</title></head>
+<body>
+<template id="x-cards-row-template">
+  <style>
+    #x-cards-row { position: absolute; inset: 0; }
+    #x-cards-row .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）；標題＋一排卡片整組置中 */
+    #x-cards-row #xcr-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px; color: var(--sc-fs-ink); }
+    #x-cards-row #xcr-title { flex: none; height: 120px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 96px; line-height: 120px; font-weight: 900; --opt: 10px; }
+    /* 一排圖卡：預設是 3 張的尺寸；2 張、4 張照 data-n 換。--pic＝圖的邊長 */
+    #x-cards-row #xcr-row { flex: none; display: flex; align-items: stretch; justify-content: center; gap: 38px; --pic: 250px; }
+    #x-cards-row #xcr-row[data-n="2"] { gap: 40px; --pic: 270px; }
+    #x-cards-row #xcr-row[data-n="4"] { gap: 24px; --pic: 190px; }
+    #x-cards-row #xcr-stage:not(:has(#xcr-title)) #xcr-row[data-n="2"] { --pic: 360px; }
+    /* 上緣留白：至少讓開編號方塊（56），圖大的時候跟著圖加（圖庫線稿的畫布上下各多出圖框的兩成） */
+    #x-cards-row .xcr-card { position: relative; flex: none; box-sizing: border-box; width: 368px; padding: max(56px, calc(var(--pic) * 0.2 + 4px)) 30px 20px; display: flex; flex-direction: column; align-items: center;
+                             border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); }
+    #x-cards-row #xcr-row[data-n="2"] .xcr-card { width: 560px; padding-bottom: 24px; }
+    #x-cards-row #xcr-row[data-n="4"] .xcr-card { width: 277px; padding-left: 15px; padding-right: 15px; }
+    /* 編號方塊：壓在卡片左上角外緣 */
+    #x-cards-row .xcr-num { position: absolute; left: -20px; top: -20px; width: 80px; height: 80px; border-radius: 20px; background: var(--sc-fs-ink); color: var(--sc-fs-card);
+                            display: flex; align-items: center; justify-content: center; font-size: 60px; line-height: 80px; font-weight: 900; font-variant-numeric: tabular-nums; --opt: 6px; }
+    /* 圖：.xcr-fig 佔位置，圖本身疊在上面（圖庫線稿的畫布比圖框大，不算進卡片的內距） */
+    #x-cards-row .xcr-fig { position: relative; flex: none; width: var(--pic); height: var(--pic); }
+    #x-cards-row .xcr-pic { position: absolute; left: 0; top: 0; }
+    /* 名稱＋小說明 */
+    #x-cards-row .xcr-cap { flex: none; width: 100%; margin-top: 16px; display: flex; flex-direction: column; align-items: center; }
+    #x-cards-row .xcr-text { flex: none; height: 96px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 72px; line-height: 96px; font-weight: 900; --opt: 8px; }
+    #x-cards-row #xcr-row[data-n="4"] .xcr-text { height: 84px; font-size: 60px; line-height: 84px; --opt: 6px; }
+    #x-cards-row #xcr-stage:not(:has(#xcr-title)) #xcr-row[data-n="2"] .xcr-cap { margin-top: 28px; }
+    /* 小說明：一行放不下就平均排成兩行 */
+    #x-cards-row .xcr-sub { flex: none; width: 100%; display: flex; justify-content: center; text-align: center; text-wrap: balance; font-size: 60px; line-height: 72px; font-weight: 500; color: var(--sc-fs-mute); --opt: 6px; }
+  </style>
+  <div id="x-cards-row" data-composition-id="x-cards-row" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"661":[0.4,2.8],"662":[3.0,5.2],"663":[5.4,7.6],"664":[7.8,10.2],"665":[10.4,13.6]},"refs":{"#661@回信":1.0,"#662@行程":3.4,"#663@報告":5.8,"#664@檔案":8.2,"#665@交給":11.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xcr-stage" data-wide-zoom="1.2">
+      <div id="xcr-title"><span class="sc-opt" data-fill="title">每天重複的事</span></div> <!-- @if title -->
+      <div id="xcr-row" data-n="4"> <!-- @sub always: <div id="xcr-row" data-n="{{n}}"> -->
+        <div id="xcr-c1" class="xcr-card">
+          <span class="xcr-num" data-layout-allow-overlap><span class="sc-opt">1</span></span>
+          <div class="xcr-fig"><span class="xcr-pic sc-pic" data-pic="pic" data-fill="items.1.pic"><i data-illus-src="kit/pics/comm/mail.svg" style="display:block;width:100%;height:100%"></i></span></div>
+          <div class="xcr-cap">
+            <div class="xcr-text"><span class="sc-opt" data-fill="items.1.text">回信</span></div>
+            <div class="xcr-sub"><span class="sc-opt" data-fill="items.1.sub">幾十封</span></div> <!-- @if items.1.sub -->
+          </div>
+        </div>
+        <div id="xcr-c2" class="xcr-card">
+          <span class="xcr-num" data-layout-allow-overlap><span class="sc-opt">2</span></span>
+          <div class="xcr-fig"><span class="xcr-pic sc-pic" data-pic="pic" data-fill="items.2.pic"><i data-illus-src="kit/pics/work/calendar.svg" style="display:block;width:100%;height:100%"></i></span></div>
+          <div class="xcr-cap">
+            <div class="xcr-text"><span class="sc-opt" data-fill="items.2.text">排行程</span></div>
+            <div class="xcr-sub"><span class="sc-opt" data-fill="items.2.sub">喬時間</span></div> <!-- @if items.2.sub -->
+          </div>
+        </div>
+        <!-- @if n>=3 { -->
+        <div id="xcr-c3" class="xcr-card">
+          <span class="xcr-num" data-layout-allow-overlap><span class="sc-opt">3</span></span>
+          <div class="xcr-fig"><span class="xcr-pic sc-pic" data-pic="pic" data-fill="items.3.pic"><i data-illus-src="kit/pics/work/report.svg" style="display:block;width:100%;height:100%"></i></span></div>
+          <div class="xcr-cap">
+            <div class="xcr-text"><span class="sc-opt" data-fill="items.3.text">寫報告</span></div>
+            <div class="xcr-sub"><span class="sc-opt" data-fill="items.3.sub">每週寫</span></div> <!-- @if items.3.sub -->
+          </div>
+        </div>
+        <!-- @} -->
+        <!-- @if n>=4 { -->
+        <div id="xcr-c4" class="xcr-card">
+          <span class="xcr-num" data-layout-allow-overlap><span class="sc-opt">4</span></span>
+          <div class="xcr-fig"><span class="xcr-pic sc-pic" data-pic="pic" data-fill="items.4.pic"><i data-illus-src="kit/pics/file/folder.svg" style="display:block;width:100%;height:100%"></i></span></div>
+          <div class="xcr-cap">
+            <div class="xcr-text"><span class="sc-opt" data-fill="items.4.text">找檔案</span></div>
+            <div class="xcr-sub"><span class="sc-opt" data-fill="items.4.sub">翻半天</span></div> <!-- @if items.4.sub -->
+          </div>
+        </div>
+        <!-- @} -->
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-cards-row'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-cards-row'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#661@回信');                        // 講到第 1 樣
+    const T2 = P.at('#662@行程');                        // 講到第 2 樣
+    const T3 = P.at('#663@報告');                        // 講到第 3 樣  // @if n>=3
+    const T4 = P.at('#664@檔案');                        // 講到第 4 樣  // @if n>=4
+    const TA = P.at('#665@交給');                        // 全部亮回來（沒寫就是段尾前 2 秒）  // @sub !allAt: const TA = P.dur() - 2;
+
+    // 版面：載入時量一次（不用改）。名稱放不下就縮字（不換行）；整組比舞台高就把圖縮小（字不縮）
+    const STAGE = document.getElementById('xcr-stage'), ROW = document.getElementById('xcr-row'), TITLE = document.getElementById('xcr-title');
+    $q('.xcr-text').forEach(function (el) { var fs = parseFloat(getComputedStyle(el).fontSize); while (fs > 52 && el.scrollWidth > el.parentNode.clientWidth) { fs -= 4; el.style.fontSize = fs + 'px'; } });
+    var pic = parseFloat(getComputedStyle(ROW).getPropertyValue('--pic'));
+    while (pic > 200 && ROW.offsetHeight + (TITLE ? TITLE.offsetHeight + 40 : 0) > STAGE.offsetHeight) { pic -= 10; ROW.style.setProperty('--pic', pic + 'px'); }
+
+    // 拍：第 1 張卡的圖從段起點就在，講到它名稱淡入；之後講到哪一樣，那張圖卡彈出、前一張壓暗
+    P.in('#xcr-c1 .xcr-cap', T1, { dur: 0.5 });
+    P.dim('#xcr-c1', T2, { to: 0.4 });  P.pop('#xcr-c2', T2, { from: 0.92, dy: 20 });
+    P.dim('#xcr-c2', T3, { to: 0.4 });  P.pop('#xcr-c3', T3, { from: 0.92, dy: 20 });  // @if n>=3
+    P.dim('#xcr-c3', T4, { to: 0.4 });  P.pop('#xcr-c4', T4, { from: 0.92, dy: 20 });  // @if n>=4
+
+    // 收：全部亮回來，停在完成態
+    P.dim('.xcr-card', TA, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-cards-row'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

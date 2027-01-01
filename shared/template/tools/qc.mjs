@@ -91,6 +91,7 @@ import { readSettings } from './lib/settings.mjs';
 import { ok, next, cmdLine } from './lib/say.mjs';
 import { splitFlag, valueOf, isMain } from './lib/cli.mjs';
 import { r3, clock1, clock2 } from './lib/time.mjs';
+import { leadOf } from './lib/edit.mjs';
 import { markShots } from './lib/media.mjs';
 import { missingPips } from './lib/pip-check.mjs';
 import { driftRuns, driftText } from './lib/caption-sync.mjs';
@@ -182,7 +183,8 @@ export function parseLoudness(stderr) {
 
 // cuts：[a, b]＝剪掉；[a, b, len]＝補錄的變速段（rough [a, b] 在完成影片裡長 len 秒，照比例）——timingOf(edit) 兩種一起給
 const sortCuts = (cuts) => (cuts || []).filter((c) => Array.isArray(c) && (c.length === 2 || c.length === 3)).map(([a, b, len = 0]) => [Number(a), Number(b), Number(len) || 0]).sort((x, y) => x[0] - y[0]);
-export const timingOf = (edit) => [...(edit?.cuts || []), ...(edit?.stretch || []).map((s) => [s.from, s.to, s.len])];
+// 126 片頭封面：rough 第 0 秒之前多 lead 秒，寫成「0 秒那一點在完成影片裡長 lead 秒」，封面那幾秒反查＝第 0 秒
+export const timingOf = (edit) => [...(leadOf(edit) ? [[-1e-6, 0, leadOf(edit)]] : []), ...(edit?.cuts || []), ...(edit?.stretch || []).map((s) => [s.from, s.to, s.len])];
 
 // 完成影片第 o 秒 → rough.mp4 第幾秒（cuts 是 rough 時間）
 export function finalToRough(o, cuts) {
@@ -352,7 +354,7 @@ export function judge(f) {
   if (f.expected == null) add('duration', 'warn', `長度 ${r2(f.dur)}s，拿不到預期長度（build --check --json 失敗）→ 先修好 plan.json，再重跑 qc`);
   else {
     const diff = Math.abs(f.dur - f.expected);
-    if (diff > L.durTol + 1e-9) add('duration', 'error', `長度 ${r2(f.dur)}s，預期 ${r2(f.expected)}s，差 ${r2(diff)}s（> ${L.durTol}s）→ 重新 build 再 render；有 edit.cuts 時預期是 rough.mp4 − cuts`);
+    if (diff > L.durTol + 1e-9) add('duration', 'error', `長度 ${r2(f.dur)}s，預期 ${r2(f.expected)}s，差 ${r2(diff)}s（> ${L.durTol}s）→ 重新 build 再 render；有 edit.cuts 時預期是 rough.mp4 − cuts，有片頭封面再加封面那幾秒`);
     else add('duration', 'ok', `長度 ${r2(f.dur)}s（預期 ${r2(f.expected)}s，差 ${r2(diff)}s）`);
   }
 
@@ -372,10 +374,10 @@ export function judge(f) {
   const where = (rg) => `（${itemName(locateItem(rg, f.items, f.cuts))}）`;
   const rng = ([a, b]) => `${fmtT(a)}–${fmtT(b)}`;
 
-  const tailHole = f.tail?.dur > 0 ? [[f.tail.at - 0.65, f.tail.at + f.tail.dur + 0.15]] : [];
+  const tailHole = [...(f.lead > 0 ? [[0, f.lead + 0.15]] : []), ...(f.tail?.dur > 0 ? [[f.tail.at - 0.65, f.tail.at + f.tail.dur + 0.15]] : [])];   // 126 片頭封面也一樣：本來就靜止、沒有聲音
   const notTail = (list) => list.flatMap((rg) => subtractRanges(rg, tailHole));
   const fz = freezeIssues(f.freezes || [], f.items, f.cuts, L.freeze, tailHole);
-  if (!fz.length) add('freeze', 'ok', `沒有 ≥ ${L.freeze} 秒的畫面凍結（章節轉場、無小視窗全畫面段${tailHole.length ? '、片尾卡' : ''}已排除）`);
+  if (!fz.length) add('freeze', 'ok', `沒有 ≥ ${L.freeze} 秒的畫面凍結（章節轉場、無小視窗全畫面段${f.lead > 0 ? '、片頭封面' : ''}${f.tail?.dur > 0 ? '、片尾卡' : ''}已排除）`);
   for (const rg of fz) add('freeze', 'warn', `${rng(rg)} 畫面凍結 ${r1(rg[1] - rg[0])} 秒${where(rg)} → 看 qc-sheet.jpg 與該段起點截圖；螢幕錄影先確認素材有在動，重 render 該段；多半是 seek 卡住或素材本身靜止`);
 
   if (Array.isArray(f.pipMissing)) {
@@ -605,8 +607,8 @@ function expectedFromBuild(P, flags) {
   const { json: j, error } = checkJsonOf(P, flags);
   if (!j) return { error: `build --check --json 沒有輸出 JSON：${error}` };
   const black = { voiceOnly: j.voiceOnly || [], roughBlack: j.roughBlack || [] };
-  if (!j.ok) return { error: `build --check 有 ✖：${(j.errors || []).slice(0, 2).join('；')}`, items: j.items || [], cuts: timingOf(j.edit), tail: j.ending ?? null, ...black };
-  return { expected: j.outputDur, items: j.items || [], cuts: timingOf(j.edit), tail: j.ending ?? null, ...black };
+  if (!j.ok) return { error: `build --check 有 ✖：${(j.errors || []).slice(0, 2).join('；')}`, items: j.items || [], cuts: timingOf(j.edit), lead: leadOf(j.edit), tail: j.ending ?? null, ...black };
+  return { expected: j.outputDur, items: j.items || [], cuts: timingOf(j.edit), lead: leadOf(j.edit), tail: j.ending ?? null, ...black };
 }
 
 // 凍結與黑畫面用每秒 10 格、一半解析度量（門檻是 3 秒、0.5 秒，不用 30 格全解析；實測 15 分鐘片快 5 倍以上，凍結的起點與全解析相同或差 < 0.1 秒）
@@ -743,7 +745,7 @@ export async function finalCheck(P, flags) {
   } finally { if (S) await S.close(); }
   const theme = themeOf(P);
   const { statics, frames, ...measured } = det;
-  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], tail: exp.tail ?? null, endLuma: endLumaOf(file), pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
+  const facts = { scale: Number(flags.scale) || 1, width: info.width, height: info.height, fps: info.fps, vfr: info.vfr, hasAudio: info.hasAudio, dur, expected: exp.expected ?? null, items: exp.items || [], cuts: exp.cuts || [], lead: exp.lead || 0, tail: exp.tail ?? null, endLuma: endLumaOf(file), pipMissing: pipMiss, pipSeen, capDrift: capDriftOf(P), cues, captionStyle, captionMarks, capStyle: captionStyleOf(P, cv.format), theme, canvas: cv, stills, covered, project: `projects/${path.basename(P.project)}`, fileArg: flags.file ? ` --file ${rel(file)} --offset 0` : '', ...measured };
   const verdict = judge(facts);
   if (exp.error) verdict.checks.splice(2, 0, { key: 'build', level: 'warn', text: `${exp.error} → 時間對不到段落、長度也沒有預期值，先修好專案再重跑 qc` }), verdict.warnings++;
   let sheet = null;

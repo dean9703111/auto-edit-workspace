@@ -9,7 +9,7 @@ const ACT = { retake: '補錄', text: '字幕改成錄音講的', cut: '剪掉�
 const S = {
   data: null, cur: null, fState: 'todo', fKind: 'all', choice: null, texts: null, cut: null,
   mic: JSON.parse(localStorage.getItem('retake.mic') || 'null'), opts: JSON.parse(localStorage.getItem('retake.opts') || '{"preroll":true,"autostop":true}'),
-  rec: null, busy: false, msg: '', msgErr: false, sel: null, editSay: false,
+  rec: null, busy: false, msg: '', msgErr: false, sel: null, editSay: false, mics: [],
 };
 const saveOpts = () => localStorage.setItem('retake.opts', JSON.stringify(S.opts));
 
@@ -41,6 +41,7 @@ async function load(keep = true) {
   watchChecks();
 }
 const item = () => S.data?.items.find((x) => x.id === S.cur) ?? null;
+const picAt = () => S.data?.pictureAt || 0;   // 畫面放的是完成影片、前面有片頭封面：差封面那幾秒（126）
 const stateOf = (x) => x.state.status;
 function visible() {
   const d = S.data; if (!d) return [];
@@ -57,7 +58,6 @@ function renderTop() {
   const job = S.data?.job;
   ab.disabled = !s.pending || !!job?.running;
   ab.textContent = job?.running ? '套用中…' : s.pending ? `套用 ${s.pending} 處` : '套用';
-  $('#micName').textContent = S.mic?.label || '選麥克風';
   const ub = $('#undoBtn'); if (ub) { ub.hidden = !S.data?.canUndo; ub.disabled = !!job?.running; }
   renderJob(job);
   const eb = $('#exportBtn'); if (eb) { eb.textContent = s.marked ? `匯出標記 txt（${s.marked}）` : '匯出標記 txt'; eb.disabled = !s.marked; }
@@ -151,7 +151,7 @@ function renderMain() {
     <div id="panel"></div>
     <div class="rt-msg ${S.msgErr ? 'err' : ''}" id="msg" role="status" aria-live="polite">${esc(S.msg)}</div>`;
   const v = $('#vid');
-  v.addEventListener('loadedmetadata', () => { S.vw = v.videoWidth; S.vh = v.videoHeight; v.currentTime = x.from + 0.05; if (v.videoHeight > v.videoWidth) $('#vbox').classList.add('portrait'); }, { once: true });
+  v.addEventListener('loadedmetadata', () => { S.vw = v.videoWidth; S.vh = v.videoHeight; v.currentTime = x.from + 0.05 + picAt(); if (v.videoHeight > v.videoWidth) $('#vbox').classList.add('portrait'); }, { once: true });
   renderPanel(x, ch, heardParts);
 }
 const lenOf = (s) => { let n = 0; for (const ch of String(s)) n += ch.codePointAt(0) >= 0x20 && ch.codePointAt(0) <= 0x7e ? 0.5 : 1; return Math.ceil(n); };
@@ -223,6 +223,12 @@ function busyHtml() {
   return `<div class="rt-busy" id="busyBox"><div class="h"><span class="spin" aria-hidden="true"></span>處理這次錄音…</div><ol>${BUSY_STEPS.map((t, i) => `<li class="${i < k ? 'ok' : i === k ? 'now' : ''}">${i < k ? '✓ ' : ''}${t}</li>`).join('')}</ol></div>`;
 }
 setInterval(() => { const b = document.getElementById('busyBox'); if (b && S.busy) b.outerHTML = busyHtml(); }, 300);
+// 接了兩支以上的麥克風：名字那一格是下拉選單，直接換（聲道、保留原音在旁邊的「設定」）
+function micPickHtml() {
+  if (S.mics.filter((d) => d.deviceId !== 'default').length < 2) return `<span style="font-size:14px">${esc(S.mic?.label || '系統預設麥克風')}</span>`;
+  const cur = S.mic?.deviceId ?? 'default';
+  return `<select id="micSel" aria-label="麥克風" style="font-size:14px;min-width:0;max-width:60%" ${S.rec || starting ? 'disabled' : ''}>${S.mics.some((d) => d.deviceId === cur) ? '' : '<option value="" selected>系統預設麥克風</option>'}${S.mics.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || `麥克風 ${i + 1}`)}</option>`).join('')}</select>`;
+}
 function renderRec() {
   const x = item(), el = $('#rec');
   if (!x) { el.innerHTML = ''; return; }
@@ -235,7 +241,7 @@ function renderRec() {
   el.classList.toggle('off', !on);
   el.innerHTML = `
     ${!on ? `<div class="rt-off-msg">${S.noMic ? esc(S.noMic) : s.status === 'applied' ? '這一處已經套用了。要改成別的處理先按左邊的「還原」。' : '選「補錄」（或按 R）才會開始錄音。'}</div>` : ''}
-    <div class="rt-mic"><span>🎙</span><span style="font-size:14px">${esc(S.mic?.label || '系統預設麥克風')}</span><span class="meter"><i id="liveMeter"></i></span></div>
+    <div class="rt-mic"><span>🎙</span>${micPickHtml()}<span class="meter"><i id="liveMeter"></i></span><button id="micBtn" class="small ghost" title="試音量、選聲道（輸入 1／2）、保留原音">設定</button></div>
     <div class="rt-prompt">
       <div class="sub"><span>照著念</span><a href="#" id="editSay">${S.editSay ? '完成' : '改字'}</a></div>
       ${S.editSay ? `<textarea id="sayBox" rows="${Math.max(3, sayText(x).split('\n').length)}">${esc(sayText(x))}</textarea>` : `<p class="say">${say}</p>`}
@@ -316,7 +322,7 @@ async function playSegs(segs, { offset = 0, mode = null } = {}) {
   for (const p of plan) {
     setTimeout(() => {
       if (!playing || !playing.nodes.length) return;
-      if (v && p.seg.at != null) { v.currentTime = p.seg.at + p.skip; v.play().catch(() => {}); }
+      if (v && p.seg.at != null) { v.currentTime = p.seg.at + p.skip + picAt(); v.play().catch(() => {}); }
       if (badge) { badge.hidden = !p.seg.label; badge.textContent = p.seg.label || ''; badge.classList.toggle('new', !!p.seg.isNew); }
       if (p.seg.cap != null && $('#capText')) $('#capText').textContent = p.seg.cap;
     }, Math.max(0, (p.t - ctx.currentTime) * 1000));
@@ -377,11 +383,19 @@ function playCut(only = false) {
 // ---------- 麥克風 ----------
 const constraints = (deviceId, raw = S.mic?.raw !== false) => ({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: !raw, noiseSuppression: !raw, autoGainControl: !raw, channelCount: { ideal: 2 } } });
 let live = null;   // { stream, analyser, raf }
+const listMics = async () => (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === 'audioinput' && x.deviceId !== 'communications');
+function pickMic(id) {
+  const dv = S.mics.find((d) => d.deviceId === id);
+  S.mic = dv ? { deviceId: dv.deviceId, label: dv.label || '麥克風', channel: 'mix', raw: S.mic?.raw !== false } : null;
+  if (S.mic) localStorage.setItem('retake.mic', JSON.stringify(S.mic)); else localStorage.removeItem('retake.mic');
+  openLive().then(() => renderRec());
+}
 async function openLive() {
   closeLive();
   if (!navigator.mediaDevices?.getUserMedia) { S.noMic = `這個網址不能用麥克風：瀏覽器只在本機網址開放麥克風。請在這台電腦用 http://localhost:${location.port}/retake 打開。`; return null; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia(constraints(S.mic?.deviceId));
+    S.mics = await listMics();   // 拿到權限之後才有名稱
     const ctx = ac(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
     an.fftSize = 1024; src.connect(an);
     live = { stream, an, src };
@@ -414,7 +428,7 @@ async function openMicDialog() {
 async function fillMics() {
   for (const s of dlg.streams) s.stream.getTracks().forEach((t) => t.stop());
   dlg.streams = [];
-  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === 'audioinput' && x.deviceId !== 'communications');
+  const devs = S.mics = await listMics();
   if (!dlg.pick || !devs.some((x) => x.deviceId === dlg.pick)) dlg.pick = devs.find((x) => x.deviceId === 'default')?.deviceId ?? devs[0]?.deviceId ?? null;
   const ctx = ac();
   for (const dv of devs) {
@@ -462,44 +476,49 @@ async function micTest() {
   const floor = dbs[Math.floor(dbs.length * 0.1)], peak = dbs[Math.floor(dbs.length * 0.95)];
   $('#micTestMsg').textContent = `講話 ${Math.round(peak)} dB、底噪 ${Math.round(floor)} dB${peak > -3 ? '（太大聲，會爆音：離遠一點或調小增益）' : peak < -35 ? '（太小聲：靠近一點或調大增益）' : '（剛好）'}${peak - floor < 25 ? '；底噪偏大，原本錄音的地方比較安靜就到那裡錄' : ''}`;
 }
-navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (dlg) fillMics(); });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (dlg) return fillMics(); listMics().then((m) => { S.mics = m; if (!S.rec && !S.editSay) renderRec(); }); });
 
 // ---------- 錄音 ----------
 const WORKLET = `class Rec extends AudioWorkletProcessor{constructor(){super();this.on=true;this.port.onmessage=(e)=>{if(e.data==='stop')this.on=false;}}process(inputs){if(!this.on)return false;const ch=inputs[0];if(ch&&ch.length)this.port.postMessage(ch.map((c)=>c.slice(0)));return true;}}registerProcessor('retake-rec',Rec);`;
 let workletReady = null;
+let starting = false;   // 連按、按住 R：前一次還在開麥克風，不再起第二輪（會倒數兩次、錄兩份）
 async function startRec() {
-  const x = item(); if (!x || S.rec || S.busy) return;
+  const x = item(); if (!x || S.rec || S.busy || starting) return;
   if (x.state.status === 'applied' && x.state.action !== 'retake') return say('這一處已經套用了：要改先按「還原」', true);
   if (x.camera && S.choice !== 'retake' && !confirm('這幾句畫面看得到你在講話，換聲音會對不上嘴型。還是要錄？')) return;
   if (S.choice !== 'retake') { S.choice = 'retake'; renderMain(); }
-  if (!live) await openLive();
-  renderRec();
-  if (!live) return;
-  stopPlay();
-  const ctx = ac(); await ctx.resume();
-  workletReady ??= ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
-  await workletReady;
-  S.rec = { phase: 'pre', chunks: [], rms: [], t: 0, cancel: false, rate: ctx.sampleRate };
+  let ctx;
+  starting = true;
+  try {
+    if (!live) await openLive();
+    renderRec();
+    if (!live) return;
+    stopPlay();
+    ctx = ac(); await ctx.resume();
+    workletReady ??= ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    await workletReady;
+    S.rec = { phase: 'pre', chunks: [], rms: [], t: 0, cancel: false, rate: ctx.sampleRate };
+  } finally { starting = false; }
+  const rec = S.rec;   // 這一輪自己的：放棄後馬上再按，舊的那一輪醒來看到的是新的 S.rec，要自己收掉
   renderRec();
   // 前導：上一句（最多 4 秒，要戴耳機）→ 倒數 3、2、1。字幕之間的空檔補滿了，字幕的交界常常還在講話：
   // 停在交界前後最安靜的那一刻、慢慢淡出，不會切在字的中間
   if (S.opts.preroll && x.from > 0.5) {
     const pr = await prerollRange(x);
-    if (pr && S.rec && !S.rec.cancel) await new Promise((ok) => { playSegs([{ buf: Promise.resolve(pr.buf), from: pr.from, to: pr.to, at: pr.at + pr.from, label: '前一句', fadeIn: 0.08, fadeOut: 0.2 }]).then(() => setTimeout(ok, (pr.to - pr.from) * 1000 + 250)); });
+    if (pr && S.rec === rec) await new Promise((ok) => { playSegs([{ buf: Promise.resolve(pr.buf), from: pr.from, to: pr.to, at: pr.at + pr.from, label: '前一句', fadeIn: 0.08, fadeOut: 0.2 }]).then(() => setTimeout(ok, (pr.to - pr.from) * 1000 + 250)); });
   }
-  if (!S.rec || S.rec.cancel) return;
+  if (S.rec !== rec) return;
   const box = $('#vbox');
   for (const n of [3, 2, 1]) {
-    if (!S.rec || S.rec.cancel) return;
+    if (S.rec !== rec) return;
     const c = document.createElement('div'); c.className = 'rt-count'; c.textContent = n; box?.append(c);
     await new Promise((ok) => setTimeout(ok, 700)); c.remove();
   }
-  if (!S.rec || S.rec.cancel) return;
+  if (S.rec !== rec) return;
   const node = new AudioWorkletNode(ctx, 'retake-rec');
   live.src.connect(node);
   const ch = S.mic?.channel ?? 'mix';
   let floor = null, spoke = false, quietSince = null;
-  const rec = S.rec;
   node.port.onmessage = (e) => {
     const chans = e.data; if (S.rec !== rec || rec.phase !== 'rec') return;   // 093 修：舊的收音節點、還在前導播放時送來的都不收
     const n = chans[0].length, mono = new Float32Array(n);
@@ -518,7 +537,7 @@ async function startRec() {
     if (S.opts.autostop && spoke && quietSince != null && S.rec.t - quietSince > 1.5) stopRec(false);
   };
   S.rec.node = node; S.rec.phase = 'rec'; S.rec.rate = ctx.sampleRate;
-  const v = $('#vid'); if (v) { v.currentTime = x.from; v.play().catch(() => {}); }
+  const v = $('#vid'); if (v) { v.currentTime = x.from + picAt(); v.play().catch(() => {}); }
   renderRec();
   const target = (x.to - x.from) * (S.data.speed || 1);
   const tick = () => {
@@ -547,6 +566,7 @@ async function stopRec(cancel, why = '') {
   r.cancel = cancel; S.rec = null;
   try { r.node?.port.postMessage('stop'); if (r.node && live?.src) live.src.disconnect(r.node); r.node?.disconnect(); if (r.node) r.node.port.onmessage = null; } catch { /* 已斷 */ }
   r.phase = 'done';
+  document.querySelectorAll('.rt-count').forEach((c) => c.remove());
   $('#vid')?.pause();
   if (cancel || !r.chunks.length) { renderRec(); if (why) say(why, true); return; }
   const x = item();
@@ -687,6 +707,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'optPre') { S.opts.preroll = e.target.checked; saveOpts(); }
   if (e.target.id === 'optAuto') { S.opts.autostop = e.target.checked; saveOpts(); }
+  if (e.target.id === 'micSel') pickMic(e.target.value);
   if (e.target.id === 'micRaw' && dlg) fillMics();
   if (e.target.dataset.ch != null && dlg) { dlg.pick = dlg.streams[Number(e.target.dataset.ch)].dv.deviceId; dlg.channel = e.target.value; }
   if (e.target.dataset?.sub != null) saveSub(e.target);
@@ -774,4 +795,4 @@ function poll() {
   }, 1500);
 }
 
-load(false).then(() => { if (S.data?.job?.running) poll(); }).catch((e) => { setState('error', '讀不到'); $('#empty').hidden = false; $('#empty').textContent = `讀不到補錄台的資料：${e.message}`; });
+load(false).then(() => { if (S.data?.job?.running) poll(); if (item()?.state.action === 'retake' && !live) openLive().then(() => renderRec()); }).catch((e) => { setState('error', '讀不到'); $('#empty').hidden = false; $('#empty').textContent = `讀不到補錄台的資料：${e.message}`; });

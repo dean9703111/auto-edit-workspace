@@ -66,7 +66,7 @@ import { designState, designAsset, designPreviews, setDesignColor, uploadDesign,
 import { retakeTakeMode, retakeMarkCue, retakeUndo, retakeSubtitle, retakeMark, retakeExport, retakePicture, retakeState, retakeClip, retakeDecide, retakeTake, retakeDeleteTake, retakeManual, retakeShrink, retakeApply, retakeRevert, retakeFile } from './editor/server/retake.mjs';
 import { watchList, watchFile, watchCaption } from './editor/server/watch.mjs';
 import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, uploadOpenCover, removeOpenCover, coverAsset, coverVideo } from './editor/server/cover.mjs';
-import { openCover, openCoverKey, readOpenInfo } from './lib/cover-open.mjs';
+import { openCover, openCoverKey, readOpenInfo, builtLead } from './lib/cover-open.mjs';
 import { r3 } from './lib/time.mjs';
 import { LOUD } from './lib/audio.mjs';
 import { LOCAL_ROLES, localSfxDir, wavSeconds } from './lib/sfx-local.mjs';
@@ -468,7 +468,7 @@ function reportKey(ctx) {
   const parts = [P.plan, P.srt, P.video, path.join(P.out, 'assets', 'rough.mp4'), ctx.cutpointsFile, ctx.mainJson, BUILD, path.join(path.dirname(BUILD), 'lib', 'plan.mjs'),
     statePaths(P.project).state, path.join(P.templateDir, 'kit', 'look.json')]
     .map((f) => { const s = statOf(f); return s ? `${s.size}:${s.mtimeMs}` : '-'; });
-  return parts.join('|');
+  return [...parts, openCoverKey(openCover(P.project)) ?? '-'].join('|');   // 126 放、換、拿掉片頭封面：完成影片的時間跟著變
 }
 
 async function getReport(ctx, { fresh = false } = {}) {
@@ -534,6 +534,11 @@ function bedFile(ctx) {
 //   { outro: { music, at, dur, fadeIn, fadeOut, url } | null, ending: { dur, quote: [行], image } | null }（at 是完成影片秒數；url、image 是 /composition/ 底下的網址）
 // 片尾金句文字動畫的工作區預設（和 build 讀同一份：lib/project.mjs；測試關掉本機設定時＝打字機）
 const endingMotionDefaultOf = (P) => (process.env.AUTO_EDIT_NO_LOCAL_BRAND === '1' ? ENDING_MOTION : readEndingSetting(path.resolve(P.templateDir, '..'))?.motion ?? ENDING_MOTION);
+// 126 片頭封面（影片 0:00 插在最前面的那張圖）：時間軸、快速試聽、屬性面板用
+function coverInfo(ctx) {
+  const c = openCover(ctx.P.project);
+  return c?.file ? { url: `/cover/file/open?v=${openCoverKey(c)}`, file: path.basename(c.file) } : null;
+}
 function endInfo(ctx) {
   const P = ctx.P, j = readEndInfo(P.out);
   const urlOf = (rel) => {
@@ -674,7 +679,7 @@ function builtInfo(ctx, plan) {
     try { look = lookKey({ plan: plan.data, templateDir: P.templateDir }); } catch { look = undefined; }   // kit/look.json 讀不到：照 plan.json 原樣比
     liveOnly = liveFingerprint(plan.data, text, sha, { bedDefault: bedDefaultOf(P), look }) === info.fp && liveOk(info.sound, soundOf(plan.data));
   }
-  return { built: !!idx, builtMtime: idx?.mtimeMs ?? null, stale, liveOnly, sound: ok ? info.sound : null };
+  return { built: !!idx, builtMtime: idx?.mtimeMs ?? null, coverLead: idx ? builtLead(P.out) : null, stale, liveOnly, sound: ok ? info.sound : null };
 }
 
 // 講者調光＋瘦臉（contracts/look.md §7.2）
@@ -844,6 +849,7 @@ async function getState(ctx) {
     edit: isObj(plan.data?.edit) ? plan.data.edit : null,
     bed: bedInfo(ctx, plan.data),
     end: endInfo(ctx),
+    cover: coverInfo(ctx),   // 126 片頭封面的圖（沒有＝null）
     look: lookState(ctx, plan.data),
     canvas: canvasInfo(P.project, plan.data, screenFrameOf(ctx, plan.data)),
     media, video, videoError, captions: srt.cues,

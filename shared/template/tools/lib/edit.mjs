@@ -15,12 +15,17 @@
 //       補錄的那一句變長，錄影就多播那幾秒（和以前重做初剪一樣），不跟著講者的畫面變速；沒有變速段時兩個都是原數
 //   timing(edit) → [[a, b, len]…]：cuts（len 0）＋ stretch，照 a 排——剪輯台、qc 用的 outOf／roughOf 吃這個
 //     unmapStart／unmapEnd：完成影片秒數 → rough 秒數（剛好在接點上時：Start 取接點後、End 取接點前）
+//     lead（126）：片頭封面佔的秒數：rough 第 0 秒＝完成影片第 lead 秒，後面全部往後移；封面那幾秒反查＝第一格
+//   leadOf(edit) → 片頭封面幾秒（對齊到格）；edit.cover＝{ hold 停幾秒, fade 漸隱幾秒（0＝不漸隱，直接切） }。沒有封面時 resolvePlan 不留這個鍵＝0
 //   remapCues(cues, tm) → 完成影片時間的字幕（整句被剪掉的長度變 0，字幕產生器會略過）
 //   dB(x) → 線性增益
 
 import { r3, clock2 } from './time.mjs';
 
-export const EDIT_KEYS = ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch'];
+export const EDIT_KEYS = ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch', 'cover'];
+// 126 片頭封面（作者 2027-01-01：「單純的展示 2.5 秒後 0.3 秒漸隱出現人，然後再開始有聲音」）：預設與可調範圍。editor/model.mjs 有同一組數字（頁面不能載這支）
+export const COVER = { hold: 2.5, fade: 0.3, holdRange: [0.5, 10], fadeRange: [0, 2] };
+export const leadOf = (edit) => (edit?.cover ? r3(Math.round((edit.cover.hold + edit.cover.fade) * 30) / 30) : 0);
 export const RATE_MIN = 0.1, RATE_MAX = 10;   // HyperFrames data-playback-rate 的範圍：超出的補錄只能重做初剪
 export const VOLUME_KEYS = ['voice', 'sfx', 'media'];
 export const SFX_NAME = /^[a-z][a-z0-9-]*$/;   // 音效名稱＝檔名（shared/sfx、shared/sfx-local 的 <名稱>.wav）
@@ -224,6 +229,20 @@ export function normalizeEdit(edit, { videoDur, cutpoints = [] } = {}) {
       if (list.length) out.sfxAdjust = list;
     }
   }
+  // --- 片頭封面（126）：停幾秒、漸隱幾秒。有沒有封面由 resolvePlan 看（assets/cover/、封面台選的），這裡只看數字 ---
+  if (edit.cover != null) {
+    if (typeof edit.cover !== 'object' || Array.isArray(edit.cover)) err(`cover 要寫成物件，例如 { "hold": ${COVER.hold}, "fade": ${COVER.fade} }（秒），現在是 ${JSON.stringify(edit.cover)}`);
+    else {
+      const c = { hold: COVER.hold, fade: COVER.fade };
+      for (const [k, v] of Object.entries(edit.cover)) {
+        const rg = k === 'hold' ? COVER.holdRange : k === 'fade' ? COVER.fadeRange : null;
+        if (!rg) err(`cover.${k}：沒有這個欄位（可用：hold＝封面停幾秒、fade＝漸隱幾秒，0＝不漸隱）`);
+        else if (!isNum(v) || v < rg[0] || v > rg[1]) err(`cover.${k} 要是 ${rg[0]}–${rg[1]} 的秒數，現在是 ${JSON.stringify(v)}`);
+        else c[k] = r3(v);
+      }
+      out.cover = c;
+    }
+  }
   // --- 人聲大小聲拉平（只影響重新編碼底片；不算 active：時間、剪接都不變）---
   if (edit.level != null) {
     if (typeof edit.level !== 'boolean') err(`level 要是 true（拉平人聲大小聲）或 false，現在是 ${JSON.stringify(edit.level)}`);
@@ -238,7 +257,7 @@ export function timing(edit) {
   const list = [...(edit?.cuts || []).map(([a, b]) => [a, b, 0]), ...(edit?.stretch || []).map((s) => [s.from, s.to, s.len])];
   return list.sort((x, y) => x[0] - y[0]);
 }
-export function timeMap(cuts = [], videoDur = Infinity, stretch = []) {
+export function timeMap(cuts = [], videoDur = Infinity, stretch = [], lead = 0) {
   stretch = stretch || [];
   const T = timing({ cuts, stretch });
   const keep = [];
@@ -247,7 +266,7 @@ export function timeMap(cuts = [], videoDur = Infinity, stretch = []) {
   if (t < videoDur) keep.push([t, videoDur]);
   // 完成影片的每一塊：rough [a, b] 在完成影片從 o 開始、長 len（一般的保留段 len＝b−a；變速段 len＝新錄音的長度；剪掉的不算）
   const segs = [];
-  let acc = 0;
+  let acc = lead;
   for (const [ka, kb] of keep) {
     let x = ka;
     for (const s of stretch) {
@@ -260,7 +279,7 @@ export function timeMap(cuts = [], videoDur = Infinity, stretch = []) {
   }
   const outDur = r3(acc);
   const map = (x) => {
-    let o = x;
+    let o = x + lead;
     for (const [a, b, len] of T) {
       if (x <= a) break;
       const w = b - a;
@@ -300,7 +319,7 @@ export function timeMap(cuts = [], videoDur = Infinity, stretch = []) {
   const stretchOut = segs.filter((s) => s.rate != null).map((s) => [r3(s.o), r3(s.o + s.len), s.rate]);
   const rateAt = (o) => stretchOut.find(([x, y]) => o >= x - 1e-6 && o < y - 1e-6)?.[2] ?? 1;
   return {
-    cuts, stretch, keep, outDur, identity: !cuts.length && !stretch.length, map, joinsOut, stretchOut, rateAt, flow, unflow,
+    cuts, stretch, keep, lead, outDur, identity: !cuts.length && !stretch.length && !lead, map, joinsOut, stretchOut, rateAt, flow, unflow,
     unmapStart: (o) => unmap(o, true), unmapEnd: (o) => unmap(o, false),
   };
 }

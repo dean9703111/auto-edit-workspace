@@ -62,6 +62,13 @@ const EXAMPLES = {
   'x-scroll-brake': { pre: 'xsb', range: [561, 563], noIcon: true }, 'x-prompt-tree': { pre: 'xptr', range: [571, 575] },
   // 036 截圖欄位（type shot）：回顧牆、截圖接力（沒有圖示）、前後拉桿（沒有圖示）
   'x-recap': { pre: 'xrcp', range: [581, 585], card: 'xrcp-title' }, 'x-relay': { pre: 'xrl', range: [591, 595], noIcon: true }, 'x-slider': { pre: 'xsl', range: [601, 603], noIcon: true },
+  // 127 從 PPA 內容設計動畫收成的通用模板（圖片欄位 pic；全畫面的內容都在舞台 #前綴-stage 裡）
+  'x-side-cards': { pre: 'xsd', range: [611, 619], noIcon: true, overlay: true }, 'x-side-list': { pre: 'xsdl', range: [621, 629], noIcon: true, overlay: true },
+  'x-compare-cards': { pre: 'xcc', range: [631, 639], noIcon: true, card: 'xcc-stage' }, 'x-steps': { pre: 'xstep', range: [641, 649], noIcon: true, card: 'xstep-stage' },
+  'x-pipeline': { pre: 'xpl', range: [651, 659], noIcon: true, card: 'xpl-stage' }, 'x-cards-row': { pre: 'xcr', range: [661, 669], noIcon: true, card: 'xcr-stage' },
+  'x-list-demo': { pre: 'xld', range: [671, 679], noIcon: true, card: 'xld-stage' }, 'x-prompt-sheet': { pre: 'xps', range: [681, 689], noIcon: true, card: 'xps-stage' },
+  'x-hub': { pre: 'xhub', range: [691, 699], noIcon: true, card: 'xhub-stage' }, 'x-grid-count': { pre: 'xgc', range: [701, 709], noIcon: true, card: 'xgc-stage' },
+  'x-table-marks': { pre: 'xtm', range: [711, 719], noIcon: true, card: 'xtm-stage' },
 };
 const COUNT = Object.keys(EXAMPLES).length;
 process.env.AUTO_EDIT_MATTE = 'box';   // 人物去背：測試不下載、不跑模型（lib/matte.mjs 的 boxRemove）
@@ -208,7 +215,9 @@ for (const [id, { pre, range, card, noIcon, overlay, one }] of Object.entries(EX
 
   test(`${id}：只用 token 顏色、不寫字型、座標整數 px、字級 ≥ 38`, () => {
     const css = p.css.replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.doesNotMatch(css + p.body, /#[0-9a-fA-F]{3,8}\b(?![\w-])(?=[\s;,)"'])/, '有寫死的色碼');
+    // 127：圖片欄位放官方標誌時，svg 填的是品牌色（shared/logos/ai/colors.json，標誌不改色）→ 不算寫死的色碼
+    const body = p.body.replace(/<span[^>]*\bdata-pic="logo"[^>]*>[\s\S]*?<\/span>/g, '');
+    assert.doesNotMatch(css + body, /#[0-9a-fA-F]{3,8}\b(?![\w-])(?=[\s;,)"'])/, '有寫死的色碼');
     assert.doesNotMatch(css, /\brgba?\(|\bhsla?\(/);
     assert.doesNotMatch(css, /:\s*(white|black|red|yellow|blue|green)\b/i);
     assert.doesNotMatch(p.body, /style="[^"]*(color|background)/);

@@ -1,0 +1,134 @@
+{
+  "template": "x-list-demo",
+  "prefix": "xld",
+  "beat": "D",
+  "layout": "fullscreen",
+  "portraitMax": {
+    "items.text": 7
+  },
+  "when": "在講某個角色或某樣東西的幾件事（2–4 項，一項一個詞，每項可以標好壞、有沒有）：左邊是主角的大圖＋一句大字，右邊清單卡先有空格子，講到哪一列才填字、列尾蓋勾或叉",
+  "slots": {
+    "pic": {
+      "label": "主視覺的圖（這張清單在講誰）：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+      "type": "pic",
+      "required": true
+    },
+    "caption": {
+      "label": "圖下面的一句大字（這張清單在講誰、講什麼）",
+      "type": "text",
+      "max": 6,
+      "required": true
+    },
+    "title": {
+      "label": "清單卡的標題",
+      "type": "text",
+      "max": 8,
+      "required": true
+    },
+    "items": {
+      "label": "清單的列（2–4 列，照講的順序）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 4,
+      "required": true,
+      "item": {
+        "text": {
+          "label": "這一列的字（用字幕原詞）",
+          "type": "text",
+          "max": 8,
+          "required": true
+        },
+        "mark": {
+          "label": "列尾的狀態（選填）：good＝綠勾、bad＝紅叉；不寫＝不標",
+          "type": "enum",
+          "options": [
+            "good",
+            "bad"
+          ]
+        },
+        "at": {
+          "label": "講到這一項的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    }
+  },
+  "sample": {
+    "pic": "robot",
+    "caption": "AI 助理",
+    "title": "開完會之後",
+    "items": [
+      {
+        "text": "整理重點",
+        "mark": "good",
+        "at": "#671@重點"
+      },
+      {
+        "text": "列出待辦",
+        "mark": "good",
+        "at": "#672@待辦"
+      },
+      {
+        "text": "寄給同事",
+        "mark": "good",
+        "at": "#673@寄給"
+      },
+      {
+        "text": "替你決定",
+        "mark": "bad",
+        "at": "#674@決定"
+      }
+    ]
+  },
+  "sampleMin": {
+    "pic": "notes",
+    "caption": "週報",
+    "title": "這週的進度",
+    "items": [
+      {
+        "text": "提案寫完了",
+        "at": "#671@重點"
+      },
+      {
+        "text": "等客戶回覆",
+        "at": "#672@待辦"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "主視覺：圖＋大字「{caption}」；清單卡：標題「{title}」＋{n} 列空格子",
+      "moves": "開場；＋0.5 彈出（清單卡）",
+      "focus": "主視覺"
+    },
+    {
+      "each": "items",
+      "to": 1,
+      "beat": 1,
+      "at": "`{at}`",
+      "show": "第 {n} 列填上「{text}」，有標狀態的列尾蓋上勾或叉",
+      "moves": "逐字上浮（第 {n} 列的字）；＋0.5 彈出（列尾的狀態）",
+      "focus": "第 {n} 列"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "beat": 2,
+      "at": "`{at}`",
+      "show": "第 {n} 列填上「{text}」，有標狀態的列尾蓋上勾或叉；前一列壓暗",
+      "moves": "逐字上浮（第 {n} 列的字）；退焦（前一列）；＋0.5 彈出（列尾的狀態）",
+      "focus": "第 {n} 列"
+    },
+    {
+      "beat": "收",
+      "at": "`{last.at}`＋1.6",
+      "show": "每一列都亮回來",
+      "moves": "回均衡",
+      "focus": "整張清單"
+    }
+  ]
+}

@@ -51,15 +51,33 @@ export function normEdit(e) {
     sfxAdjust: (Array.isArray(e.sfxAdjust) ? e.sfxAdjust : []).filter((a) => a && typeof a.id === 'string' && a.id)
       .reduce((list, a) => setAdj({ sfxAdjust: list }, a.id, a).sfxAdjust, []),
     level: e.level === true,   // 人聲大小聲拉平（存檔時關著就不寫）
+    ...(e.cover && typeof e.cover === 'object' ? { cover: coverOf(e.cover) } : {}),   // 126 片頭封面停幾秒、漸隱幾秒（這一集有封面才有這個鍵，app.js withCover）
     // 補錄台套用時寫的變速段（剪輯台不改；存檔時伺服器照檔案裡原本的留）
     ...(Array.isArray(e.stretch) && e.stretch.length ? { stretch: e.stretch.filter((s) => s && typeof s.from === 'number' && typeof s.to === 'number' && typeof s.len === 'number' && s.to > s.from && s.len > 0) } : {}),
   };
 }
 // 時間換算用的清單：cuts（[a, b]）＋變速段（[a, b, len]），照起點排
+// 126 片頭封面：rough.mp4 前面多 lead 秒（清單的 lead）。封面那幾秒的 rough 秒數是負的（−lead～0），outOf／roughOf 照樣來回換
 export function timing(edit) {
-  const st = edit?.stretch;
-  if (!st?.length) return edit?.cuts || [];
-  return [...(edit.cuts || []), ...st.map((s) => [s.from, s.to, s.len])].sort((x, y) => x[0] - y[0]);
+  const st = edit?.stretch, lead = leadOf(edit);
+  if (!st?.length && !lead) return edit?.cuts || [];
+  const list = [...(edit.cuts || []), ...(st || []).map((s) => [s.from, s.to, s.len])].sort((x, y) => x[0] - y[0]);
+  if (lead) list.lead = lead;
+  return list;
+}
+// 片頭封面的預設與可調範圍：和 lib/edit.mjs 的 COVER 同一組數字（頁面不能載那一支；dev/tests/cover-open.test.mjs 會比）
+export const COVER = { hold: 2.5, fade: 0.3, holdRange: [0.5, 10], fadeRange: [0, 2] };
+export const coverOf = (c) => ({
+  hold: r3(clamp(typeof c?.hold === 'number' && Number.isFinite(c.hold) ? c.hold : COVER.hold, ...COVER.holdRange)),
+  fade: r3(clamp(typeof c?.fade === 'number' && Number.isFinite(c.fade) ? c.fade : COVER.fade, ...COVER.fadeRange)),
+});
+export const leadOf = (edit) => (edit?.cover ? r3(Math.round((edit.cover.hold + edit.cover.fade) * TC_FPS) / TC_FPS) : 0);
+// 封面在完成影片第 o 秒的透明度（1＝全蓋、0＝看不到）：和 lib/cover-open.mjs 的 sine.inOut 一樣
+export function coverAt(o, edit) {
+  const lead = leadOf(edit);
+  if (!lead || o >= lead) return 0;
+  const f = edit.cover.fade, p = f > 0 ? (o - (lead - f)) / f : 0;
+  return p <= 0 ? 1 : 0.5 + Math.cos(Math.PI * p) / 2;
 }
 
 // 自己加的音效（edit.sfx，050）：{ at（rough.mp4 秒數，那一刻聽到）, sound, db?, trimIn?, trimOut? }；db 0＝預設音量、不裁＝0，都不寫
@@ -109,7 +127,7 @@ export const cutTotal = (cuts) => cuts.reduce((s, [a, b]) => s + (b - a), 0);
 
 // rough → 完成影片（cuts 可以是 timing(edit)：[a, b, len] 的變速段照比例）
 export function outOf(t, cuts) {
-  let o = t;
+  let o = t + (cuts.lead || 0);
   for (const [a, b, len = 0] of cuts) {
     if (t <= a) break;
     const w = b - a;
@@ -119,6 +137,7 @@ export function outOf(t, cuts) {
 }
 // 完成影片 → rough（落在剪接處時回傳剪掉範圍的終點；落在變速段裡的照比例）
 export function roughOf(o, cuts) {
+  o -= cuts.lead || 0;   // 126 片頭封面那幾秒算出來是負的
   let r = o;   // 目前假設的 rough 秒數（＝o 加上前面剪掉、減掉前面拉長的）
   for (const [a, b, len = 0] of cuts) {
     if (r < a - 1e-6) break;
@@ -197,9 +216,9 @@ export function cleanJoins(edit, cutpoints, dur = null) {
 
 // 某個完成影片時間點的效果：黑色遮罩、聲音包絡、放大倍率
 export function effectsAt(o, ctx) {
-  const { edit, outDur, joinOuts } = ctx;
+  const { edit, outDur, joinOuts } = ctx, o0 = o - leadOf(edit);   // 126 有片頭封面：從封面結束開始淡入
   let black = 0, audio = 1, scale = 1;
-  if (edit.fadeIn > 0 && o < edit.fadeIn) { const a = 1 - Math.max(0, o) / edit.fadeIn; black = Math.max(black, a); audio = Math.min(audio, 1 - a); }
+  if (edit.fadeIn > 0 && o0 < edit.fadeIn) { const a = 1 - Math.max(0, o0) / edit.fadeIn; black = Math.max(black, a); audio = Math.min(audio, 1 - a); }
   if (edit.fadeOut > 0 && o > outDur - edit.fadeOut) { const a = clamp((o - (outDur - edit.fadeOut)) / edit.fadeOut, 0, 1); black = Math.max(black, a); audio = Math.min(audio, 1 - a); }
   for (let i = 0; i < joinOuts.length; i++) {
     const j = joinOuts[i];
@@ -214,7 +233,7 @@ export function effectsAt(o, ctx) {
 
 // 把剪接點換成完成影片時間（effectsAt 用）：每個 join 記住下一個剪接點在哪（punch 放大到那裡結束）
 export function joinOutTimes(edit, points, outDur) {
-  const outs = points.map((p) => ({ p, o: outOf(p.at, edit.cuts) }));
+  const T = timing(edit), outs = points.map((p) => ({ p, o: outOf(p.at, T) }));
   const res = [];
   outs.forEach(({ p, o }, i) => {
     const j = joinFor(edit, p);

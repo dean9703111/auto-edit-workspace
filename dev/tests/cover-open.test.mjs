@@ -1,10 +1,12 @@
-// 影片開頭的封面（125）：一支影片只有一張生效、上傳與拿掉不刪使用者的檔、主合成只疊開頭一秒、換封面只重畫開頭、封面台的面板。
+// 影片開頭的封面（125、126）：一支影片只有一張生效、上傳與拿掉不刪使用者的檔、封面台的面板；
+// 126 封面插在影片前面（停幾秒＋漸隱，沒有聲音），字幕、動畫、章節、驗收、剪輯台的時間都往後移；剪映素材不放；沒有封面的影片輸出一字不差
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { TEMPLATE, imp, missingTools, needs, tmpDir } from './helpers.mjs';
+import { TEMPLATE, imp, lib, makeSrt, missingTools, needs, tmpDir } from './helpers.mjs';
 
 const O = await imp('lib/cover-open.mjs');
 const CV = await imp('lib/cover.mjs');
@@ -78,29 +80,146 @@ test('125 備圖：做成和畫布一樣大；比例合就不提醒，不合 ⚠
   assert.throws(() => O.prepareOpenCover(O.openCover(p), out, { W: 1920, H: 1080 }));
 });
 
-const VD = 44;
-const opts = (cover) => ({ items: [], videoDur: VD, captions: { compId: 'captions', file: 'compositions/captions.html' }, pip: { crop: null, style: {} }, cover });
-const cover = (key) => ({ file: '/x.jpg', out: `assets/brand/cover-1920x1080-${key}.jpg` });
+// ---------- 126 插在影片前面 ----------
+const { resolvePlan, jsonItems, formatReport } = await imp('lib/plan.mjs');
+const { normalizeEdit, timeMap, COVER, leadOf } = await imp('lib/edit.mjs');
+const { buildCaptions } = await imp('lib/captions.mjs');
+const { parseSrt } = await imp('lib/srt.mjs');
+const { capcutParts } = await imp('build.mjs');
+const QC = await imp('qc.mjs');
+const M = await imp('editor/model.mjs');
+const W = await imp('editor/server/write.mjs');
+const L = await lib();
+const VD = 44, LEAD = 2.8, cues = parseSrt(makeSrt({ n: 12 }));
+const SCENES = [
+  { id: 's01', scene: 'concept', from: '#2', to: '#3e', sfx: 'ding', slots: { text: '一般字卡' } },
+  { id: 's02', scene: 'fs-list', from: '#6', to: '#7e', slots: { title: '清單', items: ['一', '二', '三'] } },
+];
+const run = (edit, cover = true, scenes = SCENES) => resolvePlan({ plan: { version: 1, speakerBox: [700, 200, 1220, 1000], ...(edit !== undefined ? { edit } : {}), scenes }, cues, videoDur: VD, lib: L, outDir: os.tmpdir(), cover });
+const pictureOf = (key) => ({ file: '/x.jpg', out: `assets/brand/cover-1920x1080-${key}.jpg` });
+const mainOpts = (res, key) => ({ items: res.items, videoDur: res.outDur, captions: { compId: 'captions', file: 'compositions/captions.html' }, pip: res.globals.pip, sideShift: res.globals.sideShift, footage: res.footage, editFx: res.editFx, cover: key ? { ...pictureOf(key), ...res.edit.cover, lead: res.tm.lead } : null });
+const main = (res, key, test = null) => buildMain({ ...mainOpts(res, key), test });
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.02, `${msg ?? ''} ${a} ≠ ${b}`);
 
-test('125 主合成：0:00 就在、蓋過字幕、一秒內淡完、片長不變；沒有封面和以前一字不差；剪映素材不放', () => {
-  const plain = buildMain(opts(undefined));
-  assert.equal(buildMain(opts(null)).html, plain.html);
-  const { html, duration } = buildMain(opts(cover('aaaaaaaaaa')));
-  assert.equal(duration, plain.duration);
-  assert.match(html, /<div id="cover-open" class="clip" data-layout-ignore data-start="0" data-duration="1" [^>]*z-index:90;[^>]*><img src="assets\/brand\/cover-1920x1080-aaaaaaaaaa\.jpg"/);
-  assert.ok(html.includes("tl.fromTo('#cover-open', { opacity: 1 }, { opacity: 0, duration: 0.4, ease: 'sine.inOut' }, 0.6);"));
-  assert.ok(!buildMain({ ...opts(cover('aaaaaaaaaa')), test: { t0: 0, len: VD }, cut: { kind: 'main' } }).html.includes('cover-open'));
-  assert.match(buildMain({ ...opts(cover('aaaaaaaaaa')), test: { t0: 0, len: 4 } }).html, /<img src="\.\.\/assets\/brand\/cover-/, '測試片段也有');
-  assert.ok(!buildMain({ ...opts(cover('aaaaaaaaaa')), test: { t0: 1, len: 4 } }).html.includes('cover-open'), '過了開頭的測試片段沒有');
+test('126 沒有封面：寫了 edit.cover 也不留，主合成和沒寫時一字不差', () => {
+  const a = run(undefined, false), b = run({ cover: { hold: 4, fade: 1 } }, false);
+  assert.deepEqual([a.errors, b.errors, a.tm.lead, b.tm.lead, a.outDur, b.outDur], [[], [], 0, 0, VD, VD]);
+  assert.equal(main(b).html, main(a).html);
+  assert.ok(!main(a).html.includes('cover-'));
 });
 
-test('125 加上、換掉、拿掉封面：增量輸出只重畫開頭一秒，聲音不重混', () => {
-  const state = (key) => ({ v: 1, quality: 'looks', fps: 30, hf: 'x', index: buildMain(opts(key ? cover(key) : null)).html, captions: null, sigs: { 'assets/brand/cover-1920x1080-aaaaaaaaaa.jpg': '1', ...(key === 'bbbbbbbbbb' ? { 'assets/brand/cover-1920x1080-bbbbbbbbbb.jpg': '2' } : {}) } });
-  const none = { ...state(null), sigs: {} };
-  for (const [a, b] of [[none, state('aaaaaaaaaa')], [state('aaaaaaaaaa'), state('bbbbbbbbbb')], [state('aaaaaaaaaa'), state(null)]]) {
-    const d = diffStates(a, b);
-    assert.deepEqual([d.full, d.ranges, d.audio], [null, [[0, 1]], false]);
+test('126 有封面：預設停 2.5 秒＋漸隱 0.3 秒；影片、字幕、動畫、音效整個往後 2.8 秒，底下是講者第一格、沒有聲音', () => {
+  const a = run(undefined, false), b = run();
+  assert.deepEqual(b.errors, []);
+  assert.deepEqual([b.edit.cover, b.tm.lead, b.outDur], [{ hold: 2.5, fade: 0.3 }, LEAD, VD + LEAD]);
+  for (const it of a.items) {
+    const x = b.items.find((y) => y.id === it.id);
+    near(x.start, it.start + LEAD, `${it.id} 起點`); near(x.end, it.end + LEAD, `${it.id} 終點`);
+    if (it.sfx) near(x.sfx.at, it.sfx.at + LEAD, `${it.id} 音效`);
   }
+  b.cuesOut.forEach((c, i) => near(c.spans?.[0]?.[0] ?? c.start, (a.cuesOut[i].spans?.[0]?.[0] ?? a.cuesOut[i].start) + LEAD, `#${i + 1}`));
+  // 檢查報告給剪輯台的時間照舊是 rough 秒數
+  assert.deepEqual(jsonItems(b).map((x) => [x.id, x.start, x.end]), jsonItems(a).map((x) => [x.id, x.start, x.end]));
+  const { html, duration } = main(b, 'aaaaaaaaaa');
+  assert.equal(duration, VD + LEAD);
+  assert.match(html, /<video id="rough" src="assets\/rough\.mp4" data-start="2\.8" data-duration="44" data-media-start="0"/);
+  assert.deepEqual(b.holds.map((h) => [h.id, h.at, h.s, h.e]), [['cover-open', 0, 0, LEAD]], '封面漸隱時露出的是講者的第一格');
+  assert.match(html, /<div id="cover-open" class="clip" data-layout-ignore data-start="0" data-duration="2\.8" [^>]*z-index:90;/);
+  assert.ok(html.includes("tl.fromTo('#cover-open', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'sine.inOut' }, 2.5);"));
+  assert.doesNotMatch(html.slice(0, html.indexOf('<script>')).replace(/<video id="rough"[\s\S]*$/, ''), /data-has-audio="true"/, '封面那幾秒沒有任何出聲的元素');
+  assert.match(formatReport(b), /片頭封面 2\.8s（停 2\.5s、漸隱 0\.3s）/);
+});
+
+test('126 秒數可調、可以不漸隱；超出範圍擋下並說怎麼寫；淡入從封面結束開始', () => {
+  const b = run({ cover: { hold: 4, fade: 0 }, fadeIn: 1 });
+  assert.deepEqual([b.errors, b.tm.lead, b.outDur], [[], 4, VD + 4]);
+  const html = main(b, 'aaaaaaaaaa').html;
+  assert.ok(!html.includes("fromTo('#cover-open'"), '不漸隱＝直接切');
+  assert.match(html, /id="cover-open"[^>]* data-duration="4"/);
+  assert.equal(b.editFx.start, 4);
+  for (const cover of [{ hold: 0.1 }, { hold: 20 }, { fade: 3 }, { hold: '2' }, 5]) {
+    const { errors } = normalizeEdit({ cover }, { videoDur: VD });
+    assert.equal(errors.length, 1, JSON.stringify(cover)); assert.match(errors[0], /edit\.cover/);
+  }
+});
+
+test('126 和剪接一起：片頭剪掉、中間剪掉都先放封面；來回換算對得上；測試片段也照新的時間', () => {
+  const cuts = [[0, 0.5], [20, 21]], b = run({ cuts });
+  assert.deepEqual(b.errors, []);
+  near(b.outDur, VD - 1.5 + LEAD);
+  const tm = timeMap(cuts, VD, [], LEAD);
+  for (const t of [0.5, 5, 19.9, 22, 43]) near(tm.unmapStart(tm.map(t)), t, '來回');
+  near(tm.map(0.5), LEAD); near(tm.map(21), 19.5 + LEAD);
+  const html = main(b, 'aaaaaaaaaa').html;
+  assert.match(html, /<video id="rough" [^>]*data-start="2\.8" data-duration="19\.5" data-media-start="0\.5"/);
+  assert.match(main(b, 'aaaaaaaaaa', { t0: 0, len: 4 }).html, /<img src="\.\.\/assets\/brand\/cover-/, '開頭的測試片段有封面');
+  assert.ok(!main(b, 'aaaaaaaaaa', { t0: 3, len: 4 }).html.includes('id="cover-open"'), '過了封面的測試片段沒有');
+});
+
+test('126 剪映素材不放封面：主軌、每一段、字幕的時間都和沒有封面時一樣', () => {
+  const parts = (res, key) => capcutParts(res, { mainOpts: mainOpts(res, key), outDur: res.outDur, captions: buildCaptions(res.cuesOut, { duration: res.outDur }), format: 'landscape' });
+  const a = run(undefined, false), b = run(), A = parts(a, null), B = parts(b, 'aaaaaaaaaa');
+  assert.equal(B.main.duration, A.main.duration);
+  assert.equal(B.srt, A.srt);
+  assert.deepEqual(B.segs.map((s) => [s.id, s.start, s.end]), A.segs.map((s) => [s.id, s.start, s.end]));
+  for (const c of B.comps) assert.ok(!c.html.includes('id="cover-open"') && !c.html.includes('hold-cover-open'), c.file);
+});
+
+test('126 換封面圖：增量輸出只重畫封面那幾秒，聲音不重混', () => {
+  const res = run(), state = (key) => ({ v: 1, quality: 'looks', fps: 30, hf: 'x', index: main(res, key).html, captions: null, sigs: { 'assets/brand/cover-1920x1080-aaaaaaaaaa.jpg': '1', ...(key === 'bbbbbbbbbb' ? { 'assets/brand/cover-1920x1080-bbbbbbbbbb.jpg': '2' } : {}) } });
+  const d = diffStates(state('aaaaaaaaaa'), state('bbbbbbbbbb'));
+  assert.deepEqual([d.full, d.ranges, d.audio], [null, [[0, LEAD]], false]);
+});
+
+test('126 驗收：完成影片秒數換回 rough 要扣掉封面；封面那幾秒靜止、沒聲音不算問題', () => {
+  const edit = { cuts: [[20, 21]], cover: { hold: 3.2, fade: 0.3 } }, T = QC.timingOf(edit);
+  near(QC.finalToRough(1, T), 0); near(QC.finalToRough(3.5 + 10, T), 10); near(QC.finalToRough(3.5 + 25, T), 26);
+  const facts = { expected: 46.5, items: [{ id: 'a', start: 0, end: 44, opaque: false }], cuts: T, freezes: [[0, 3.3]], silences: [[0, 3.5]], blacks: [], duration: 46.5 };
+  assert.equal(QC.freezeIssues(facts.freezes, facts.items, T, 3, [[0, 3.65]]).length, 0);
+});
+
+test('126 剪輯台：常數和 build 同一組；封面那幾秒是負的 rough 秒數，來回對得上、和 build 的換算一致；漸隱曲線', () => {
+  assert.deepEqual(M.COVER, COVER);
+  for (const cover of [{ hold: 2.5, fade: 0.3 }, { hold: 3.33, fade: 0 }, { hold: 0.5, fade: 2 }]) assert.equal(M.leadOf({ cover }), leadOf({ cover }));
+  const edit = { cuts: [[0, 0.5], [20, 21]], stretch: [{ from: 30, to: 32, len: 3 }], cover: { hold: 2.5, fade: 0.3 } }, T = M.timing(edit), tm = timeMap(edit.cuts, VD, edit.stretch, LEAD);
+  assert.equal(edit.cuts.lead, undefined, '不能改到 edit.cuts 本身');
+  for (const t of [0.5, 5, 22, 29, 33, 43]) { near(M.outOf(t, T), tm.map(t), `outOf ${t}`); near(M.roughOf(M.outOf(t, T), T), t, `roughOf ${t}`); }
+  for (const o of [0, 1, 2.7]) { near(M.roughOf(o, T), o - LEAD, '封面裡'); near(M.outOf(M.roughOf(o, T), T), o); }
+  assert.equal(M.timing({ cuts: edit.cuts }), edit.cuts, '沒有封面：和以前同一個陣列');
+  assert.deepEqual([M.coverAt(0, edit), M.coverAt(2.5, edit), M.coverAt(2.8, edit), M.coverAt(9, edit), M.coverAt(0, { cuts: [] })], [1, 1, 0, 0, 0]);
+  near(M.coverAt(2.65, edit), 0.5);
+  assert.deepEqual(M.normEdit({}).cover, undefined);
+  assert.deepEqual(M.normEdit({ cover: { hold: 99 } }).cover, { hold: 10, fade: 0.3 });
+});
+
+test('126 存檔：和預設一樣就不寫；超出範圍整筆退回', () => {
+  const save = (cover) => W.sanitizeEdit({ cuts: [], cover }, { videoDur: VD });
+  assert.equal(save({ hold: 2.5, fade: 0.3 }).edit?.cover, undefined);
+  assert.deepEqual(save({ hold: 4, fade: 0 }).edit.cover, { hold: 4, fade: 0 });
+  assert.match(save({ hold: 40, fade: 0 }).errors.join(), /edit\.cover/);
+});
+
+test('126 命令列也能調：--set edit.cover.hold／fade 只動那個鍵；--unset 回到預設、不留空殼', async (t) => {
+  const { setPlan, unsetPlan } = await imp('lib/plan-set.mjs');
+  const p = project(t, { 'work/hyperframes/plan.json': JSON.stringify({ version: 1, edit: { cuts: [[1, 2]] }, scenes: [] }) }), read = () => JSON.parse(fs.readFileSync(path.join(p, 'work/hyperframes/plan.json'), 'utf8'));
+  setPlan(p, { 'edit.cover.hold': '4', 'edit.cover.fade': '0' });
+  assert.deepEqual(read().edit, { cuts: [[1, 2]], cover: { hold: 4, fade: 0 } });
+  assert.throws(() => setPlan(p, { 'edit.cover.hold': '99' }), /0\.5–10/);
+  unsetPlan(p, ['edit.cover.hold', 'edit.cover.fade']);
+  assert.deepEqual(read().edit, { cuts: [[1, 2]] });
+});
+
+test('126 補錄台拿完成影片當畫面：知道前面有幾秒封面才用；改過封面還沒輸出就不用', (t) => {
+  const p = project(t, { 'assets/cover/a.png': 'x', 'output/final.mp4': 'v' }), out = path.join(p, 'work/hyperframes');
+  assert.equal(O.finalLead(p, out), null, '還沒 build 過');
+  O.writeOpenInfo(out, { file: path.join(p, 'assets/cover/a.png'), lead: LEAD });
+  const f = path.join(p, 'output/final.mp4'), later = new Date(Date.now() + 5000), old = new Date(Date.now() - 60000);
+  fs.utimesSync(f, later, later);
+  assert.equal(O.finalLead(p, out), LEAD);
+  fs.utimesSync(f, old, old);
+  assert.equal(O.finalLead(p, out), null, '輸出之後又改過封面');
+  assert.equal(O.finalLead(project(t, { 'output/final.mp4': 'v' }), out.replace(p, '/nope')), 0, '沒有封面');
+  assert.equal(O.coverLead(p, {}), LEAD); assert.equal(O.coverLead(p, { edit: { cover: { hold: 5 } } }), 5.3);
 });
 
 test('125 素材清單不看封面：剪乾淨之後換封面，不會被說成「素材被改過」', (t) => {

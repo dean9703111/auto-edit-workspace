@@ -22,14 +22,14 @@ import { r3 } from '../../lib/time.mjs';
 import { BED } from '../../lib/music.mjs';
 import { ENDING_MOTIONS, ENDING_MOTION } from '../../lib/ending.mjs';
 import { QUOTE, QUOTE_KEYS, QUOTE_SIZE, quoteGap, quoteLineSpacing } from '../ending-layout.mjs';
-import { SFX_ADJUST_ID, SFX_ADJUST_KEYS, SFX_TRIM_MAX, SFX_SHIFT_MAX, SFX_MIN_LEN } from '../../lib/edit.mjs';
+import { SFX_ADJUST_ID, SFX_ADJUST_KEYS, SFX_TRIM_MAX, SFX_SHIFT_MAX, SFX_MIN_LEN, COVER } from '../../lib/edit.mjs';
 
 export { visibleLen, richPlain };
 
 export const LIMITS = Object.freeze({
   volume: [-60, 12], fade: [0, 10], dipDur: [0.05, 2], speed: [0.5, 4], minMedia: 1, capMax: 18,
   joinTypes: ['none', 'dip', 'punch'], enterExit: ['cut', 'fade', 'slide', 'zoom', 'whip'],
-  editKeys: ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch'], volumeKeys: ['voice', 'sfx', 'media'],   // stretch：補錄台套用時寫的變速段，剪輯台送來的不看（照檔案裡原本的留）
+  editKeys: ['cuts', 'fadeIn', 'fadeOut', 'volume', 'gains', 'joins', 'sfx', 'sfxAdjust', 'level', 'stretch', 'cover'], volumeKeys: ['voice', 'sfx', 'media'],   // stretch：補錄台套用時寫的變速段，剪輯台送來的不看（照檔案裡原本的留）
   joinKeys: ['at', 'type', 'dur'], gainKeys: ['from', 'to', 'db'], sfxKeys: ['at', 'sound', 'db', 'trimIn', 'trimOut'], adjustKeys: SFX_ADJUST_KEYS,
   segCommon: ['sfxVolume', 'sfx'], segMedia: ['enter', 'exit', 'volume', 'from', 'to', 'in', 'out', 'speed', 'hold', 'retime', 'anchor'], segScene: ['slots'], segFx: ['vars'],
   bodyKeys: ['base', 'edit', 'media', 'segments', 'srt', 'look', 'theme', 'captionStyle', 'captionMarks', 'frame', 'bed', 'ending'],
@@ -171,6 +171,13 @@ export function sanitizeEdit(edit, { videoDur = null, schema = null, keepSounds 
   if (edit.level != null) {
     if (typeof edit.level !== 'boolean') errors.push(`edit.level 要是 true 或 false（拉平人聲大小聲），現在是 ${JSON.stringify(edit.level)}`);
     else if (edit.level) out.level = true;
+  }
+  // 126 片頭封面停幾秒、漸隱幾秒（和預設一樣就不寫）
+  if (edit.cover != null) {
+    const c = isObj(edit.cover) ? { hold: edit.cover.hold ?? COVER.hold, fade: edit.cover.fade ?? COVER.fade } : {};
+    const bad = (v, [a, b]) => !isNum(v) || v < a || v > b;
+    if (bad(c.hold, COVER.holdRange) || bad(c.fade, COVER.fadeRange)) errors.push(`edit.cover 要是 { "hold": ${COVER.holdRange.join('–')} 秒, "fade": ${COVER.fadeRange.join('–')} 秒 }（封面停幾秒、漸隱幾秒），現在是 ${JSON.stringify(edit.cover)}`);
+    else if (c.hold !== COVER.hold || c.fade !== COVER.fade) out.cover = { hold: r2(c.hold), fade: r2(c.fade) };
   }
   return { edit: out, errors };
 }

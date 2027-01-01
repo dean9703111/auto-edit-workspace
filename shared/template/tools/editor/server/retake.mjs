@@ -21,18 +21,20 @@ import { applySave, writeSrt, parseSrtBlocks } from './write.mjs';
 import { probeDuration } from '../../lib/ff.mjs';
 import { readCheck, MODEL } from '../../lib/voicecheck.mjs';
 import { captionMax } from '../../lib/rough/align.mjs';
+import { finalLead } from '../../lib/cover-open.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const durOf = (ctx) => { try { return ctx.P && fs.existsSync(ctx.P.video) ? probeDuration(ctx.P.video) : null; } catch { return null; } };
 
-// 補錄台的畫面：只有聲音的段落底片是黑的，完成影片比較看得出在講哪裡。完成影片的時間和 rough.mp4 一樣（沒有 edit.cuts）才用它
+// 補錄台的畫面：只有聲音的段落底片是黑的，完成影片比較看得出在講哪裡。完成影片的時間和 rough.mp4 一樣（沒有 edit.cuts）才用它；有片頭封面的差 at 秒（126）
 export function retakePicture(ctx, fallback) {
   const P = ctx.P, fin = path.join(P.project, 'output', 'final.mp4');
   let cuts = [];
   try { cuts = JSON.parse(fs.readFileSync(P.plan, 'utf8')).edit?.cuts || []; } catch { cuts = []; }
-  if (!cuts.length && fs.existsSync(fin)) return { file: fin, kind: '完成影片' };
-  return fallback ? { file: fallback, kind: '初剪' } : null;
+  const at = !cuts.length && fs.existsSync(fin) ? finalLead(P.project, P.out) : null;
+  if (at != null) return { file: fin, kind: '完成影片', at };
+  return fallback ? { file: fallback, kind: '初剪', at: 0 } : null;
 }
 export function retakeState(ctx) {
   const P = ctx.P, name = path.basename(P.project);
@@ -41,7 +43,7 @@ export function retakeState(ctx) {
   const { items, check, speed } = listItems(P);
   return {
     ready: true, project: name, items, check, speed, summary: summary(P), capMax: (() => { try { return captionMax(P, null, () => {}); } catch { return 18; } })(),
-    duration: durOf(ctx), video: '/retake/video', picture: retakePicture(ctx, ctx.P.video)?.kind ?? null, limits: { maxTempo: RT.maxTempo, maxTakeSec: RT.maxTakeSec },
+    duration: durOf(ctx), video: '/retake/video', picture: retakePicture(ctx, ctx.P.video)?.kind ?? null, pictureAt: retakePicture(ctx, ctx.P.video)?.at ?? 0, limits: { maxTempo: RT.maxTempo, maxTakeSec: RT.maxTakeSec },
     hasCheck: !!readCheck(P.project),
     hint: readCheck(P.project) ? null : `這一集還沒檢查聲音：跟 AI 說「檢查聲音」（約 ${Math.max(2, Math.ceil((durOf(ctx) ?? 0) / 60 * 0.3))} 分鐘），找到的會列在這裡。也可以在剪輯台選字幕按「補錄」。`,
     job: retakeJobState(ctx), canUndo: !!(readState(P.project).batches || []).length,

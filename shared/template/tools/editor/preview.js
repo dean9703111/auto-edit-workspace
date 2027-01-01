@@ -6,11 +6,12 @@
 //                  背景音樂播上一次 build 混好的 wav（057：跟著完成影片時間走，音量只補滑桿和做進 wav 的差）；
 //                  片尾（076）：片尾配樂和背景音樂一樣播上一次 build 烤好的那一段；影片播完接著走片尾卡那幾秒（rough.mp4 沒有這段，用自己的時鐘），
 //                  畫面放片尾卡的示意（黑底、圖、金句照實際的時間淡入、打字、淡出），片尾配樂繼續播到結束；
+//                  片頭封面（126）：影片前面那幾秒也用自己的時鐘，放封面圖、照設定漸隱，走完接著播影片；
 //                  全部聲音最後經過 AnalyserNode 給音量表
 //   PlayerPreview  用 HyperFrames 的 <hyperframes-player> 播 work/hyperframes/index.html（上一次 build 的完整完成影片；時間是完成影片時間）；
 //                  058 聲音的滑桿（人聲、音效、素材原聲、背景音樂、範圍音量、各段音量）直接改播放器裡每個出聲元素的 data-volume，馬上聽得到
 // 兩者對外都用 rough.mp4 的秒數（app.t）。
-import { clamp, cutIndexAt, outOf, roughOf, timing, effectsAt, dbToGain, gainAt, MEDIA_TRANS } from './model.mjs';
+import { clamp, cutIndexAt, outOf, roughOf, timing, leadOf, coverAt, effectsAt, dbToGain, gainAt, MEDIA_TRANS } from './model.mjs';
 import { CAP_VARS, markWords } from '/lib/caption-style.mjs';
 import { cjkSpace } from './text.mjs';
 import { soundKind, liveScale } from './live-sound.mjs';
@@ -26,6 +27,8 @@ export class SimPreview {
     this.outro = null;            // 076 片尾配樂：同上
     this.endT = null;             // 076 播放頭在片尾卡的第幾秒（null＝還在影片裡）
     this.endPlaying = false; this.endClock = 0;
+    this.covT = null;             // 126 播放頭在片頭封面裡（rough 秒數，−lead～0；null＝不在封面）
+    this.covPlaying = false; this.covClock = 0;
     this.lastSkip = 0; this.lastT = 0;
     // 字幕：直接用 kit/captions.css（完成影片的樣式與數字），排在畫布大小（app.canvas().W×H）的圖層裡，再整層縮到預覽的大小
     if (els.capLayer && typeof ResizeObserver === 'function') {
@@ -50,9 +53,17 @@ export class SimPreview {
     return true;
   }
   leaveEnd() { this.endT = null; this.endPlaying = false; }
+  // ---------- 126 片頭封面那幾秒（rough.mp4 前面）----------
+  get lead() { return leadOf(this.app.edit); }
+  enterCover(t) {
+    if (!this.v.paused) this.v.pause();
+    if (this.v.currentTime > 0.05) this.v.currentTime = 0;
+    this.leaveEnd(); this.covT = clamp(t, -this.lead, 0); this.covClock = performance.now(); this.lastT = this.covT;
+  }
+  leaveCover() { this.covT = null; this.covPlaying = false; }
   load(url) { if (this.v.getAttribute('src') !== url) { this.v.src = url; this.v.load(); } }
-  get time() { return this.endT != null ? this.vdur + this.endT : this.v.currentTime || 0; }
-  get playing() { return this.endPlaying || (!this.v.paused && !this.v.ended); }
+  get time() { return this.covT != null ? this.covT : this.endT != null ? this.vdur + this.endT : this.v.currentTime || 0; }
+  get playing() { return this.covPlaying || this.endPlaying || (!this.v.paused && !this.v.ended); }
   ensureAudio() {
     if (this.audio) { if (this.audio.ctx.state === 'suspended') this.audio.ctx.resume(); return; }
     try {
@@ -78,21 +89,33 @@ export class SimPreview {
   }
   play() {
     this.ensureAudio();
+    if (this.covT != null) { this.covPlaying = true; this.covClock = performance.now(); return Promise.resolve(); }   // 126 從封面開始播
     // 076 在片尾卡裡：接著走；已經到底就從頭播
     if (this.endT != null) {
       if (this.endT < this.endDur - 0.02) { this.endPlaying = true; this.endClock = performance.now(); return Promise.resolve(); }
       this.leaveEnd(); this.v.currentTime = 0;
+      if (this.lead) { this.enterCover(-this.lead); return this.play(); }
     }
     const cuts = this.app.edit.cuts;
     const ci = cutIndexAt(this.v.currentTime, cuts);
     if (ci >= 0) this.v.currentTime = cuts[ci][1];
-    if (this.v.ended || this.v.currentTime >= (this.v.duration || Infinity) - 0.02) this.v.currentTime = roughOf(0, cuts);
+    if (this.v.ended || this.v.currentTime >= (this.v.duration || Infinity) - 0.02) {
+      if (this.lead) { this.enterCover(-this.lead); return this.play(); }
+      this.v.currentTime = roughOf(0, cuts);
+    }
     this.lastT = this.v.currentTime;
     return this.v.play().catch(() => {});
   }
-  pause() { this.endPlaying = false; this.v.pause(); for (const m of this.mediaEls.values()) if (m.el.tagName === 'VIDEO') m.el.pause(); this.bed?.el.pause(); this.outro?.el.pause(); }
+  pause() { this.covPlaying = false; this.endPlaying = false; this.v.pause(); for (const m of this.mediaEls.values()) if (m.el.tagName === 'VIDEO') m.el.pause(); this.bed?.el.pause(); this.outro?.el.pause(); }
   seek(t) {
     const d = this.vdur;
+    if (this.lead && t < -1e-3) {   // 126 拖進片頭封面：影片停在第一格，播的時候拖就從那裡接著播
+      const on = this.playing;
+      this.enterCover(t); this.covPlaying = on;
+      return;
+    }
+    const cov = this.covPlaying;
+    this.leaveCover();
     if (this.endDur > 0 && d > 0 && t > d + 1e-3) {   // 076 拖進片尾卡：影片停在最後，時間照片尾卡的秒數
       if (!this.v.paused) this.v.pause();
       if (Math.abs(this.v.currentTime - d) > 0.05) this.v.currentTime = d;
@@ -100,7 +123,7 @@ export class SimPreview {
       this.lastT = d + this.endT;
       return;
     }
-    const was = this.endPlaying;
+    const was = this.endPlaying || cov;
     this.leaveEnd();
     this.v.currentTime = clamp(t, 0, this.v.duration || t); this.lastT = this.v.currentTime;
     if (was) this.v.play().catch(() => {});   // 播到片尾卡時往回拖：接著播影片
@@ -109,6 +132,8 @@ export class SimPreview {
 
   tick() {
     const A = this.app, v = this.v, E = A.edit;
+    if (this.covT != null) return this.tickCover();
+    this.showCover(0);
     if (this.endT != null) return this.tickEnd();
     this.showEnd(null);
     let t = v.currentTime || 0;
@@ -169,6 +194,38 @@ export class SimPreview {
     el.playbackRate = this.endT != null ? 1 : this.v.playbackRate || 1;
     try { if (el.paused || Math.abs(el.currentTime - o) > 0.3) el.currentTime = o; } catch { /* 還沒載到 metadata */ }
     if (el.paused) el.play().catch(() => {});
+  }
+  // 片頭封面那幾秒：自己的時鐘往前走，走完從影片第一格接著播（開頭剪掉的照 play() 跳過）
+  tickCover() {
+    const A = this.app, now = performance.now();
+    if (this.covPlaying) this.covT += (now - this.covClock) / 1000;
+    this.covClock = now;
+    if (this.covT < -this.lead) this.covT = -this.lead;   // 封面改短了
+    if (!this.lead || this.covT >= 0) {
+      const on = this.covPlaying;
+      this.leaveCover(); this.v.currentTime = 0;
+      if (on) this.play();
+      return this.tick();
+    }
+    this.showEnd(null);
+    this.el.cutBadge.hidden = true; this.el.black.style.opacity = '0'; this.v.style.transform = '';
+    const lf = A.lookCss && A.lookCss !== 'none' ? A.lookCss : '';
+    if (this.v.style.filter !== lf) this.v.style.filter = lf;
+    this.el.caption.classList.add('off');
+    for (const m of this.mediaEls.values()) m.wrap.style.opacity = '0';
+    this.el.pip.style.display = 'none';
+    if (this.el.hint) this.el.hint.hidden = true;
+    this.showCover(coverAt(outOf(this.covT, timing(A.edit)), A.edit));
+    this.tickBed(this.covT);
+    this.lastT = this.covT;
+  }
+  showCover(op) {
+    const el = this.el.cover, url = this.app.server?.cover?.url;
+    if (!el) return;
+    if (op <= 0 || !url) { if (!el.hidden) el.hidden = true; return; }
+    if (el.getAttribute('src') !== url) el.src = url;
+    el.style.opacity = String(op);
+    if (el.hidden) el.hidden = false;
   }
   // 片尾卡那幾秒：自己的時鐘往前走，到底就停；畫面放示意，人聲、字幕、素材都收掉，音樂（片尾配樂、鋪到片尾的背景音樂）照完成影片時間繼續
   tickEnd() {
@@ -574,7 +631,11 @@ export class PlayerPreview {
     }
   }
   // 完成影片時間 ↔ rough 時間：用 plan.json 目前存的 cuts（plan 在上次 build 之後又改過時，頁面會提醒「完成影片預覽是舊的」）
-  get cuts() { return timing(this.app.savedEdit); }   // 補錄的變速段（edit.stretch）也算進去
+  // 補錄的變速段（edit.stretch）也算進去；126 片頭封面改了秒數還沒更新預覽：照做進預覽的秒數算，點到的地方才對得上
+  get cuts() {
+    const T = timing(this.app.savedEdit), b = this.app.server?.preview?.coverLead;
+    return b == null || b === (T.lead || 0) ? T : Object.assign([...T], { lead: b });
+  }
   get time() { return roughOf(this.outT, this.cuts); }
   get playing() { return this._playing || !!this.gate; }
   peakDb() { return null; }

@@ -13,7 +13,7 @@
 //     test      { t0, len }：產生測試片段（root 長度＝len，底片 data-media-start＝t0，全部平移 −t0）
 //     cues      完成影片秒數的字幕（resolvePlan().cuesOut）：有 custom 段時注入 window.__cues（specs/contracts/cues.md §2）
 //     outro     { file, at, dur }：結尾配樂（build 用 renderBgmClip 做好的 wav；at 是完成影片秒數）
-//     cover     lib/cover-open.mjs prepareOpenCover() 的結果：影片開頭的封面，疊在 0:00 起的最上層（片長不變）；cut 時不放
+//     cover     lib/cover-open.mjs prepareOpenCover() 的結果：影片開頭的封面（hold／fade／lead 秒；items 等時間都已經往後 lead 秒）；cut 時不放
 //     ending    lib/ending.mjs prepareEnding() 的結果：片尾卡接在 videoDur 之後（root 長度＝videoDur＋ending.dur；底片、字幕只到 videoDur）、訂閱動畫；cut 時不放
 //     badges    resolvePlan().badges：常駐章節角標 [{ k, num, name, start, end, show: [[s, e]] }]（完成影片秒數；plan.json "chapterBadge": false 時是空陣列）
 //               02 章節角標段（it.noHost）不放 host，只留音效
@@ -525,8 +525,9 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
     }
     if (dips) overlays.push('  <div id="edit-dip"></div>');
     let fades = 0;
-    if (editFx.fadeIn > 0 && t0 < editFx.fadeIn) {
-      tl.push(`tl.fromTo('#edit-fade', { opacity: ${n3(1 - t0 / editFx.fadeIn)} }, { opacity: 0, duration: ${n3(editFx.fadeIn - t0)}, ease: 'none' }, 0);`);
+    const in0 = r3((editFx.start || 0) - t0), past = Math.max(0, -in0);   // 126 有片頭封面時從封面結束開始淡入
+    if (editFx.fadeIn > 0 && past < editFx.fadeIn) {
+      tl.push(`tl.fromTo('#edit-fade', { opacity: ${n3(1 - past / editFx.fadeIn)} }, { opacity: 0, duration: ${n3(editFx.fadeIn - past)}, ease: 'none' }, ${n3(Math.max(0, in0))});`);
       fades++;
     }
     if (editFx.fadeOut > 0) {
@@ -633,8 +634,8 @@ export function buildMain({ panelSide = 'left', cardSide = 'left', speakerSide =
   // 片尾模板（033）：訂閱動畫＋片尾卡（黑底蓋過字幕與剪輯台的淡出）
   const endP = endingParts(ending, { t0, DUR, videoDur, base, W, H, nextTrack: () => track++ });
   tl.push(...endP.tl);
-  // 影片開頭的封面（125）：蓋在最上層，停一下就淡掉
-  const openP = openCoverParts(cover, { t0, DUR, base, nextTrack: () => track++ });
+  // 影片開頭的封面（125、126）：蓋在最上層，停 hold 秒、漸隱 fade 秒，之後才開始有聲音
+  const openP = openCoverParts(cover, { t0, DUR, base, nextTrack: () => track++, under: !portrait && cover && list.some((it) => it.headStart && Math.abs(it.start - cover.lead) < 1e-3) ? 'sc-surface-fs' : null });
   tl.push(...openP.tl);
   // 情境動畫綁句：句子時間＋每個 custom 段的起點、段長、預先算好的 P.at 秒數（和 host data-start 同一基準）
   let cueScript = '';

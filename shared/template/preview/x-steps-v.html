@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-steps 圖片步驟｜直式預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs，format: portrait）：custom/x-steps.html 的 <template> 原樣放進來，舞台縮放 0.8475 倍進上半面板（直式只顯示 x 120–1300、y 130–880）；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<script>window.__regions = {"full":[60,240,960,1020],"band":[60,880,880,360],"panelTop":[0,0,1080,900],"panelBottom":[0,900,1080,1020],"pip":[0,900,1080,1020],"badge":[60,250,624,112],"captions":[0,1280,1080,140],"safe":[60,240,960,1200]};</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img, #pip img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+  #bd { position: absolute; inset: 0; z-index: 29; }
+  #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; transform: translate(-61.7px, 129.825px) scale(0.8475); transform-origin: 0 0; }
+  #pip { position: absolute; left: 0px; top: 900px; width: 1080px; height: 1020px; overflow: hidden; z-index: 40; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; z-index: 41; }
+  #pv-label { position: absolute; left: 24px; top: 924px; z-index: 42; padding: 6px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 700 28px/40px system-ui, sans-serif; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <div id="bd" class="sc-surface-fs"></div>
+  <div id="scene">
+
+  <style>
+    #x-steps { position: absolute; inset: 0; }
+    #x-steps .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中。
+       下內距 14：圖的上緣常有留白（扁的圖更多）、字的下緣幾乎沒有，整組往上抬 7px 看起來才在正中間 */
+    #x-steps #xstep-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; box-sizing: border-box; padding-bottom: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
+    /* 一列站：4 站＝圖 240＋箭頭格 72；3 站（data-n="3"）＝圖 300＋箭頭格 140。站名可以比圖寬一點（置中、不換行） */
+    #x-steps #xstep-row { display: flex; align-items: flex-start; justify-content: center; --pic: 240px; }
+    #x-steps #xstep-row[data-n="3"] { --pic: 300px; }
+    #x-steps .xstep-st { flex: none; width: var(--pic); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    /* 4 站時站和站靠得近：圖庫線稿放大的倍率收小一點（kit 預設 1.4，最寬的圖會超出格子壓到箭頭） */
+    #x-steps #xstep-row[data-n="4"] .xstep-pic[data-pic="pic"] > i { scale: 1.2; }
+    #x-steps .xstep-name { white-space: nowrap; font-size: 64px; line-height: 88px; font-weight: 900; color: var(--sc-fs-ink); --opt: 8px; }
+    #x-steps #xstep-row[data-n="3"] .xstep-name { font-size: 72px; line-height: 100px; }
+    /* 箭頭：對齊圖的中線（上邊距＝(圖高 − 箭頭高) ÷ 2） */
+    #x-steps .xstep-arrow { flex: none; display: block; width: 44px; height: 34px; margin: 103px 14px 0; fill: none; stroke: var(--brand); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+    #x-steps #xstep-row[data-n="3"] .xstep-arrow { width: 76px; height: 60px; margin: 120px 32px 0; }
+    /* 結論大字 */
+    #x-steps #xstep-end { white-space: nowrap; font-size: 96px; line-height: 128px; font-weight: 900; color: var(--brand); --opt: 12px; }
+  </style>
+  <div id="x-steps" data-composition-id="x-steps" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"641":[0.4,3.0],"642":[3.1,5.4],"643":[5.5,7.8],"644":[7.9,10.2],"645":[10.3,13.6]},"refs":{"#641@錄影":1.0,"#642@剪輯":3.4,"#643@字幕":5.8,"#644@上傳":8.2,"#645@一個晚上":10.6}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xstep-stage" data-wide-zoom="1.2" data-layout-grow>
+      <div id="xstep-row" data-n="4">
+        <div id="xstep-s1" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/device/video-camera.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt">錄影</span></div>
+        </div>
+        <svg id="xstep-a2" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s2" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/media/scissors.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt">剪輯</span></div>
+        </div>
+        <svg id="xstep-a3" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s3" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/media/subtitles.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt">上字幕</span></div>
+        </div>
+        <svg id="xstep-a4" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s4" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/file/cloud-upload.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt">上傳</span></div>
+        </div>
+      </div>
+      <!-- 結論大字（選填）放這一行 -->
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-steps'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-steps'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#641@錄影'), T2 = P.at('#642@剪輯'), T3 = P.at('#643@字幕'), T4 = P.at('#644@上傳');   // 講到每一站的時刻
+    const TL = T4;                                     // 最後一站（3 站時改成 T3）
+    const TE = TL + 1.6;                               // 各站亮回來的時刻（有結論：改成講到結論的那個詞）
+    const S1 = Math.min(T1, 1.2);                      // 第 1 站出現的時刻：講到就出現，最晚 1.2 秒（開頭不空太久）
+
+    // 拍 1 第 1 站：圖＋站名彈出
+    P.pop('#xstep-s1', S1, { from: 0.92, dy: 20 });
+    // 拍 2 第 2 站：箭頭提早 0.4 秒描過去 → 這一站彈出、前一站壓暗
+    P.in('#xstep-a2', T2 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a2 path', T2 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s2', T2, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s1', T2);
+    // 拍 3 第 3 站：同拍 2（走過的箭頭跟著前一站壓暗）
+    P.in('#xstep-a3', T3 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a3 path', T3 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s3', T3, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s2, #xstep-a2', T3);
+    // 拍 4 第 4 站：同拍 2
+    P.in('#xstep-a4', T4 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a4 path', T4 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s4', T4, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s3, #xstep-a3', T4);
+
+    // 收：講到結論（沒有結論＝最後一站之後 1.6 秒）各站亮回來、結論大字彈出，停在完成態
+    P.dim('.xstep-st, .xstep-arrow', TE, { to: 1 });
+    // 有結論時這裡多一行：結論大字彈出
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-steps'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame-v.png" alt="">
+  <div id="pv-label">講者面板（示意）</div>
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-steps";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

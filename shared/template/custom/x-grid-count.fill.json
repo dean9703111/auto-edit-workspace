@@ -1,0 +1,95 @@
+{
+  "template": "x-grid-count",
+  "prefix": "xgc",
+  "beat": "E",
+  "layout": "fullscreen",
+  "when": "講「N 個裡面有 K 個」的比例，N 是 5–30 的任何數（一個月 30 天，有 12 天要加班）：一組格子代表全部，講到那幾個時其中幾格換成主色、大數字數上去；可以再加一拍換成另一個數字（改善之後只剩 3 天）",
+  "slots": {
+    "label": {
+      "label": "數字後面的一行說明（那幾個是什麼，例「要加班」「沒人看完」；用字幕原詞）",
+      "type": "text",
+      "max": 8,
+      "required": true
+    },
+    "unit": {
+      "label": "單位（選填，例「天」「支」「封」）",
+      "type": "text",
+      "max": 3
+    },
+    "total": {
+      "label": "一共幾格（5–30；一格＝一個）",
+      "type": "number",
+      "min": 5,
+      "max": 30,
+      "const": "TOTAL",
+      "required": true
+    },
+    "count": {
+      "label": "其中幾格換成主色（不能超過 total）",
+      "type": "number",
+      "min": 1,
+      "max": 30,
+      "const": "COUNT",
+      "required": true
+    },
+    "at": {
+      "label": "講到「其中幾個」的時間（綁在那個數字上）",
+      "type": "at",
+      "ref": "T1",
+      "required": true
+    },
+    "count2": {
+      "label": "第二拍換成幾格（選填，例改善之後變少；不能超過 total。要寫就連 at2 一起寫）",
+      "type": "number",
+      "min": 0,
+      "max": 30,
+      "const": "COUNT2",
+      "with": ["at2"]
+    },
+    "at2": {
+      "label": "講到第二個數字的時間（有 count2 才要）",
+      "type": "at",
+      "ref": "T2",
+      "with": ["count2"]
+    }
+  },
+  "sample": {
+    "label": "要加班",
+    "unit": "天",
+    "total": 30,
+    "count": 12,
+    "at": "#702@12",
+    "count2": 3,
+    "at2": "#704@3"
+  },
+  "sampleMin": {
+    "label": "要親自回",
+    "total": 5,
+    "count": 1,
+    "at": "#702@12"
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "{total} 個空格子排好；上方大數字「{total}」",
+      "moves": "開場；＋0.5 數字滾動（全部的數字 0 → {total}）",
+      "focus": "全部的數字"
+    },
+    {
+      "beat": "1",
+      "at": "`{at}`",
+      "show": "前 {count} 格換成主色；上方原地換成主色大數字「{count}」＋說明「{label}」",
+      "moves": "−0.3 淡出（全部的數字）；彈出（主色數字＋說明）；數字滾動（0 → {count}）；淡入（主色格）",
+      "focus": "大數字"
+    },
+    {
+      "if": "count2",
+      "beat": "2",
+      "at": "`{at2}`",
+      "show": "大數字換成「{count2}」，格子跟著變成 {count2} 格主色（少掉的淡成淺色）",
+      "moves": "數字滾動（{count} → {count2}）；退焦（少掉的主色格）",
+      "focus": "大數字"
+    }
+  ]
+}

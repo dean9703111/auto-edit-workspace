@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-table-marks 逐列填的勾叉表格｜直式預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs，format: portrait）：custom/x-table-marks.html 的 <template> 原樣放進來，舞台縮放 0.8475 倍進上半面板（直式只顯示 x 120–1300、y 130–880）；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<script>window.__regions = {"full":[60,240,960,1020],"band":[60,880,880,360],"panelTop":[0,0,1080,900],"panelBottom":[0,900,1080,1020],"pip":[0,900,1080,1020],"badge":[60,250,624,112],"captions":[0,1280,1080,140],"safe":[60,240,960,1200]};</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img, #pip img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+  #bd { position: absolute; inset: 0; z-index: 29; }
+  #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; transform: translate(-61.7px, 129.825px) scale(0.8475); transform-origin: 0 0; }
+  #pip { position: absolute; left: 0px; top: 900px; width: 1080px; height: 1020px; overflow: hidden; z-index: 40; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; z-index: 41; }
+  #pv-label { position: absolute; left: 24px; top: 924px; z-index: 42; padding: 6px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 700 28px/40px system-ui, sans-serif; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <div id="bd" class="sc-surface-fs"></div>
+  <div id="scene">
+
+  <style>
+    #x-table-marks { position: absolute; inset: 0; }
+    #x-table-marks .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-table-marks #xtm-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    /* 表格卡：一個格線（grid），每一列的格子直接排進去（.xtm-row 是 display: contents）；第一欄貼著內容，後面幾欄一樣寬 */
+    #x-table-marks #xtm-card { flex: none; box-sizing: border-box; width: max-content; display: grid; grid-template-columns: max-content repeat(2, 1fr); grid-template-rows: 120px; grid-auto-rows: 168px; overflow: hidden;
+                               border: 3px solid var(--sc-fs-card-line); border-radius: 28px; background: var(--sc-fs-card); color: var(--sc-fs-ink);
+                               font-size: 72px; line-height: 1.3; font-weight: 800; white-space: nowrap; --opt: 8px; }   /* 整張表比舞台寬時 script 先縮字（到 60）、再收欄距 */
+    #x-table-marks #xtm-card:has(.xtm-c3) { grid-template-columns: max-content repeat(3, 1fr); }
+    #x-table-marks #xtm-card:has(#xtm-r3) { grid-auto-rows: 148px; }
+    #x-table-marks #xtm-card:has(#xtm-r4) { grid-auto-rows: 128px; }
+    #x-table-marks .xtm-row { display: contents; }
+    #x-table-marks .xtm-h, #x-table-marks .xtm-cell { position: relative; display: flex; align-items: center; justify-content: center; min-width: 3em; padding: 0 var(--xtm-gap, .35em); }
+    #x-table-marks .xtm-h { grid-row: 1; background: var(--sc-fs-card-line); }
+    #x-table-marks .xtm-c0 { grid-column: 1; justify-content: flex-start; padding: 0 var(--xtm-gap, .35em) 0 .5em; }
+    #x-table-marks .xtm-cell.xtm-c0 { font-weight: 900; }
+    #x-table-marks .xtm-c1 { grid-column: 2; }
+    #x-table-marks .xtm-c2 { grid-column: 3; }
+    #x-table-marks .xtm-c3 { grid-column: 4; }
+    #x-table-marks #xtm-r1 > div { grid-row: 2; }
+    #x-table-marks #xtm-r2 > div { grid-row: 3; }
+    #x-table-marks #xtm-r3 > div { grid-row: 4; }
+    #x-table-marks #xtm-r4 > div { grid-row: 5; }
+    /* 每一列的底：上緣一條線；.xtm-on 是「當下這一列」的主色底（淡淡一層＋左緣直條），講到才淡入 */
+    #x-table-marks .xtm-bg { grid-column: 1 / -1; position: relative; box-sizing: border-box; border-top: 3px solid var(--sc-fs-card-line); }
+    #x-table-marks .xtm-on { position: absolute; inset: 0; }
+    #x-table-marks .xtm-on::before { content: ""; position: absolute; inset: 0; background: var(--brand); opacity: .12; }
+    #x-table-marks .xtm-on::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: var(--brand); }
+    /* 格子的內容：字，或判定章（字寫 good／bad 時 script 在格子標 data-mark，換成圓章） */
+    #x-table-marks .xtm-v { display: flex; align-items: center; justify-content: center; }
+    #x-table-marks .xtm-m { --d: var(--xtm-d, 86px); }   /* 直徑＝字級的 1.2 倍（script 照字級給整數） */
+    #x-table-marks .xtm-cell[data-mark] .xtm-t { display: none; }
+    #x-table-marks .xtm-cell:not([data-mark]) .xtm-m { display: none; }
+  </style>
+  <div id="x-table-marks" data-composition-id="x-table-marks" data-width="1920" data-height="1080" data-duration="13.5"
+       data-cues-sample='{"start":0,"D":13.5,"cues":{"711":[0.4,3.4],"712":[3.5,6.4],"713":[6.5,9.4],"714":[9.5,13.0]},"refs":{"#711@自己":1.0,"#712@外包":4.0,"#713@模板":7.0,"#714@助理":10.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xtm-stage" data-wide-zoom="1.2">
+      <div id="xtm-card" data-layout-allow-tight>
+        <div class="xtm-h xtm-c0">
+          <span class="sc-opt">做法</span>
+        </div>
+        <div class="xtm-h xtm-c1"><span class="sc-opt">省時</span></div>
+        <div class="xtm-h xtm-c2"><span class="sc-opt">省錢</span></div>
+        <div class="xtm-h xtm-c3"><span class="sc-opt">品質</span></div>
+        <div id="xtm-r1" class="xtm-row">
+          <div class="xtm-bg" data-layout-allow-overlap><div class="xtm-on"></div></div>
+          <div class="xtm-cell xtm-c0"><div class="xtm-v"><span class="sc-opt">自己剪</span></div></div>
+          <div class="xtm-cell xtm-c1"><div class="xtm-v"><span class="xtm-t sc-opt">bad</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c2"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c3"><div class="xtm-v"><span class="xtm-t sc-opt">看功力</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+        </div>
+        <div id="xtm-r2" class="xtm-row">
+          <div class="xtm-bg" data-layout-allow-overlap><div class="xtm-on"></div></div>
+          <div class="xtm-cell xtm-c0"><div class="xtm-v"><span class="sc-opt">外包</span></div></div>
+          <div class="xtm-cell xtm-c1"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c2"><div class="xtm-v"><span class="xtm-t sc-opt">bad</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c3"><div class="xtm-v"><span class="xtm-t sc-opt">穩定</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+        </div>
+        <div id="xtm-r3" class="xtm-row">
+          <div class="xtm-bg" data-layout-allow-overlap><div class="xtm-on"></div></div>
+          <div class="xtm-cell xtm-c0"><div class="xtm-v"><span class="sc-opt">套模板</span></div></div>
+          <div class="xtm-cell xtm-c1"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c2"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c3"><div class="xtm-v"><span class="xtm-t sc-opt">普通</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+        </div>
+        <div id="xtm-r4" class="xtm-row">
+          <div class="xtm-bg" data-layout-allow-overlap><div class="xtm-on"></div></div>
+          <div class="xtm-cell xtm-c0"><div class="xtm-v"><span class="sc-opt">AI 助理</span></div></div>
+          <div class="xtm-cell xtm-c1"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c2"><div class="xtm-v"><span class="xtm-t sc-opt">good</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+          <div class="xtm-cell xtm-c3"><div class="xtm-v"><span class="xtm-t sc-opt">夠用</span><span class="xtm-m sc-mark" data-mark="good"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-table-marks'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#711@自己');   // 講到第 1 列的時刻
+    const T2 = P.at('#712@外包');   // 第 2 列
+    const T3 = P.at('#713@模板');   // 第 3 列
+    const T4 = P.at('#714@助理');   // 第 4 列
+
+    // 格子的字寫 good／bad：換成綠勾／紅叉的圓章（載入時判斷一次，不用改）
+    const CARD = document.getElementById('xtm-card'), STAGE = document.getElementById('xtm-stage');
+    Array.prototype.forEach.call(CARD.querySelectorAll('.xtm-t'), function (t) {
+      var v = t.textContent.trim();
+      if (v !== 'good' && v !== 'bad') return;
+      t.parentNode.parentNode.setAttribute('data-mark', v);
+      t.nextElementSibling.setAttribute('data-mark', v);
+    });
+    // 字 72、欄距 0.35 字寬；整張表比舞台寬就先縮字（到 60），還是太寬再收欄距，不換行。判定章直徑跟著字級（1.2 倍，偶數）。
+    // 欄寬寫成偶數（後面幾欄一樣寬；置中後卡片和判定章的邊緣都落在整數 px）
+    var FITS = [ [ 72, '.35em' ], [ 68, '.35em' ], [ 64, '.35em' ], [ 60, '.35em' ], [ 60, '.25em' ], [ 60, '.15em' ], [ 56, '.2em' ] ];
+    var HEADS = CARD.querySelectorAll('.xtm-h'), NV = HEADS.length - 1, W0 = 0, WV = 0;
+    for (var i = 0; i < FITS.length; i++) {
+      CARD.style.fontSize = FITS[i][0] + 'px';
+      CARD.style.setProperty('--xtm-d', Math.floor(FITS[i][0] * 0.6) * 2 + 'px');
+      CARD.style.setProperty('--xtm-gap', FITS[i][1]);
+      W0 = Math.ceil(HEADS[0].offsetWidth / 2) * 2;  WV = Math.ceil(HEADS[1].offsetWidth / 2) * 2;
+      if (W0 + NV * WV + 6 <= STAGE.clientWidth) break;
+    }
+    CARD.style.gridTemplateColumns = W0 + 'px repeat(' + NV + ', ' + WV + 'px)';
+
+    // 拍：講到哪一列，那一列的字和勾叉由左到右填進去，主色底移到這一列
+    P.in('#xtm-r1 .xtm-on', T1, { dur: 0.4 });
+    P.pop('#xtm-r1 .xtm-v', T1, { from: 0.92, dy: 20, stagger: 0.1 });
+    P.out('#xtm-r1 .xtm-on', T2, { dur: 0.4 });
+    P.in('#xtm-r2 .xtm-on', T2, { dur: 0.4 });
+    P.pop('#xtm-r2 .xtm-v', T2, { from: 0.92, dy: 20, stagger: 0.1 });
+    P.out('#xtm-r2 .xtm-on', T3, { dur: 0.4 });
+    P.in('#xtm-r3 .xtm-on', T3, { dur: 0.4 });
+    P.pop('#xtm-r3 .xtm-v', T3, { from: 0.92, dy: 20, stagger: 0.1 });
+    P.out('#xtm-r3 .xtm-on', T4, { dur: 0.4 });
+    P.in('#xtm-r4 .xtm-on', T4, { dur: 0.4 });
+    P.pop('#xtm-r4 .xtm-v', T4, { from: 0.92, dy: 20, stagger: 0.1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度；結尾停在完成態
+    window.__timelines['x-table-marks'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame-v.png" alt="">
+  <div id="pv-label">講者面板（示意）</div>
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-table-marks";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

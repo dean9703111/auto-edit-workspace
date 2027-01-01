@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-grid-count 格子計數比例｜預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs）：custom/x-grid-count.html 的 <template> 原樣放進來，時間用 root 的 data-cues-sample；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+  #scene { position: absolute; inset: 0; z-index: 30; }
+  #cut { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 35; }   /* 講者去背圖（有 preview/speaker-cutout.png 才有）：疊在 overlay 動畫上面，示意「講者站在動畫前面」的模板 */
+  #pip { position: absolute; left: 1424px; top: 594px; width: 432px; height: 324px; overflow: hidden; border-radius: 6px; z-index: 40; }
+  #pip img { position: absolute; left: -220px; top: -10px; width: 873px; height: 491px; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 41; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker.jpg" alt=""></div>
+  <div id="scene">
+
+  <style>
+    #x-grid-count { position: absolute; inset: 0; }
+    #x-grid-count .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-grid-count #xgc-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
+    /* 上面一行（高 152）：#xgc-all（全部）和 #xgc-head（其中幾個）疊在同一個位置，各自是 大數字＋單位＋說明（對齊基線） */
+    #x-grid-count #xgc-top { flex: none; display: grid; justify-items: center; height: 152px; }
+    #x-grid-count #xgc-all, #x-grid-count #xgc-head { grid-area: 1 / 1; display: flex; align-items: baseline; white-space: nowrap; color: var(--sc-fs-ink); }
+    #x-grid-count #xgc-sum, #x-grid-count #xgc-num { display: block; text-align: right; font-size: 176px; line-height: 144px; font-weight: 900; font-variant-numeric: tabular-nums; }   /* 寬度由 script 照要數到的數固定 */
+    #x-grid-count .xgc-unit { margin-left: 12px; font-size: 72px; line-height: 80px; font-weight: 900; }
+    #x-grid-count #xgc-label { margin-left: 40px; font-size: 72px; line-height: 80px; font-weight: 800; }
+    #x-grid-count #xgc-num, #x-grid-count #xgc-head .xgc-unit { color: var(--brand); }
+    /* 格子：--cols（一列幾格）、--s（邊長）、--g（格距）、--r（圓角）由 script 照 TOTAL 算 */
+    #x-grid-count #xgc-grid { flex: none; display: grid; grid-template-columns: repeat(var(--cols), var(--s)); gap: var(--g); --cols: 10; --s: 96px; --g: 20px; --r: 20px; }
+    #x-grid-count .xgc-cell { position: relative; box-sizing: border-box; width: var(--s); height: var(--s); border: 3px solid var(--sc-fs-card-line); border-radius: var(--r); background: var(--sc-fs-card); }
+    #x-grid-count .xgc-on { position: absolute; inset: -3px; border-radius: var(--r); background: var(--brand); opacity: 0; }   /* 主色那一層：蓋住白卡和框，講到才淡入 */
+  </style>
+  <div id="x-grid-count" data-composition-id="x-grid-count" data-width="1920" data-height="1080" data-duration="12"
+       data-cues-sample='{"start":0,"D":12,"cues":{"701":[0.4,2.6],"702":[2.8,5.6],"703":[5.8,7.4],"704":[7.6,11.4]},"refs":{"#702@12":3.2,"#704@3":8.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xgc-stage" data-wide-zoom="1.2">
+      <div id="xgc-top">
+        <div id="xgc-all">
+          <span id="xgc-sum">0</span>
+          <span class="xgc-unit">天</span>
+        </div>
+        <div id="xgc-head">
+          <span id="xgc-num">0</span>
+          <span class="xgc-unit">天</span>
+          <span id="xgc-label">要加班</span>
+        </div>
+      </div>
+      <div id="xgc-grid"></div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-grid-count'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#702@12');                        // 講到「其中幾個」的時刻
+    const T0 = T1 - 0.3;                               // 全部的數字開始淡掉的時刻（不用改）
+    const T2 = P.at('#704@3');                         // 選用：講到第二個數字的時刻（不要第二拍的刪法見檔頭【要改的地方】）
+    const TOTAL = 30;                                  // 一共幾格（5–30）
+    const COUNT = 12;                                  // 上色幾格（不能超過 TOTAL）
+    const COUNT2 = 3;                                  // 選用：第二拍換成幾格（沒有第二拍＝和 COUNT 一樣）
+
+    // 格子：一列幾格、格子多大照 TOTAL 算（載入時算一次，不用改）。整組放進 1140×440、格子 56–200（取偶數）；排滿每一列的優先，再來是列數少、格子大
+    const GRID = document.getElementById('xgc-grid');
+    let FIT = null;
+    for (let r = 1; r <= 6; r++) {
+      const c = Math.ceil(TOTAL / r);
+      if (Math.ceil(TOTAL / c) !== r) continue;
+      const s = 2 * Math.floor(Math.min(200, 1140 / (c * 1.2 - 0.2), 440 / (r * 1.2 - 0.2)) / 2);
+      const score = s * (TOTAL % c === 0 ? 1 : 0.6) * (1 - 0.03 * (r - 1));
+      if (s >= 56 && (!FIT || score > FIT.score)) FIT = { c: c, s: s, score: score };
+    }
+    const GAP = 2 * Math.round(FIT.s * 0.1);
+    GRID.style.setProperty('--cols', FIT.c);  GRID.style.setProperty('--s', FIT.s + 'px');
+    GRID.style.setProperty('--g', GAP + 'px');  GRID.style.setProperty('--r', Math.min(32, GAP) + 'px');
+    // 第 1 到 COUNT 格是上色的（xgc-hot）；第二拍變少時少掉的那幾格（xgc-drop）、變多時多出來的那幾格（xgc-add）
+    const LIT = Math.min(COUNT, TOTAL), LIT2 = Math.min(COUNT2, TOTAL);
+    let CELLS = '';
+    for (let i = 1; i <= TOTAL; i++) CELLS += '<div class="xgc-cell' + (i <= LIT ? ' xgc-hot' : '') + (i > LIT2 && i <= LIT ? ' xgc-drop' : '') + (i > LIT && i <= LIT2 ? ' xgc-add' : '') + '"><i class="xgc-on"></i></div>';
+    GRID.innerHTML = CELLS;
+    document.getElementById('xgc-sum').style.width = String(TOTAL).length + 'ch';   // 數字的寬度固定成要數到的數，數的時候旁邊的字不晃
+    document.getElementById('xgc-num').style.width = String(Math.max(COUNT, COUNT2)).length + 'ch';
+
+    // 拍 0 開場：空格子和全部的數字一開始就在（build 的淡入帶進來）；數字從 0 數到 TOTAL，先讓人看到「全部有幾個」
+    P.count('#xgc-sum', 0.5, { from: 0, to: TOTAL, dur: 0.8 });
+    // 拍 1 其中幾個：全部的數字提早 0.3 秒淡掉（退乾淨才換，新舊的字不疊在一起）→ 同一個位置彈出主色的數字＋單位＋說明，
+    //   數字從 0 數到 COUNT，前 COUNT 格依序換成主色
+    P.out('#xgc-all', T0, { dur: 0.3 });
+    P.pop('#xgc-head', T1, { from: 0.92, dy: 20 });
+    P.count('#xgc-num', T1, { from: 0, to: COUNT, dur: 0.8 });
+    P.in('.xgc-hot .xgc-on', T1, { dur: 0.3, stagger: Math.min(0.08, 0.5 / LIT) });
+    // 拍 2（選用）換成另一個數字：數字數到 COUNT2；變少＝少掉的格子淡成淺色（看得出原本有幾格），變多＝多出來的格子依序換成主色
+    P.count('#xgc-num', T2, { from: COUNT, to: COUNT2, dur: 0.8 });
+    if (LIT2 < LIT) P.dim('.xgc-drop .xgc-on', T2, { to: 0.25 });
+    if (LIT2 > LIT) P.in('.xgc-add .xgc-on', T2, { dur: 0.3, stagger: Math.min(0.08, 0.5 / (LIT2 - LIT)) });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-grid-count'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker.jpg" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame.png" alt="">
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-grid-count";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#scene, #pip, #pipf', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#scene, #pip, #pipf', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

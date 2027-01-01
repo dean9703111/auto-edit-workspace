@@ -14,6 +14,7 @@ import { writeAtomic } from './atomic.mjs';
 import { listPacks } from './styles.mjs';
 import { loadMusic, BED } from './music.mjs';
 import { LOOK_LIMITS } from './look.mjs';
+import { COVER } from './edit.mjs';
 import { CAP_LOOKS, CAP_FONTS, CAP_SIZE, CAP_WEIGHTS, CAP_LIFT, fmtCaptionMarks, parseCaptionMarks } from './caption-style.mjs';
 import { readSettings } from './settings.mjs';
 import { ENDING_MOTIONS } from './ending.mjs';
@@ -62,6 +63,9 @@ const KEYS = {
   'outro.music': { hint: trackHint, parse: track },
   // 片尾模板（033，lib/ending.mjs）：工作區在 shared/setting.json 設定，這裡只做這一集的例外
   'edit.level': { hint: () => 'true＝拉平人聲大小聲（關掉用 --unset edit.level）', parse: (v) => (v === true || v === 'true' || v === 'on' ? true : BAD) },
+  // 126 片頭封面（有封面圖才有作用；剪輯台時間軸最前面的「封面」也能調）
+  'edit.cover.hold': { hint: () => `片頭封面停幾秒 ${COVER.holdRange.join('–')}（預設 ${COVER.hold}）`, parse: num(...COVER.holdRange) },
+  'edit.cover.fade': { hint: () => `片頭封面漸隱幾秒 ${COVER.fadeRange.join('–')}（預設 ${COVER.fade}，0＝不漸隱）`, parse: num(...COVER.fadeRange) },
   ending: { hint: () => 'false＝這一集不要片尾', parse: (v) => (v === false || v === 'false' || v === 'off' ? false : BAD) },
   'ending.quote': { hint: () => '片尾金句的字／none＝這一集不放', parse: (v) => (v === null || v === 'none' ? null : String(v).trim() ? String(v).trim() : BAD) },
   'ending.motion': { hint: () => `片尾金句的文字動畫：${ENDING_MOTIONS.map((m) => `${m.id}（${m.zh}）`).join('／')}`, parse: (v) => (ENDING_MOTIONS.some((m) => m.id === v) ? v : BAD) },
@@ -117,11 +121,7 @@ export function parsePairs(text) {
 }
 const splitKeys = (text) => String(text ?? '').split(/[;；,，]/).map((s) => s.trim()).filter(Boolean);
 
-const getPath = (plan, key) => {
-  const [p, c] = key.split('.');
-  if (!c) return plan[p];
-  return isObj(plan[p]) ? plan[p][c] : undefined;
-};
+const getPath = (plan, key) => key.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), plan);
 // 新的第一層鍵放在 scenes 前面（scenes 很長，放後面人和 --show 都找不到）
 function setTop(plan, key, value) {
   if (key in plan || !('scenes' in plan)) { plan[key] = value; return plan; }
@@ -130,16 +130,17 @@ function setTop(plan, key, value) {
   return out;
 }
 function setPath(plan, key, value) {
-  const [p, c] = key.split('.');
-  if (!c) return setTop(plan, p, value);
-  return setTop(plan, p, { ...(isObj(plan[p]) ? plan[p] : {}), [c]: value });
+  const [p, ...rest] = key.split('.');
+  const put = (o, ks) => (ks.length ? { ...(isObj(o) ? o : {}), [ks[0]]: put(isObj(o) ? o[ks[0]] : undefined, ks.slice(1)) } : value);
+  return setTop(plan, p, put(plan[p], rest));
 }
 function delPath(plan, key) {
-  const [p, c] = key.split('.');
-  if (!c) { delete plan[p]; return; }
-  if (!isObj(plan[p])) return;
-  delete plan[p][c];
-  if (!Object.keys(plan[p]).length) delete plan[p];   // 空的 bed／outro 不留：{} 的意思和沒寫不一樣
+  const i = key.lastIndexOf('.');
+  if (i < 0) { delete plan[key]; return; }
+  const up = key.slice(0, i), o = getPath(plan, up);
+  if (!isObj(o)) return;
+  delete o[key.slice(i + 1)];
+  if (!Object.keys(o).length) delPath(plan, up);   // 空的 bed／outro 不留：{} 的意思和沒寫不一樣
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 

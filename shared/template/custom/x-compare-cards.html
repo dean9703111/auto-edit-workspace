@@ -1,0 +1,152 @@
+<!-- 預設拍型：C 對照（BEATS.md §3 C；兩種做法各一張圖卡並排，講哪邊亮哪邊，卡片下面各一句結論） -->
+<!doctype html>
+<!--
+  x-compare-cards：左右對照卡（第二層 custom，layout: "fullscreen"；兩張標題列圖卡並排，主角是圖）
+
+  【適用的講解】
+  兩種做法、兩個角色、前後兩版放在一起比，而且兩邊都「有畫面」，
+  例如「以前從空白頁開始寫，一份要花三小時；現在照清單填，十分鐘就能交」。
+  左右兩張同寬的白卡（標題列＋一張大圖）一開始就並排；講到哪一邊，那一邊亮、另一邊壓暗，
+  卡片下面彈出那一邊的結論大字（好的綠、壞的紅，沒寫判定就是墨色）。兩邊都講完，兩邊都亮回來。
+
+  【不要用在哪裡】
+  - 兩邊只有字、沒有圖可以放：用 04b（純文字對照）。
+  - 比的是數字差多少（3 小時 → 20 分鐘）：用 x-before-after（痛點劃掉＋量條）。
+  - 講者要露臉：用 x-side-cards（圖卡放在臉的兩側）。
+  - 三樣以上：用 x-cards-row（並排圖卡依序亮）。
+
+  【要改的地方】
+  1. 每一邊：標題列 .xcc-bar（≤ 5 字）、圖 .xcc-pic、卡片下面的結論 .xcc-verdict（≤ 5 字）。
+  2. 圖 .xcc-pic 裡面放一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  3. 判定：那一欄 .xcc-col 寫 data-mark="good"（結論綠字、卡片右上角綠勾）或 "bad"（紅字、紅叉）；
+     不要就把 data-mark、.xcc-ring、.xcc-mark 和 script 裡那一邊的判定那一行拿掉（結論是墨色）。
+  4. 綁句：<script> 開頭的 T1、T2（講到那一邊）和 V1、V2（結論出現；不寫就是講到那一邊之後 0.8 秒）。
+  5. 這支沒有圖示（.sc-icon）：圖都放在 .xcc-pic。
+
+  【綁句欄位】
+  T1 = P.at('#631@空白頁')、T2 = P.at('#633@清單')：講到那一邊的時刻，那一邊亮、另一邊壓暗。
+  V1 = P.at('#632@三小時')、V2 = P.at('#634@十分鐘')：講到那一邊結論的時刻，結論大字彈出，接著蓋上判定章。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 0.5（build 的淡入；兩張卡 0.5 進場、1.1 落地，T1 比 1.1 早的話右邊那張直接以壓暗的樣子進場）
+  V1 ≥ T1 + 0.8（先看清楚是哪一邊，結論才出來）
+  T2 ≥ V1 + 1.5
+  V2 ≥ T2 + 0.8
+  D ≥ V2 + 2.5（結論出現後 1.2 秒兩邊都亮回來，再停 1 秒以上；D＝plan.json 這段的長度）
+  沒寫結論的時間時，V1、V2 就是講到那一邊之後 0.8 秒。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  全螢幕：舞台 1180×708 上下左右置中，結尾停在完成態（兩邊都亮），不用自己退場。
+  兩欄各 520 寬、中間空 80。卡片 520×500、圓角 32、3px 框，白卡不加陰影：標題列高 112（字 72，5 個全形字 360，不碰到右上角的判定章）＋圖 300
+  （圖庫線稿的盒子 268：kit 會把線稿放大 1.4 倍，畫面上一樣大）。
+  卡片下面空 40 是結論大字 96（一行、不換行，5 個全形字 480）。卡片、圖、結論的位置一進場就固定，整段不讓位。
+  壓暗＝那一欄（卡片＋結論）亮度降到 0.4，只換明暗、不縮放。
+  判定章直徑 88，壓在卡片右上角外緣；蓋上的同時卡片多一圈 6px 的判定色框（另一層淡入，不補間顏色）。
+  直式不用另外寫（舞台縮 0.85 放在上半：標題列字 61、結論 82）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-compare-cards 左右對照卡</title></head>
+<body>
+<template id="x-compare-cards-template">
+  <style>
+    #x-compare-cards { position: absolute; inset: 0; }
+    #x-compare-cards .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-compare-cards #xcc-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    /* 上面多留 28：判定章凸出卡片上緣 32，整組（章的上緣到結論的字）才會上下置中 */
+    #x-compare-cards #xcc-row { flex: none; display: flex; gap: 80px; padding-top: 28px; color: var(--sc-fs-ink); }
+    #x-compare-cards .xcc-col { flex: none; width: 520px; display: flex; flex-direction: column; align-items: center; gap: 40px; }
+    #x-compare-cards .xcc-card { position: relative; flex: none; width: 520px; height: 500px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+                                 border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); }
+    /* 標題列：灰底、貼齊卡片上緣 */
+    #x-compare-cards .xcc-bar { flex: none; width: 100%; height: 112px; box-sizing: border-box; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                                display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }
+    #x-compare-cards .xcc-body { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+    #x-compare-cards .xcc-pic { --pic: 300px; }
+    #x-compare-cards .xcc-pic[data-pic="pic"] { --pic: 268px; }   /* 圖庫線稿 kit 會放大 1.4 倍（四周留白多）：盒子小一點，放大後不碰到標題列和卡片的框 */
+    /* 標誌、圖示的內距寫 px：kit 寫的是 %，會照卡片的寬度算（不是圖的邊長），圖會變小 */
+    #x-compare-cards .xcc-pic[data-pic="logo"] { padding: 54px; }
+    #x-compare-cards .xcc-pic[data-pic="icon"] { padding: 30px; }
+    /* 結論：卡片下面一行大字；顏色跟判定走（沒寫判定＝墨色） */
+    #x-compare-cards .xcc-verdict { flex: none; height: 120px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 96px; line-height: 120px; font-weight: 900; --opt: 12px; }
+    #x-compare-cards .xcc-col[data-mark="good"] .xcc-verdict { color: var(--sc-good); }
+    #x-compare-cards .xcc-col[data-mark="bad"] .xcc-verdict { color: var(--sc-warn); }
+    /* 判定：一圈判定色的框（蓋在原本的框上）＋右上角的圓章 */
+    #x-compare-cards .xcc-ring { position: absolute; inset: -3px; box-sizing: border-box; border: 6px solid var(--sc-good); border-radius: 32px; }
+    #x-compare-cards .xcc-col[data-mark="bad"] .xcc-ring { border-color: var(--sc-warn); }
+    #x-compare-cards .xcc-mark { position: absolute; right: -32px; top: -32px; --d: 88px; }
+  </style>
+  <div id="x-compare-cards" data-composition-id="x-compare-cards" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"631":[0.4,3.0],"632":[3.1,5.6],"633":[5.8,8.6],"634":[8.7,13.4]},"refs":{"#631@空白頁":1.2,"#632@三小時":3.8,"#633@清單":6.4,"#634@十分鐘":9.4}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xcc-stage" data-wide-zoom="1.2" data-layout-grow>
+      <div id="xcc-row">
+        <div id="xcc-col1" class="xcc-col" data-mark="bad"> <!-- @sub items.1.mark: <div id="xcc-col1" class="xcc-col" data-mark="{{items.1.mark}}"> @@ always: <div id="xcc-col1" class="xcc-col"> -->
+          <div id="xcc-c1" class="xcc-card" data-layout-allow-tight>
+            <div class="xcc-bar"><span class="sc-opt" data-fill="items.1.head">從空白頁寫</span></div>
+            <div class="xcc-body">
+              <span class="xcc-pic sc-pic" data-pic="pic" data-fill="items.1.pic"><i data-illus-src="kit/pics/file/file-text.svg" style="display:block;width:100%;height:100%"></i></span>
+            </div>
+            <!-- @if items.1.mark { -->
+            <div class="xcc-ring"></div>
+            <span class="xcc-mark sc-mark" data-mark="bad" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> <!-- @sub always: <span class="xcc-mark sc-mark" data-mark="{{items.1.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> -->
+            <!-- @} -->
+          </div>
+          <div id="xcc-v1" class="xcc-verdict"><span class="sc-opt" data-fill="items.1.verdict">花三小時</span></div>
+        </div>
+        <div id="xcc-col2" class="xcc-col" data-mark="good"> <!-- @sub items.2.mark: <div id="xcc-col2" class="xcc-col" data-mark="{{items.2.mark}}"> @@ always: <div id="xcc-col2" class="xcc-col"> -->
+          <div id="xcc-c2" class="xcc-card" data-layout-allow-tight>
+            <div class="xcc-bar"><span class="sc-opt" data-fill="items.2.head">照清單填</span></div>
+            <div class="xcc-body">
+              <span class="xcc-pic sc-pic" data-pic="pic" data-fill="items.2.pic"><i data-illus-src="kit/pics/work/checklist.svg" style="display:block;width:100%;height:100%"></i></span>
+            </div>
+            <!-- @if items.2.mark { -->
+            <div class="xcc-ring"></div>
+            <span class="xcc-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> <!-- @sub always: <span class="xcc-mark sc-mark" data-mark="{{items.2.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> -->
+            <!-- @} -->
+          </div>
+          <div id="xcc-v2" class="xcc-verdict"><span class="sc-opt" data-fill="items.2.verdict">十分鐘</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-compare-cards'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-compare-cards'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#631@空白頁'), T2 = P.at('#633@清單');   // 講到每一邊的時刻（T1 比 T2 早）
+    const V1 = P.at('#632@三小時');                        // 第 1 邊的結論出現的時刻（沒寫就是講到那一邊之後 0.8 秒）  // @sub !items.1.verdictAt: const V1 = T1 + 0.8;
+    const V2 = P.at('#634@十分鐘');                        // 第 2 邊的結論出現的時刻（沒寫就是講到那一邊之後 0.8 秒）  // @sub !items.2.verdictAt: const V2 = T2 + 0.8;
+
+    const END = Math.max(V1, V2) + 1.2;                  // 兩邊都講完、結論落地之後：兩邊都亮回來
+
+    // 0：兩張卡並排進場，一出來就在定位；卡片下面留給結論
+    P.pop('.xcc-card', 0.5, { from: 0.92, dy: 20, stagger: 0.12 });
+
+    // 1：講到第 1 邊，另一邊壓暗；講到結論，結論大字彈出、蓋上判定章
+    P.dim('#xcc-col2', T1, { to: 0.4 });
+    P.pop('#xcc-v1', V1, { from: 0.92, dy: 20 });
+    P.pop('#xcc-c1 .xcc-mark', V1 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xcc-c1 .xcc-ring', V1 + 0.15, { dur: 0.3 });  // @if items.1.mark
+
+    // 2：講到第 2 邊，換它亮、第 1 邊壓暗
+    P.dim('#xcc-col1', T2, { to: 0.4 });  P.dim('#xcc-col2', T2, { to: 1 });
+    P.pop('#xcc-v2', V2, { from: 0.92, dy: 20 });
+    P.pop('#xcc-c2 .xcc-mark', V2 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xcc-c2 .xcc-ring', V2 + 0.15, { dur: 0.3 });  // @if items.2.mark
+
+    // 收：兩邊都講完，第 1 邊也亮回來，停在完成態
+    P.dim('#xcc-col1', END, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-compare-cards'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

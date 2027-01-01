@@ -1,0 +1,175 @@
+<!-- 預設拍型：A 流程（BEATS.md §3 A；幾個來源 → 一個處理者 → 一份成果，從左往右一站一站出現） -->
+<!doctype html>
+<!--
+  x-pipeline：來源 → 角色 → 結果（第二層 custom，layout: "fullscreen"；左邊幾個來源、中間一個處理的角色、右邊一張逐列打勾的結果卡）
+
+  【適用的講解】
+  講「資料從哪來、交給誰處理、最後產出什麼」：
+  例如「會議的錄音、筆記跟信件，全部交給 AI 助理，它就會整理出一份會議紀錄：重點整理、待辦事項、下次開會的時間」。
+  角色的大圖和名稱一開始就在中間。講到來源，左邊 2–3 個來源（小圖＋名稱）依序彈出 → 講到角色，線從來源拉到角色 →
+  講到成果，箭頭拉到右邊、結果卡彈出（標題和空的列都在）→ 每講到一項，那一列填上字、打勾。
+
+  【不要用在哪裡】
+  - 兩台裝置之間資料怎麼走、不經過中繼：用 x-architecture。
+  - 有先後的步驟（每一步都是動作，不是「來源／處理者／成果」）：用 x-steps 或 x-process。
+  - 一個來源分到好幾個去處：用 x-branch；一個中心接好幾個：用 x-hub。
+  - 只有一個來源，或成果只有一句話（列不出兩項）：用 x-steps。
+
+  【要改的地方】
+  這支沒有圖示（不用 kit/icons.json 的圖示圓）：圖都走圖片欄位 .sc-pic，外面那一層標 data-pic：
+  圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  1. 來源 .xpl-src（2–3 個）：小圖 .xpl-spic、名稱 .xpl-sname（≤ 4 字）。只要兩個就刪掉 #xpl-s3，線 #xpl-l1 照檔裡「兩個來源」的註解改。
+  2. 角色 #xpl-actor：大圖 .xpl-apic（大小不用寫，跟著版面）、名稱 #xpl-aname（≤ 4 字）。
+  3. 結果卡 #xpl-out：標題列 .xpl-bar（≤ 6 字）、列 .xpl-row（2–3 列，每列 ≤ 5 字）。只要兩列就刪掉 #xpl-r3 和 script 裡帶 R3 的地方。
+  4. 綁句：<script> 開頭的 TS、TA、TC、R1–R3（見【綁句欄位】）。
+  字放不下就縮文案，不縮字。
+
+  【綁句欄位】
+  TS = P.at('#651@錄音')：講到來源的時刻，來源依序彈出。
+  TA = P.at('#652@助理')：講到角色的時刻，線從來源拉到角色。
+  TC = P.at('#653@會議紀錄')：講到成果的時刻，箭頭拉到右邊、結果卡彈出（選填；不寫就是第 1 列之前 0.9 秒）。
+  R1 = P.at('#654@重點')、R2 = P.at('#655@待辦')、R3 = P.at('#656@下次')：講到每一項的時刻，那一列填上字、打勾。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  TS ≥ 0.5（build 的淡入）
+  TA ≥ TS + 2.0（來源彈完，再讓人看清楚）
+  TC ≥ TA + 2.0（線 0.5 秒拉到）
+  R1 ≥ TC + 2.0（箭頭、結果卡 0.8 秒落地）
+  R2 ≥ R1 + 2.0
+  R3 ≥ R2 + 2.0
+  D ≥ R3 + 2.5（最後一列 0.5 秒打完勾，完成態停 1.5 秒以上；D＝plan.json 這段的長度）
+  沒寫成果的時間時，TC 就是 R1 之前 0.9 秒（這時 R1 要在 TA 之後 2.9 秒以上）。只有兩列時沒有 R3，最後一行看 R2。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  fullscreen：沒有主卡，內容直接放在舞台 #xpl-stage（left 120、top 150、1180×708，右緣 1300）；離場由 build 處理，結尾停在完成態。
+  舞台是一列 flex，整組左右置中、上下置中：來源 ｜ 線 ｜ 角色 ｜ 箭頭 ｜ 結果卡。每一樣一進場就在最後的位置。
+  寬度由 script 在載入時算一次（都取整數）：來源和結果卡照字的寬度，剩下的平分給兩條線（40–110）和角色的圖（240–296）。
+  來源：白卡高 128、圓角 28、3px 框，小圖 72（圖庫線稿 60，kit 會再放大 1.4 倍）＋名稱 60；卡片同寬（最長的那個），上下間距 24。
+  角色：大圖 240–296（正方形，寬度跟著剩下的空間）＋下面的名稱 60，圖和名稱當成一塊，這一塊的中線對齊整列的中線（線接在這一塊的正中間）。
+  結果卡：白卡圓角 28、3px 框；標題列高 100（灰底，字 60）；每列高 96，字 60 靠左、右邊一個直徑 52 的圈。
+  還沒講到的列是一條灰色的佔位條＋空圈，講到才換成字、圈裡彈出綠勾。
+  線：主色 5px，寬度跟著剩下的空間（40–110），兩端離元件 12。來源那一組線是「每個來源一條橫線 → 一條直線 → 一條橫線到角色」，
+  直線上的座標跟著來源的個數（三個：64／216／368，兩個：64／216），不用量。
+  字數都到上限時整組剛好 1180 寬：來源 392＋線 64＋角色 242＋箭頭 64＋結果卡 418；字少的時候線變長、角色的圖變大，整組置中。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-pipeline 來源到角色到結果</title></head>
+<body>
+<template id="x-pipeline-template">
+  <style>
+    #x-pipeline { position: absolute; inset: 0; }
+    #x-pipeline .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗） */
+    #x-pipeline #xpl-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px;
+                             display: flex; align-items: center; justify-content: center; color: var(--sc-fs-ink); }
+    /* 來源：小圖＋名稱的白卡，直排、同寬 */
+    #x-pipeline #xpl-srcs { flex: none; display: grid; gap: 24px; }
+    #x-pipeline .xpl-src { box-sizing: border-box; height: 128px; padding: 0 28px 0 32px; display: flex; align-items: center; gap: 14px;
+                           border: 3px solid var(--sc-fs-card-line); border-radius: 28px; background: var(--sc-fs-card); }
+    #x-pipeline .xpl-spic { --pic: 72px; }
+    #x-pipeline .xpl-spic[data-pic="pic"] { --pic: 60px; margin: 0 6px; }   /* 圖庫線稿 kit 會放大 1.4 倍：盒子小一點，佔的位置一樣是 72 */
+    #x-pipeline .xpl-sname { white-space: nowrap; font-size: 60px; line-height: 80px; font-weight: 800; --opt: 6px; }
+    /* 線：寬度跟著剩下的空間，座標用百分比；來源那一組的高度＝來源那一欄的高度（三個 432、兩個 280） */
+    #x-pipeline .xpl-link { flex: 1 1 40px; min-width: 0; max-width: 110px; margin: 0 12px; overflow: visible; }
+    #x-pipeline .xpl-link line { fill: none; stroke: var(--brand); stroke-width: 5px; stroke-linecap: round; }
+    #x-pipeline .xpl-link path { fill: none; stroke: var(--brand); stroke-width: 5px; stroke-linecap: round; stroke-linejoin: round; }
+    #x-pipeline #xpl-l1 { height: 432px; }  /* @sub sources==2: #x-pipeline #xpl-l1 { height: 280px; } */
+    #x-pipeline #xpl-l2 { height: 48px; }
+    /* 角色：大圖＋名稱當成一塊，這一塊上下置中（線接在這一塊的正中間）；圖是正方形，寬度跟著剩下的空間（240–296） */
+    #x-pipeline #xpl-actor { flex: 1 1 240px; min-width: 240px; max-width: 296px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    #x-pipeline .xpl-apic { width: 100%; height: auto; aspect-ratio: 1; }
+    #x-pipeline #xpl-aname { white-space: nowrap; font-size: 60px; line-height: 80px; font-weight: 900; --opt: 6px; }
+    /* 結果卡：標題列＋逐列打勾 */
+    #x-pipeline #xpl-out { flex: none; box-sizing: border-box; min-width: 300px; display: flex; flex-direction: column;
+                           border: 3px solid var(--sc-fs-card-line); border-radius: 28px; background: var(--sc-fs-card); }
+    #x-pipeline .xpl-bar { box-sizing: border-box; height: 100px; padding: 0 24px; border-radius: 25px 25px 0 0; background: var(--sc-fs-card-line);
+                           display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 60px; line-height: 80px; font-weight: 900; --opt: 6px; }
+    #x-pipeline .xpl-rows { padding: 12px 24px 16px; display: grid; }
+    #x-pipeline .xpl-row { position: relative; height: 96px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #x-pipeline .xpl-rt { white-space: nowrap; font-size: 60px; line-height: 80px; font-weight: 700; --opt: 6px; }
+    #x-pipeline .xpl-ph { position: absolute; left: 0; top: 38px; width: 168px; height: 20px; border-radius: 10px; background: var(--sc-fs-card-line); }
+    #x-pipeline .xpl-slot { position: relative; flex: none; box-sizing: border-box; width: 52px; height: 52px; border: 3px solid var(--sc-fs-card-line); border-radius: 50%; }
+    #x-pipeline .xpl-ok { position: absolute; left: -3px; top: -3px; --d: 52px; }
+  </style>
+  <div id="x-pipeline" data-composition-id="x-pipeline" data-width="1920" data-height="1080" data-duration="15.5"
+       data-cues-sample='{"start":0,"D":15.5,"cues":{"651":[0.4,3.0],"652":[3.1,5.4],"653":[5.5,7.6],"654":[7.7,9.9],"655":[10.0,12.1],"656":[12.2,15.0]},"refs":{"#651@錄音":1.0,"#652@助理":3.4,"#653@會議紀錄":5.8,"#654@重點":8.0,"#655@待辦":10.2,"#656@下次":12.4}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xpl-stage" data-wide-zoom="1.2">
+      <div id="xpl-srcs">
+        <div id="xpl-s1" class="xpl-src"><span class="xpl-spic sc-pic" data-pic="pic" data-fill="sources.1.pic"><i data-illus-src="kit/pics/device/microphone.svg" style="display:block;width:100%;height:100%"></i></span><span class="xpl-sname"><span class="sc-opt" data-fill="sources.1.text">錄音</span></span></div>
+        <div id="xpl-s2" class="xpl-src"><span class="xpl-spic sc-pic" data-pic="pic" data-fill="sources.2.pic"><i data-illus-src="kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span><span class="xpl-sname"><span class="sc-opt" data-fill="sources.2.text">筆記</span></span></div>
+        <!-- @if sources>=3 { -->
+        <div id="xpl-s3" class="xpl-src"><span class="xpl-spic sc-pic" data-pic="pic" data-fill="sources.3.pic"><i data-illus-src="kit/pics/comm/mail.svg" style="display:block;width:100%;height:100%"></i></span><span class="xpl-sname"><span class="sc-opt" data-fill="sources.3.text">信件</span></span></div>
+        <!-- @} -->
+      </div>
+      <!-- 來源 → 角色的線。兩個來源：拿掉 y 368 那一條，直線改成 y1="64" y2="216"，最後一條改成 y1="140" y2="140"，CSS 的 #xpl-l1 高度改 280 -->
+      <svg id="xpl-l1" class="xpl-link" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <line x1="0" y1="64" x2="50%" y2="64"/>
+        <line x1="0" y1="216" x2="50%" y2="216"/>
+        <line x1="0" y1="368" x2="50%" y2="368"/> <!-- @if sources>=3 -->
+        <line x1="50%" y1="64" x2="50%" y2="368"/> <!-- @sub sources==2: <line x1="50%" y1="64" x2="50%" y2="216"/> -->
+        <line x1="50%" y1="216" x2="100%" y2="216"/> <!-- @sub sources==2: <line x1="50%" y1="140" x2="100%" y2="140"/> -->
+      </svg>
+      <div id="xpl-actor">
+        <span class="xpl-apic sc-pic" data-pic="pic" data-fill="actor"><i data-illus-src="kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div id="xpl-aname"><span class="sc-opt" data-fill="actorText">AI 助理</span></div>
+      </div>
+      <!-- 角色 → 結果卡的箭頭 -->
+      <svg id="xpl-l2" class="xpl-link" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <line x1="0" y1="50%" x2="100%" y2="50%"/>
+        <svg x="100%" y="50%" overflow="visible"><path d="M-18 -16L0 0L-18 16"/></svg>
+      </svg>
+      <div id="xpl-out" data-layout-allow-tight>
+        <div class="xpl-bar"><span class="sc-opt" data-fill="resultTitle">會議紀錄</span></div>
+        <div class="xpl-rows">
+          <div id="xpl-r1" class="xpl-row"><i class="xpl-ph"></i><span class="xpl-rt"><span class="sc-opt" data-fill="results.1.text">重點整理</span></span><span class="xpl-slot"><span class="xpl-ok sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span></div>
+          <div id="xpl-r2" class="xpl-row"><i class="xpl-ph"></i><span class="xpl-rt"><span class="sc-opt" data-fill="results.2.text">待辦事項</span></span><span class="xpl-slot"><span class="xpl-ok sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span></div>
+          <!-- @if results>=3 { -->
+          <div id="xpl-r3" class="xpl-row"><i class="xpl-ph"></i><span class="xpl-rt"><span class="sc-opt" data-fill="results.3.text">下次開會</span></span><span class="xpl-slot"><span class="xpl-ok sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span></div>
+          <!-- @} -->
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-pipeline'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-pipeline'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const TS = P.at('#651@錄音');                        // 講到來源的時刻
+    const TA = P.at('#652@助理');                        // 講到角色的時刻
+    const R1 = P.at('#654@重點'), R2 = P.at('#655@待辦'), R3 = P.at('#656@下次');   // 講到成果每一項的時刻  // @sub results==2: const R1 = P.at('#654@重點'), R2 = P.at('#655@待辦');
+    const TC = P.at('#653@會議紀錄');                    // 講到成果的時刻（沒寫就是第 1 列之前 0.9 秒）  // @sub !resultAt: const TC = R1 - 0.9;
+
+    // 版面（載入時算一次，不用改）：來源和結果卡的寬度取偶數（英文字的寬度有小數，框線會糊），剩下的空間分給兩條線和角色的圖
+    var even = function (el) { var w = 2 * Math.ceil(parseFloat(getComputedStyle(el).width) / 2); el.style.width = w + 'px'; return w; };
+    var free = 1180 - 48 - even($q('#xpl-srcs')[0]) - even($q('#xpl-out')[0]);   // 48＝兩條線左右各 12 的間距
+    var add = Math.max(0, Math.floor((free - 320) / 3));
+    var link = Math.min(110, 40 + add), pic = Math.max(240, Math.min(296, 2 * Math.floor((free - 2 * link) / 2)));
+    $q('.xpl-link').forEach(function (el) { el.style.flex = '0 0 ' + link + 'px'; });
+    $q('#xpl-actor')[0].style.flex = '0 0 ' + pic + 'px';
+
+    // 拍 1 來源：依序彈出（角色的圖和名稱從段起點就在）
+    P.pop('.xpl-src', TS, { from: 0.92, dy: 20, stagger: 0.15 });
+    // 拍 2 角色：線從來源拉到角色
+    P.wipe('#xpl-l1', TA, { dir: 'left', dur: 0.5 });
+    // 拍 3 成果：箭頭拉到右邊，結果卡彈出（標題和空的列都在）
+    P.wipe('#xpl-l2', TC, { dir: 'left', dur: 0.35 });
+    P.pop('#xpl-out', TC + 0.3, { from: 0.92, dy: 20 });
+    // 拍 4… 逐列：佔位條淡出、字在同一個位置淡入，圈裡彈出綠勾
+    P.out('#xpl-r1 .xpl-ph', R1, { dur: 0.3 });  P.in('#xpl-r1 .xpl-rt', R1, { dur: 0.4 });  P.pop('#xpl-r1 .xpl-ok', R1 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });
+    P.out('#xpl-r2 .xpl-ph', R2, { dur: 0.3 });  P.in('#xpl-r2 .xpl-rt', R2, { dur: 0.4 });  P.pop('#xpl-r2 .xpl-ok', R2 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });
+    P.out('#xpl-r3 .xpl-ph', R3, { dur: 0.3 });  P.in('#xpl-r3 .xpl-rt', R3, { dur: 0.4 });  P.pop('#xpl-r3 .xpl-ok', R3 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });  // @if results>=3
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-pipeline'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

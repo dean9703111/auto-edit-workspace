@@ -475,7 +475,7 @@ export function remapPlanByText(plan, oldCues, newCues, { warp = timeWarp(oldCue
     if (Array.isArray(ed.gains) && ed.gains.length) { next.gains = ed.gains.map((g) => (g && Number.isFinite(g.from) && Number.isFinite(g.to) ? { ...g, from: w(g.from), to: w(g.to) } : g)); did.push(`gains ${ed.gains.length} 筆`); }
     for (const k of ['joins', 'sfx']) if (Array.isArray(ed[k]) && ed[k].length) { next[k] = ed[k].map((x) => (x && Number.isFinite(x.at) ? { ...x, at: w(x.at) } : x)); did.push(`${k} ${ed[k].length} 筆`); }
     if (did.length) { out = { ...out, edit: next }; notes.push(`edit 的秒數照字換算到新時間軸：${did.join('、')} → 剪掉的範圍逐筆聽一次（node shared/template/tools/build.mjs 的 ⚠ 會點出剪點旁邊還有停頓的）`); }
-    const left = Object.keys(ed).filter((k) => !['cuts', 'gains', 'joins', 'sfx', 'fadeIn', 'fadeOut', 'volume', 'level'].includes(k) && ed[k] != null && typeof ed[k] === 'object');
+    const left = Object.keys(ed).filter((k) => !['cuts', 'gains', 'joins', 'sfx', 'fadeIn', 'fadeOut', 'volume', 'level', 'cover'].includes(k) && ed[k] != null && typeof ed[k] === 'object');
     if (left.length) notes.push(`edit.${left.join('、edit.')} 沒有換算（工具不知道裡面哪些是 rough.mp4 的秒數）→ 自己檢查`);
   }
   if (warp.cover < WARP.minCover) notes.unshift(`新舊字幕只有 ${Math.round(warp.cover * 100)}% 的字對得上（講稿改很多？）：句號是照對得上的字內插的，可能不準 → 逐段看 build 的 ⚠，不對就從備份的 plan.json 重排`);
