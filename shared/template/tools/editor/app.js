@@ -5160,6 +5160,9 @@ document.addEventListener('compositionend', () => { app.composing = false; });
 // 切回對話、關分頁：馬上存，不等那一秒。沒存到才擋關頁
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushNow(); });
 window.addEventListener('pagehide', flushNow);
+// 換到補錄台、封面台、輸出預覽再回來、重新整理：停在剛剛看的地方（這個分頁自己記，一個專案一個）
+const lastTKey = () => `editor-t:${app.server?.project?.dir || ''}`;
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem(lastTKey(), String(app.t)); } catch { /* 不記也沒關係 */ } });
 window.addEventListener('beforeunload', (e) => {
   flushNow();
   // 最新的修改已經送出去（keepalive），換頁、關頁都會存好，不用問。只有真的存不到才問
@@ -5173,6 +5176,7 @@ window.addEventListener('beforeunload', (e) => {
   renderCheck(); renderMode();
   await loadState();
   if (app.lead) app.seek(app.startAt());   // 126 有片頭封面：打開就停在封面開頭
+  try { const v = sessionStorage.getItem(lastTKey()); if (v != null && Number.isFinite(Number(v))) { app.seek(Number(v)); timeline.reveal(app.t, app.t); } } catch { /* 從頭開始 */ }   // 網址有 ?seg、?t 的照網址（tryDeepLink 在後面）
   requestAnimationFrame(frame);
   setInterval(pollVersion, 2500);
   // 有成品就開在完成影片預覽：來這裡多半是要看片。?view=sim 才開快速試聽；還沒做過、沒有播放器時留在快速試聽（?view=final 會講原因）
