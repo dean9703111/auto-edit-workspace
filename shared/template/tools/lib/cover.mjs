@@ -503,7 +503,7 @@ export function makeCovers({ project, templateDir, root, chrome, only = null, se
     const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', png, '-vf', `crop=${W}:${H}:0:0`, '-q:v', '2', jpg], { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`存不出 ${path.basename(jpg)}：${String(r.stderr).trim().slice(-200)} → 跑 ffmpeg -version 確認 ffmpeg 能用`);
     fs.rmSync(png, { force: true });
-    if (data.pick === scene) fs.copyFileSync(jpg, path.join(outDir, 'cover.jpg'));   // 選定的那張重出了：cover.jpg（影片開頭放的也是它）跟著換
+    if (data.pick === scene) fs.copyFileSync(jpg, path.join(outDir, 'cover.jpg'));   // 選定的那張重出了：cover.jpg（勾了「放到影片開頭」時放的也是它）跟著換
     files.push(jpg);
   }
   log(`✓ 封面 ${files.length} 張（${V ? '直式 1080×1920，標題和主視覺在中間 3:4 裡' : '橫式 1920×1080'}${scenes.includes('cutout') ? `；講者用 ${useAt} 秒那一格${cutout ? '、已去背' : ''}` : ''}）`);

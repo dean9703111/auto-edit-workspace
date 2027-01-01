@@ -77,7 +77,7 @@
  *       印出做封面的完整指令（三個情境各一張、cover.json 的寫法與上限、生圖走哪條路、出圖指令），照它做；和封面台「複製封面指令」是同一段。
  *       使用者在封面台改過情境的描述、取消過情境，這裡照用；--title 是使用者指定的標題（每一張都用它）。
  *   node shared/template/tools/media.mjs cover --project projects/<專案> --pick <cutout|mock|icon>
- *       選定一張：複製成 output/cover/cover.jpg；影片 0:00 也會自動放這一張（assets/cover/ 有圖就放那一張，只有一張生效；用不到就在封面台按「拿掉」）。
+ *       選定一張：複製成 output/cover/cover.jpg，當縮圖用，不會放進影片。使用者說要放到影片開頭：請他在封面台勾「放到影片開頭」，或在 work/cover/cover.json 最外層加 "open": true（assets/cover/ 有圖就放那一張）。
  *   node shared/template/tools/media.mjs matte-setup
  *       下載人物去背模型（u2net_human_seg，約 170 MB，只下載一次；放在使用者家目錄的 .cache/hyperframes/）。用到講者去背的模板動畫（x-wall 這類，
  *       填資料規格寫 "matte": true）時 build 會說要先跑這條；跑之前先問使用者。不用 --project。已經下載過就只印 ✓。

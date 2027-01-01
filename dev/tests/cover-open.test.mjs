@@ -23,9 +23,11 @@ const project = (t, files = {}) => {
 const pic = (file, size = '640x360', color = 'orange') => { fs.mkdirSync(path.dirname(file), { recursive: true }); assert.equal(spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:size=${size}`, '-frames:v', '1', file]).status, 0); return file; };
 const names = (p, dir) => { try { return fs.readdirSync(path.join(p, dir)).sort(); } catch { return []; } };
 
-test('125 只有一張生效：資料夾的優先，沒有才用封面台選的；系統檔不算；兩張以上、不能用的格式要說清楚', (t) => {
+test('125、128 只有一張生效：資料夾的優先；封面台選的要另外勾才放；系統檔不算；兩張以上、不能用的格式要說清楚', (t) => {
   assert.equal(O.openCover(project(t)), null, '什麼都沒放');
-  const picked = { 'work/cover/cover.json': JSON.stringify({ pick: 'mock', covers: {} }), 'output/cover/cover.jpg': 'x' };
+  const picked = { 'work/cover/cover.json': JSON.stringify({ pick: 'mock', open: true, covers: {} }), 'output/cover/cover.jpg': 'x' };
+  assert.equal(O.openCover(project(t, { ...picked, 'work/cover/cover.json': JSON.stringify({ pick: 'mock', covers: {} }) })), null, '只選定＝縮圖，不放進影片');
+  assert.equal(O.openCover(project(t, { ...picked, 'work/cover/cover.json': JSON.stringify({ open: true, covers: {} }) })), null, '勾了但沒有選定的圖');
   assert.deepEqual([O.openCover(project(t, picked))].map((c) => [c.from, path.basename(c.file)])[0], ['studio', 'cover.jpg']);
   assert.equal(O.openCover(project(t, { 'output/cover/cover.jpg': 'x' })), null, '沒有選定就不放');
   const both = O.openCover(project(t, { ...picked, 'assets/cover/我的.PNG': 'x', 'assets/cover/.DS_Store': 'x', 'assets/cover/Thumbs.db': 'x', 'assets/cover/原稿.psd': 'x' }));
@@ -34,9 +36,9 @@ test('125 只有一張生效：資料夾的優先，沒有才用封面台選的�
   assert.match(O.openCover(project(t, { 'assets/cover/a.heic': 'x' })).problem, /a\.heic 不能當封面 → 換成 JPG、PNG 或 WebP/);
 });
 
-test('125 上傳：放進 assets/cover/，原本的移到 work/cover/replaced/ 不刪；不是圖片就不換；拿掉一次拿一張', async (t) => {
+test('125 上傳：放進 assets/cover/，原本的移到 work/cover/replaced/ 不刪；不是圖片就不換；拿掉一次就沒有封面，縮圖還在', async (t) => {
   if (!(await needs(t, 'ffmpeg'))) return;
-  const p = project(t, { 'assets/cover/a.jpg': 'A', 'assets/cover/b.png': 'B', 'work/cover/cover.json': JSON.stringify({ pick: 'mock', at: 3, covers: {} }), 'output/cover/cover.jpg': 'P' });
+  const p = project(t, { 'assets/cover/a.jpg': 'A', 'assets/cover/b.png': 'B', 'work/cover/cover.json': JSON.stringify({ pick: 'mock', open: true, at: 3, covers: {} }), 'output/cover/cover.jpg': 'P' });
   assert.throws(() => O.putOpenCover(p, Buffer.from('not an image'), 'png'), /讀不出圖片/);
   assert.deepEqual(names(p, 'assets/cover'), ['a.jpg', 'b.png'], '讀不出來：原本的都沒動，也沒留下暫存');
   const bytes = fs.readFileSync(pic(path.join(p, 'new.png')));
@@ -46,12 +48,11 @@ test('125 上傳：放進 assets/cover/，原本的移到 work/cover/replaced/ �
   O.putOpenCover(p, bytes, 'png');
   O.putOpenCover(p, bytes, 'png');
   assert.deepEqual(names(p, 'work/cover/replaced'), ['a.jpg', 'b.png', 'cover-2.png', 'cover.png'], '同名加編號，不互蓋');
-  // 拿掉：先拿資料夾的（改放封面台選的），再按一次連選定也取消
+  // 拿掉：資料夾的移走、選定的取消勾選；選定的縮圖本身不動
   assert.deepEqual(O.dropOpenCover(p), ['work/cover/replaced/cover-3.png']);
-  assert.equal(O.openCover(p).from, 'studio');
-  O.dropOpenCover(p);
   assert.equal(O.openCover(p), null);
-  assert.deepEqual(CV.readCover(p), { at: 3, covers: {} }, '只拿掉選定，其他內容都在');
+  assert.deepEqual(CV.readCover(p), { pick: 'mock', at: 3, covers: {} }, '只取消勾選，其他內容都在');
+  assert.equal(fs.readFileSync(path.join(p, 'output/cover/cover.jpg'), 'utf8'), 'P');
   assert.deepEqual(O.dropOpenCover(p), []);
 });
 
@@ -227,7 +228,7 @@ test('125 素材清單不看封面：剪乾淨之後換封面，不會被說成�
   assert.deepEqual(listAssets(p).map((f) => f.path), ['assets/camera/a.mp4']);
 });
 
-test('125 封面台：上傳、只有一張生效、拿掉、選定的自動放進開頭、放了兩張會說；換了封面，預覽要更新', { skip: noUi }, async (t) => {
+test('125、128 封面台：選定只存縮圖、勾了才放進開頭；上傳、只有一張生效、拿掉、放了兩張會說；換了封面，預覽要更新', { skip: noUi }, async (t) => {
   const puppeteer = (await import('puppeteer-core')).default;
   const { startEditor } = await imp('editor.mjs');
   const { findChrome } = await imp('lib/audit-browser.mjs');
@@ -255,18 +256,35 @@ test('125 封面台：上傳、只有一張生效、拿掉、選定的自動放�
     await until('#openShot', /還沒有封面/);
     assert.equal(await page.$eval('#openRemove', (el) => el.hidden), true);
     assert.equal(await stale(), false);
-    // 選定的那張自動放進開頭
+    assert.equal(await page.$eval('#openPickedRow', (el) => el.hidden), true, '還沒選定：沒有東西可以勾');
+    // 選定：只存縮圖，影片開頭還是沒有封面
     await page.waitForSelector('.cv-card[data-scene="mock"] [data-act="pick"]:not([disabled])');
     await page.click('.cv-card[data-scene="mock"] [data-act="pick"]');
+    await until('.cv-card[data-scene="mock"] .cv-msg', /這是縮圖，不會放進影片/);
+    assert.ok(fs.existsSync(path.join(p, 'output/cover/cover.jpg')));
+    assert.match(await text('#openShot'), /還沒有封面/);
+    assert.equal(await stale(), false, '影片沒有變');
+    assert.deepEqual(await page.$eval('#openPickedRow', (el) => [el.hidden, el.textContent.trim(), el.querySelector('input').checked]), [false, '把選定的「情境模擬」放到影片開頭', false]);
+    // 勾了才放進去；取消就拿掉；重新整理還記得
+    await page.click('#openPicked');
     await until('#openNow', /下面選的「情境模擬」/);
-    await until('.cv-card[data-scene="mock"] .cv-msg', /影片開頭也會放這張/);
+    await until('#openMsg', /會放到影片開頭/);
     assert.equal(await stale(), true, '封面換了，完成影片預覽是舊的');
+    await page.click('#openPicked');
+    await until('#openShot', /還沒有封面/);
+    assert.equal(await stale(), false);
+    await page.click('#openPicked');
+    await until('#openNow', /下面選的「情境模擬」/);
+    await page.reload();
+    await until('#openNow', /下面選的「情境模擬」/);
+    assert.equal(await page.$eval('#openPicked', (el) => el.checked), true);
     // 上傳：蓋過選定的，圖真的看得到
     await (await page.$('#openFile')).uploadFile(mine);
     await until('#openNow', /assets\/cover\/cover\.png/);
     await until('#openMsg', /已放進 assets\/cover\//);
     await page.waitForFunction(() => document.querySelector('#openShot img')?.naturalWidth === 1920);
     assert.equal(await text('#openUpload'), '換一張');
+    assert.equal(await page.$eval('#openPickedRow', (el) => el.hidden), true, '放了自己的圖就用那張');
     // 不是圖片：說清楚，原本的還在
     const bad = path.join(root, 'bad.png');
     fs.writeFileSync(bad, 'nope');
@@ -277,13 +295,12 @@ test('125 封面台：上傳、只有一張生效、拿掉、選定的自動放�
     pic(path.join(p, 'assets/cover/第二張.jpg'));
     await until('#openMsg', /有 2 張圖（cover\.png、第二張\.jpg）/);
     await until('#openShot', /還不能決定放哪一張/);
-    // 拿掉：資料夾清空，改放選定的那張；再按一次就沒有封面
-    await page.click('#openRemove');
-    await until('#openNow', /下面選的「情境模擬」/);
-    assert.deepEqual(names(p, 'work/cover/replaced'), ['cover.png', '第二張.jpg']);
+    // 拿掉：按一次就沒有封面，選定的縮圖還在
     await page.click('#openRemove');
     await until('#openShot', /還沒有封面/);
-    assert.equal(await page.$('.cv-card.picked'), null);
+    assert.deepEqual(names(p, 'work/cover/replaced'), ['cover.png', '第二張.jpg']);
+    assert.ok(await page.$('.cv-card[data-scene="mock"].picked'));
+    assert.equal(await page.$eval('#openPicked', (el) => el.checked), false);
     assert.equal(await stale(), false);
     assert.deepEqual(errors, []);
   } finally {

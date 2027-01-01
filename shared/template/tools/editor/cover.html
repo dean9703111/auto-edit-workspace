@@ -70,6 +70,9 @@
   .cv-open.is-dragover { border-color: var(--accent); }
   .cv-open h2 { margin: 0; font-size: 15px; }
   .cv-open .cv-now { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .cv-use { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 14px; font-weight: 700; }
+  .cv-use[hidden] { display: none; }
+  .cv-use input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
   .cv-blocked { padding: 40px 16px; text-align: center; color: var(--mute); }
   @media (max-width: 900px) { .cv-main, .cv-card, .cv-card.portrait { grid-template-columns: minmax(0, 1fr); } }
 </style>
@@ -116,14 +119,15 @@
       <div class="cv-shot" id="openShot"></div>
       <div>
         <h2 id="hOpen">影片開頭的封面</h2>
-        <p class="cv-hint">影片最前面先放這張（預設停 2.5 秒，再用 0.3 秒漸隱露出影片），之後才開始有聲音；整支影片會多這幾秒。要改幾秒、不要漸隱：回剪輯台點時間軸最前面的「封面」。只會放一張。</p>
+        <p class="cv-hint">選填，不放的話影片直接開始。放了就先停 2.5 秒，再用 0.3 秒漸隱露出影片，之後才開始有聲音；整支影片會多這幾秒。要改幾秒、不要漸隱：回剪輯台點時間軸最前面的「封面」。</p>
         <p class="cv-now" id="openNow"></p>
+        <label class="cv-use" id="openPickedRow" hidden><input type="checkbox" id="openPicked"><span id="openPickedText"></span></label>
         <div class="cv-actions">
           <button class="small primary" id="openUpload">上傳圖片</button><input type="file" id="openFile" accept="image/png,image/jpeg,image/webp" hidden>
           <button class="small" id="openRemove">拿掉</button>
         </div>
         <p class="cv-msg" id="openMsg" role="status"></p>
-        <p class="cv-hint">也可以把圖拖進這一格，或直接放進專案的 <code>assets/cover/</code>（只放一張）。那裡有圖就用那張，沒有才用下面選的。</p>
+        <p class="cv-hint">也可以把圖拖進這一格，或直接放進專案的 <code>assets/cover/</code>（只放一張）。下面按「選這張」只是存成縮圖，要放進影片得另外勾。</p>
       </div>
     </section>
   </div>
