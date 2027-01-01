@@ -1,0 +1,159 @@
+<!-- 預設拍型：D 清單（BEATS.md §3 D；左邊主視覺不動，右邊清單一列一拍＝字浮出＋列尾蓋狀態，講完全部亮回） -->
+<!doctype html>
+<!--
+  x-list-demo：主視覺＋逐列清單（第二層 custom，layout: "fullscreen"；左邊一張大圖＋一句大字，右邊清單卡先有空格子，講到哪一列才填字、列尾蓋勾或叉）
+
+  【適用的講解】
+  在講「某個角色／某樣東西」的幾件事，2–4 項、一項一個詞，而且每一項有好壞或有沒有，
+  例如「開完會之後交給 AI 助理：整理重點可以，列出待辦可以，寄給同事也可以，但是不能替你決定」。
+  左邊是這張清單在講的主角（圖＋一句大字），整段不動；右邊清單卡一開始就有標題和每一列的空格子，
+  講到哪一列，那一列的字浮出、列尾蓋上綠勾或紅叉，前一列壓暗；最後一列講完，全部亮回。
+
+  【不要用在哪裡】
+  - 沒有主角、只是一組要完成的事：用 x-checklist（純文字打勾清單，有進度條）。
+  - 每一項都有自己的圖：用 x-cards-row（並排圖卡）。
+  - 兩樣東西逐項比較：用 x-compare-cards 或 x-table-marks。
+  - 有先後順序的步驟：用 x-steps 或 x-process。
+  - 超過 4 項：拆兩段。只有 1 項：不下卡。
+
+  【要改的地方】
+  1. 主視覺：圖 #xld-pic（一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">＝image、官方標誌的 <svg>＝logo、
+     圖庫線稿 <i data-illus-src="kit/pics/…">＝pic、線條圖示的 <svg>＝icon）、大字 #xld-cap（≤ 6 字）。
+  2. 清單：標題列 .xld-bar（≤ 8 字）、每一列的字 .xld-t（≤ 8 字）。放不下就縮文案。
+  3. 列尾的狀態：.xld-mark 寫 data-mark="good"（綠勾）或 "bad"（紅叉）；那一列不標，就把 .xld-slot 那一行和 script 裡那一列的「狀態」那一行拿掉。
+  4. 綁句：<script> 開頭的 T1–T4（見【綁句欄位】）。
+  5. 這支沒有圖示（.sc-icon）：圖只有主視覺那一張，放在 #xld-pic。
+  項數是 3：刪掉 #xld-r4 整塊、script 開頭的「, T4 = P.at(…)」和「第 4 列」那兩行，ALL 改成 T3 + 1.6；2 項照這樣再刪第 3 列。
+
+  【綁句欄位】
+  T1 = P.at('#671@重點')、T2 = P.at('#672@待辦')、T3 = P.at('#673@寄給')、T4 = P.at('#674@決定')：講到那一項的時刻，
+  那一列的字逐字浮出，0.5 秒後列尾蓋上狀態；前一列的字和狀態壓暗（格子不變）。最後一列講完 1.6 秒（ALL），全部亮回。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 1.5（build 的淡入 0.5 秒，清單卡 0.5 秒起彈出、1.0 秒落地）
+  T2 ≥ T1 + 2.0（字浮出＋0.5 秒後蓋狀態，忙到 0.9 秒，再停 1 秒以上）
+  T3 ≥ T2 + 2.0
+  T4 ≥ T3 + 2.0
+  D ≥ T4 + 3.0（最後一列講完 1.6 秒全部亮回，再停 1 秒以上；D＝plan.json 這段的長度）
+  3 項時沒有 T4、2 項時沒有 T3、T4：最後一行的 T4 換成最後一項。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  fullscreen：舞台 1180×708（x 120–1300，右下角留給講者小視窗），左右兩塊上下置中、間距 48；離場由 build 處理。
+  左：寬 438，圖 372×372＋大字（96，放不下時 script 縮到放得下，下限 72＝6 個字）。整段不動。
+  右：清單卡圓角 32、3px 框，白卡不加陰影，寬度貼著最長的那一列（400–694），每一列同寬；兩塊一起在舞台置中；標題列高 112（字 72）；每一列高 112、圓角 20、淡底，列距 16，卡片高度照列數（4 列 654）。
+  列裡的字 72；有一列放不下（有狀態的列超過 7 個字）時 script 把每一列一起縮到放得下（下限 60）。列尾的狀態直徑 72，位置一開始就有一個白色的圓等著。
+  卡片和格子 0.5 秒進場後就在最後的位置，填字不長高。
+  直式：舞台縮 0.85 放在上半，字 72 還有 61；每一列最多 7 個字（fill.json portraitMax）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-list-demo 主視覺＋逐列清單</title></head>
+<body>
+<template id="x-list-demo-template">
+  <style>
+    #x-list-demo { position: absolute; inset: 0; }
+    #x-list-demo .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-list-demo #xld-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; align-items: center; justify-content: center; gap: 48px; color: var(--sc-fs-ink); }
+    /* 左：主視覺（圖＋一句大字），整段不動 */
+    #x-list-demo #xld-hero { flex: none; width: 438px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+    #x-list-demo #xld-pic { --pic: 372px; }
+    #x-list-demo #xld-cap { width: 438px; text-align: center; white-space: nowrap; font-size: 96px; line-height: 124px; font-weight: 900; }   /* 放不下時 script 縮到放得下（下限 72） */
+    /* 右：清單卡（標題列＋每一列的格子，一開始就在）。寬度貼著最長的那一列（上限 694），每一列同寬 */
+    #x-list-demo #xld-card { flex: none; width: max-content; min-width: 400px; max-width: 694px; box-sizing: border-box; display: flex; flex-direction: column; border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); }
+    #x-list-demo .xld-bar { flex: none; height: 112px; box-sizing: border-box; padding: 0 32px; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                            display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }
+    #x-list-demo #xld-rows { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+    #x-list-demo .xld-row { height: 112px; box-sizing: border-box; border-radius: 20px; background: color-mix(in srgb, var(--sc-fs-card-line) 60%, transparent); display: flex; align-items: center; gap: 20px; padding: 0 24px; }
+    #x-list-demo .xld-row:has(.xld-slot) { padding-right: 16px; }
+    #x-list-demo .xld-t { flex: 1 1 auto; min-width: 0; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }   /* 放不下時 script 把每一列一起縮（下限 60） */
+    /* 列尾的狀態：白色的圓一開始就在，講到才蓋上勾或叉 */
+    #x-list-demo .xld-slot { position: relative; flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--sc-fs-card); }
+    #x-list-demo .xld-mark { position: absolute; left: 0; top: 0; --d: 72px; }
+  </style>
+  <div id="x-list-demo" data-composition-id="x-list-demo" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"671":[0.4,3.8],"672":[4.0,6.4],"673":[6.6,9.0],"674":[9.2,13.5]},"refs":{"#671@重點":1.8,"#672@待辦":4.4,"#673@寄給":7.0,"#674@決定":9.6}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xld-stage" data-wide-zoom="1.2">
+      <div id="xld-hero">
+        <span id="xld-pic" class="sc-pic" data-pic="pic" data-fill="pic"><i data-illus-src="kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div id="xld-cap" data-fill="caption">AI 助理</div>
+      </div>
+      <div id="xld-card" data-layout-allow-tight>
+        <div class="xld-bar"><span class="sc-opt" data-fill="title">開完會之後</span></div>
+        <div id="xld-rows">
+          <div id="xld-r1" class="xld-row">
+            <span id="xld-t1" class="xld-t sc-opt" data-fill="items.1.text">整理重點</span>
+            <!-- @if items.1.mark { -->
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> <!-- @sub always: <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="{{items.1.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> -->
+            <!-- @} -->
+          </div>
+          <div id="xld-r2" class="xld-row">
+            <span id="xld-t2" class="xld-t sc-opt" data-fill="items.2.text">列出待辦</span>
+            <!-- @if items.2.mark { -->
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> <!-- @sub always: <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="{{items.2.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> -->
+            <!-- @} -->
+          </div>
+          <!-- @if n>=3 { -->
+          <div id="xld-r3" class="xld-row">
+            <span id="xld-t3" class="xld-t sc-opt" data-fill="items.3.text">寄給同事</span>
+            <!-- @if items.3.mark { -->
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> <!-- @sub always: <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="{{items.3.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> -->
+            <!-- @} -->
+          </div>
+          <!-- @} -->
+          <!-- @if n>=4 { -->
+          <div id="xld-r4" class="xld-row">
+            <span id="xld-t4" class="xld-t sc-opt" data-fill="items.4.text">替你決定</span>
+            <!-- @if items.4.mark { -->
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="bad" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> <!-- @sub always: <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="{{items.4.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span> -->
+            <!-- @} -->
+          </div>
+          <!-- @} -->
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-list-demo'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-list-demo'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#671@重點'), T2 = P.at('#672@待辦'), T3 = P.at('#673@寄給'), T4 = P.at('#674@決定');   // 講到每一列的時刻  // @sub n==3: const T1 = P.at('#671@重點'), T2 = P.at('#672@待辦'), T3 = P.at('#673@寄給'); @@ n==2: const T1 = P.at('#671@重點'), T2 = P.at('#672@待辦');
+    const ALL = T4 + 1.6;                              // 最後一列講完 1.6 秒，全部亮回  // @sub n==3: const ALL = T3 + 1.6; @@ n==2: const ALL = T2 + 1.6;
+
+    // 字放不下就縮，不換行（載入時算一次，不用改）：大字 96 → 下限 72；每一列的字一起縮，72 → 下限 60
+    $q('#xld-cap').forEach(function (el) { var fs = 96; while (fs > 72 && el.scrollWidth > el.clientWidth) { fs -= 4; el.style.fontSize = fs + 'px'; } });
+    (function (els) { var fs = 72; while (fs > 60 && els.some(function (el) { return el.scrollWidth > el.clientWidth; })) { fs -= 4; els.forEach(function (el) { el.style.fontSize = fs + 'px'; }); } })($q('#xld-rows .xld-t'));
+
+    // 拍 0 開場：主視覺一開始就在；清單卡（標題＋空格子）0.5 秒彈出
+    P.pop('#xld-card', 0.5, { from: 0.92, dy: 20 });
+
+    // 一列一拍：字逐字浮出 → ＋0.5 列尾蓋上狀態；前一列的字和狀態壓暗（格子不變）
+    P.chars('#xld-t1', T1);
+    P.pop('#xld-r1 .xld-mark', T1 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 1 列的狀態  // @if items.1.mark
+    P.chars('#xld-t2', T2);  P.dim('#xld-t1, #xld-r1 .xld-mark', T2, { to: 0.5 });
+    P.pop('#xld-r2 .xld-mark', T2 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 2 列的狀態  // @if items.2.mark
+    // @if n>=3 {
+    P.chars('#xld-t3', T3);  P.dim('#xld-t2, #xld-r2 .xld-mark', T3, { to: 0.5 });             // 第 3 列
+    P.pop('#xld-r3 .xld-mark', T3 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 3 列的狀態  // @if items.3.mark
+    // @}
+    // @if n>=4 {
+    P.chars('#xld-t4', T4);  P.dim('#xld-t3, #xld-r3 .xld-mark', T4, { to: 0.5 });             // 第 4 列
+    P.pop('#xld-r4 .xld-mark', T4 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 4 列的狀態  // @if items.4.mark
+    // @}
+
+    // 收：全部亮回，完成態停到段尾
+    P.dim('#xld-rows .xld-t, #xld-rows .xld-mark', ALL, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-list-demo'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

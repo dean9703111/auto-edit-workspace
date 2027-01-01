@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-compare-cards 左右對照卡｜直式預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs，format: portrait）：custom/x-compare-cards.html 的 <template> 原樣放進來，舞台縮放 0.8475 倍進上半面板（直式只顯示 x 120–1300、y 130–880）；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<script>window.__regions = {"full":[60,240,960,1020],"band":[60,880,880,360],"panelTop":[0,0,1080,900],"panelBottom":[0,900,1080,1020],"pip":[0,900,1080,1020],"badge":[60,250,624,112],"captions":[0,1280,1080,140],"safe":[60,240,960,1200]};</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img, #pip img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+  #bd { position: absolute; inset: 0; z-index: 29; }
+  #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; transform: translate(-61.7px, 129.825px) scale(0.8475); transform-origin: 0 0; }
+  #pip { position: absolute; left: 0px; top: 900px; width: 1080px; height: 1020px; overflow: hidden; z-index: 40; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; z-index: 41; }
+  #pv-label { position: absolute; left: 24px; top: 924px; z-index: 42; padding: 6px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 700 28px/40px system-ui, sans-serif; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <div id="bd" class="sc-surface-fs"></div>
+  <div id="scene">
+
+  <style>
+    #x-compare-cards { position: absolute; inset: 0; }
+    #x-compare-cards .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-compare-cards #xcc-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    /* 上面多留 28：判定章凸出卡片上緣 32，整組（章的上緣到結論的字）才會上下置中 */
+    #x-compare-cards #xcc-row { flex: none; display: flex; gap: 80px; padding-top: 28px; color: var(--sc-fs-ink); }
+    #x-compare-cards .xcc-col { flex: none; width: 520px; display: flex; flex-direction: column; align-items: center; gap: 40px; }
+    #x-compare-cards .xcc-card { position: relative; flex: none; width: 520px; height: 500px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+                                 border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); }
+    /* 標題列：灰底、貼齊卡片上緣 */
+    #x-compare-cards .xcc-bar { flex: none; width: 100%; height: 112px; box-sizing: border-box; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                                display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }
+    #x-compare-cards .xcc-body { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+    #x-compare-cards .xcc-pic { --pic: 300px; }
+    #x-compare-cards .xcc-pic[data-pic="pic"] { --pic: 268px; }   /* 圖庫線稿 kit 會放大 1.4 倍（四周留白多）：盒子小一點，放大後不碰到標題列和卡片的框 */
+    /* 標誌、圖示的內距寫 px：kit 寫的是 %，會照卡片的寬度算（不是圖的邊長），圖會變小 */
+    #x-compare-cards .xcc-pic[data-pic="logo"] { padding: 54px; }
+    #x-compare-cards .xcc-pic[data-pic="icon"] { padding: 30px; }
+    /* 結論：卡片下面一行大字；顏色跟判定走（沒寫判定＝墨色） */
+    #x-compare-cards .xcc-verdict { flex: none; height: 120px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 96px; line-height: 120px; font-weight: 900; --opt: 12px; }
+    #x-compare-cards .xcc-col[data-mark="good"] .xcc-verdict { color: var(--sc-good); }
+    #x-compare-cards .xcc-col[data-mark="bad"] .xcc-verdict { color: var(--sc-warn); }
+    /* 判定：一圈判定色的框（蓋在原本的框上）＋右上角的圓章 */
+    #x-compare-cards .xcc-ring { position: absolute; inset: -3px; box-sizing: border-box; border: 6px solid var(--sc-good); border-radius: 32px; }
+    #x-compare-cards .xcc-col[data-mark="bad"] .xcc-ring { border-color: var(--sc-warn); }
+    #x-compare-cards .xcc-mark { position: absolute; right: -32px; top: -32px; --d: 88px; }
+  </style>
+  <div id="x-compare-cards" data-composition-id="x-compare-cards" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"631":[0.4,3.0],"632":[3.1,5.6],"633":[5.8,8.6],"634":[8.7,13.4]},"refs":{"#631@空白頁":1.2,"#632@三小時":3.8,"#633@清單":6.4,"#634@十分鐘":9.4}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xcc-stage" data-wide-zoom="1.2" data-layout-grow>
+      <div id="xcc-row">
+        <div id="xcc-col1" class="xcc-col" data-mark="bad">
+          <div id="xcc-c1" class="xcc-card" data-layout-allow-tight>
+            <div class="xcc-bar"><span class="sc-opt">從空白頁寫</span></div>
+            <div class="xcc-body">
+              <span class="xcc-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/file/file-text.svg" style="display:block;width:100%;height:100%"></i></span>
+            </div>
+            <div class="xcc-ring"></div>
+            <span class="xcc-mark sc-mark" data-mark="bad" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
+          </div>
+          <div id="xcc-v1" class="xcc-verdict"><span class="sc-opt">花三小時</span></div>
+        </div>
+        <div id="xcc-col2" class="xcc-col" data-mark="good">
+          <div id="xcc-c2" class="xcc-card" data-layout-allow-tight>
+            <div class="xcc-bar"><span class="sc-opt">照清單填</span></div>
+            <div class="xcc-body">
+              <span class="xcc-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/work/checklist.svg" style="display:block;width:100%;height:100%"></i></span>
+            </div>
+            <div class="xcc-ring"></div>
+            <span class="xcc-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
+          </div>
+          <div id="xcc-v2" class="xcc-verdict"><span class="sc-opt">十分鐘</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-compare-cards'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-compare-cards'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#631@空白頁'), T2 = P.at('#633@清單');   // 講到每一邊的時刻（T1 比 T2 早）
+    const V1 = P.at('#632@三小時');                        // 第 1 邊的結論出現的時刻（沒寫就是講到那一邊之後 0.8 秒）
+    const V2 = P.at('#634@十分鐘');                        // 第 2 邊的結論出現的時刻（沒寫就是講到那一邊之後 0.8 秒）
+
+    const END = Math.max(V1, V2) + 1.2;                  // 兩邊都講完、結論落地之後：兩邊都亮回來
+
+    // 0：兩張卡並排進場，一出來就在定位；卡片下面留給結論
+    P.pop('.xcc-card', 0.5, { from: 0.92, dy: 20, stagger: 0.12 });
+
+    // 1：講到第 1 邊，另一邊壓暗；講到結論，結論大字彈出、蓋上判定章
+    P.dim('#xcc-col2', T1, { to: 0.4 });
+    P.pop('#xcc-v1', V1, { from: 0.92, dy: 20 });
+    P.pop('#xcc-c1 .xcc-mark', V1 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xcc-c1 .xcc-ring', V1 + 0.15, { dur: 0.3 });
+
+    // 2：講到第 2 邊，換它亮、第 1 邊壓暗
+    P.dim('#xcc-col1', T2, { to: 0.4 });  P.dim('#xcc-col2', T2, { to: 1 });
+    P.pop('#xcc-v2', V2, { from: 0.92, dy: 20 });
+    P.pop('#xcc-c2 .xcc-mark', V2 + 0.15, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xcc-c2 .xcc-ring', V2 + 0.15, { dur: 0.3 });
+
+    // 收：兩邊都講完，第 1 邊也亮回來，停在完成態
+    P.dim('#xcc-col1', END, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-compare-cards'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame-v.png" alt="">
+  <div id="pv-label">講者面板（示意）</div>
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-compare-cards";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+{
+  "template": "x-cards-row",
+  "prefix": "xcr",
+  "beat": "D",
+  "layout": "fullscreen",
+  "when": "一口氣點名 2–4 樣並列、各有畫面的東西（幾個工具、幾種方案、幾類工作）：一排同寬的圖卡（編號＋圖＋名稱＋小說明），講到哪張那張亮著、前面的壓暗，最後全部亮",
+  "slots": {
+    "title": {
+      "label": "卡片上面的一句大字標題（選填）",
+      "type": "text",
+      "max": 10
+    },
+    "items": {
+      "label": "圖卡（2–4 張，照講的先後；第 1 張的圖從段起點就在畫面上）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 4,
+      "required": true,
+      "item": {
+        "pic": {
+          "label": "圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "text": {
+          "label": "名稱（用字幕原詞）。4 張時卡片比較窄，寫 3 個字以內（4 個字 audit 會提醒內距不足）",
+          "type": "text",
+          "max": 4,
+          "required": true
+        },
+        "sub": {
+          "label": "名稱下面的小說明（選填）。一行放得下：2 張 8 字、3 張 5 字、4 張 3 字；超過會平均排成兩行（4 張時最多 6 字）",
+          "type": "text",
+          "max": 8
+        },
+        "at": {
+          "label": "講到這一樣的時間（第 1 張：名稱出現；其他：整張卡出現）",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    },
+    "allAt": {
+      "label": "全部亮回來的時間（選填：講到總結的那個詞；不寫＝段尾前 2 秒）",
+      "type": "at",
+      "ref": "TA"
+    }
+  },
+  "sample": {
+    "title": "每天重複的事",
+    "items": [
+      {
+        "pic": "mail",
+        "text": "回信",
+        "sub": "幾十封",
+        "at": "#661@回信"
+      },
+      {
+        "pic": "calendar",
+        "text": "排行程",
+        "sub": "喬時間",
+        "at": "#662@行程"
+      },
+      {
+        "pic": "report",
+        "text": "寫報告",
+        "sub": "每週寫",
+        "at": "#663@報告"
+      },
+      {
+        "pic": "folder",
+        "text": "找檔案",
+        "sub": "翻半天",
+        "at": "#664@檔案"
+      }
+    ],
+    "allAt": "#665@交給"
+  },
+  "sampleMin": {
+    "items": [
+      {
+        "pic": "mail",
+        "text": "回信",
+        "at": "#661@回信"
+      },
+      {
+        "pic": "calendar",
+        "text": "排行程",
+        "at": "#662@行程"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "if": "title",
+      "beat": "0",
+      "at": "段起點",
+      "show": "標題「{title}」＋第 1 張圖卡的編號和圖（名稱還沒出現）",
+      "moves": "開場",
+      "focus": "標題"
+    },
+    {
+      "if": "!title",
+      "beat": "0",
+      "at": "段起點",
+      "show": "第 1 張圖卡的編號和圖（名稱還沒出現）",
+      "moves": "開場",
+      "focus": "第 1 張的圖"
+    },
+    {
+      "each": "items",
+      "from": 1,
+      "to": 1,
+      "beat": "1",
+      "at": "`{at}`",
+      "show": "第 1 張圖卡的名稱「{text}」",
+      "moves": "淡入（名稱）",
+      "focus": "「{text}」"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "beat": 2,
+      "at": "`{at}`",
+      "show": "第 {n} 張圖卡：圖＋「{text}」；前一張壓暗",
+      "moves": "彈出（圖卡）；退焦（前一張）",
+      "focus": "「{text}」"
+    },
+    {
+      "if": "allAt",
+      "beat": "收",
+      "at": "`{allAt}`",
+      "show": "全部圖卡亮回來",
+      "moves": "回均衡（全部圖卡）",
+      "focus": "整排圖卡"
+    },
+    {
+      "if": "!allAt",
+      "beat": "收",
+      "at": "段尾 −2",
+      "show": "全部圖卡亮回來",
+      "moves": "回均衡（全部圖卡）",
+      "focus": "整排圖卡"
+    }
+  ]
+}

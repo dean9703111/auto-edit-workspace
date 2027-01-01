@@ -1,0 +1,149 @@
+<!-- 預設拍型：C 對照（BEATS.md §3 C；講者照常講話，講到的東西變成圖卡放在臉的兩側） -->
+<!doctype html>
+<!--
+  x-side-cards：講者兩側圖卡（第二層 custom，layout: "overlay"；疊在講者畫面上、沒有底圖也沒有子母畫面）
+
+  【適用的講解】
+  講者露臉講話，連續點到一兩樣「有畫面」的東西：一個工具、一個角色、一份文件，或前後兩種做法，
+  例如「以前都是手動整理，常常出錯；現在交給 AI 自動彙整，每週準時」。
+  講到哪一樣，臉旁邊就出一張圖卡：圖＋一行大字，上緣可以加一條標題列。兩樣是對照時，各蓋一個綠勾或紅叉。
+  卡片落地就不動，停到段尾一起淡出。
+
+  【不要用在哪裡】
+  - 這一段講者沒有露臉（全螢幕、螢幕錄影、只有聲音）：用 x-compare-cards。
+  - 只有詞、沒有圖可以放：用 x-tags（重點詞浮標）。
+  - 三樣以上：用 x-cards-row（全螢幕並排卡）。
+  - 直式（講者在下半面板，臉旁邊沒有位置）。
+
+  【要改的地方】
+  1. 每張卡：標題列 .xsd-bar（選填，≤ 6 字）、圖 .xsd-pic、大字 .xsd-text（≤ 6 字）。只要一張就刪掉 #xsd-s2 整塊和 script 裡帶 2 的那幾行。
+  2. 圖 .xsd-pic 裡面放一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  3. 判定：卡片 .xsd-card 寫 data-mark="good"（綠勾）或 "bad"（紅叉），不要就把 data-mark、.xsd-ring、.xsd-mark 和 script 裡那張卡的判定那一行拿掉。
+  4. 綁句：<script> 開頭的 T1、T2（卡片出現）和 M1、M2（蓋上判定；不寫就是卡片出現後 0.6 秒）。
+  5. 這支沒有圖示（.sc-icon）：圖都放在 .xsd-pic。
+  6. 位置不用改：script 讀講者框（plan.json 的 speakerBox，P.region('speaker')）算臉的位置，卡片排在臉的兩側、不擋臉。
+
+  【綁句欄位】
+  T1 = P.at('#611@手動')、T2 = P.at('#613@自動')：講到那一樣的時刻，那張圖卡彈出。
+  M1 = P.at('#612@出錯')、M2 = P.at('#614@準時')：講到好壞的時刻，判定章彈出、卡片的框換成判定的顏色。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 0.5（build 的淡入）
+  M1 ≥ T1 + 1.0（卡片 0.5 秒落地，再讓人看清楚）
+  T2 ≥ M1 + 1.5
+  M2 ≥ T2 + 1.0
+  D ≥ M2 + 2.5（落地後停 1.5 秒以上，段尾前 0.4 秒整組淡出；D＝plan.json 這段的長度）
+  沒寫判定的時間時，M1、M2 就是卡片出現後 0.6 秒。只有一張卡時沒有 T2、M2。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  overlay：透明、疊在講者上，自己寫退場（段尾前 0.4 秒 P.out）。
+  圖卡 480×508、圓角 32、3px 框，白卡不加陰影。有標題列：列高 100（字 64）＋圖 236＋大字；沒有標題列：圖 300＋大字。
+  大字 72，6 個字放不下時 script 縮到 64（下限 60）；卡片和圖一進場就在最後的位置。
+  判定章直徑 96，壓在卡片右上角外緣；蓋上的同時卡片多一圈 6px 的判定色框（另一層淡入，不補間顏色）。
+  位置由 script 在載入時算一次：臉的位置＝講者框上緣往下三成、以中線為準左右各一個頭高（和 audit「壓到講者」同一個估法）。
+  兩側都放得下（各 ≥ 480）：第 1 張貼畫面左緣 72、第 2 張貼右緣 72，上緣 160（右上角標的下面）。
+  只有一側放得下（講者偏左或偏右）：兩張並排在比較寬的那一側，放不下就整組等比縮小（下限 0.84，字還有 60）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-side-cards 講者兩側圖卡</title></head>
+<body>
+<template id="x-side-cards-template">
+  <style>
+    #x-side-cards { position: absolute; inset: 0; }
+    /* 版位：left／top／縮放由 script 照講者框算；卡片在版位裡進場，縮放寫在版位上，不和進場的位移打架 */
+    #x-side-cards .xsd-slot { position: absolute; left: 72px; top: 160px; width: 480px; height: 508px; transform-origin: 0 0; }
+    #x-side-cards #xsd-s2 { left: 1368px; }
+    #x-side-cards .xsd-card { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+                              border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); color: var(--sc-fs-ink); }
+    /* 標題列：灰底、貼齊卡片上緣 */
+    #x-side-cards .xsd-bar { flex: none; width: 100%; height: 100px; box-sizing: border-box; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                             display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 64px; line-height: 84px; font-weight: 800; --opt: 8px; }
+    #x-side-cards .xsd-body { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+    #x-side-cards .xsd-pic { --pic: 300px; }
+    #x-side-cards .xsd-card:has(.xsd-bar) .xsd-pic { --pic: 236px; }
+    #x-side-cards .xsd-text { white-space: nowrap; font-size: 72px; line-height: 100px; font-weight: 900; --opt: 8px; }   /* 6 個字放不下時 script 縮到 64 */
+    /* 判定：一圈判定色的框（蓋在原本的框上）＋右上角的圓章 */
+    #x-side-cards .xsd-ring { position: absolute; inset: -3px; box-sizing: border-box; border: 6px solid var(--sc-good); border-radius: 32px; }
+    #x-side-cards .xsd-card[data-mark="bad"] .xsd-ring { border-color: var(--sc-warn); }
+    #x-side-cards .xsd-mark { position: absolute; right: -30px; top: -30px; --d: 96px; }
+  </style>
+  <div id="x-side-cards" data-composition-id="x-side-cards" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"611":[0.4,3.0],"612":[3.1,5.6],"613":[5.8,8.6],"614":[8.7,13.4]},"refs":{"#611@手動":1.0,"#612@出錯":3.6,"#613@自動":6.2,"#614@準時":9.2}}'>
+    <div id="xsd-s1" class="xsd-slot" data-layout="free">
+      <div id="xsd-c1" class="xsd-card" data-layout-allow-tight data-mark="bad"> <!-- @sub cards.1.mark: <div id="xsd-c1" class="xsd-card" data-layout-allow-tight data-mark="{{cards.1.mark}}"> @@ always: <div id="xsd-c1" class="xsd-card" data-layout-allow-tight> -->
+        <div class="xsd-bar"><span class="sc-opt" data-fill="cards.1.title">以前</span></div> <!-- @if cards.1.title -->
+        <div class="xsd-body">
+          <span class="xsd-pic sc-pic" data-pic="pic" data-fill="cards.1.pic"><i data-illus-src="kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xsd-text"><span class="sc-opt" data-fill="cards.1.text">手動整理</span></div>
+        </div>
+        <!-- @if cards.1.mark { -->
+        <div class="xsd-ring"></div>
+        <span class="xsd-mark sc-mark" data-mark="bad" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> <!-- @sub always: <span class="xsd-mark sc-mark" data-mark="{{cards.1.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> -->
+        <!-- @} -->
+      </div>
+    </div>
+    <!-- @if n>=2 { -->
+    <div id="xsd-s2" class="xsd-slot" data-layout="free">
+      <div id="xsd-c2" class="xsd-card" data-layout-allow-tight data-mark="good"> <!-- @sub cards.2.mark: <div id="xsd-c2" class="xsd-card" data-layout-allow-tight data-mark="{{cards.2.mark}}"> @@ always: <div id="xsd-c2" class="xsd-card" data-layout-allow-tight> -->
+        <div class="xsd-bar"><span class="sc-opt" data-fill="cards.2.title">現在</span></div> <!-- @if cards.2.title -->
+        <div class="xsd-body">
+          <span class="xsd-pic sc-pic" data-pic="pic" data-fill="cards.2.pic"><i data-illus-src="kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xsd-text"><span class="sc-opt" data-fill="cards.2.text">自動彙整</span></div>
+        </div>
+        <!-- @if cards.2.mark { -->
+        <div class="xsd-ring"></div>
+        <span class="xsd-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> <!-- @sub always: <span class="xsd-mark sc-mark" data-mark="{{cards.2.mark}}" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> -->
+        <!-- @} -->
+      </div>
+    </div>
+    <!-- @} -->
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-side-cards'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-side-cards'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#611@手動'), T2 = P.at('#613@自動');   // 講到每一樣的時刻  // @sub n==1: const T1 = P.at('#611@手動');
+    const M1 = P.at('#612@出錯');                        // 第 1 張蓋上判定的時刻（沒寫就是卡片出現後 0.6 秒）  // @sub !cards.1.markAt: const M1 = T1 + 0.6;
+    const M2 = P.at('#614@準時');                        // 第 2 張蓋上判定的時刻（沒寫就是卡片出現後 0.6 秒）  // @sub n==1: const M2 = 0; @@ !cards.2.markAt: const M2 = T2 + 0.6;
+
+    // 位置：讀講者框算臉的位置，卡片排在臉的兩側（載入時算一次，不用改）
+    const SP = P.region('speaker'), PAD = 40, GAP = 24, W = 480, EDGE = 72;
+    const HEAD = Math.round(0.3 * (SP[3] - 2 * PAD)), CX = Math.round(SP[0] + SP[2] / 2);
+    const ZL = Math.max(SP[0], CX - HEAD - PAD), ZR = Math.min(SP[0] + SP[2], CX + HEAD + PAD);   // 臉的位置的左右緣
+    const ROOM_L = ZL - GAP - EDGE, ROOM_R = 1920 - EDGE - ZR - GAP;
+    const SLOTS = $q('.xsd-slot'), N = SLOTS.length;
+    const BOTH = N === 2 && ROOM_L >= W && ROOM_R >= W, RIGHT = ROOM_R >= ROOM_L;
+    if (!BOTH) {
+      // 只有一側放得下：都排在比較寬的那一側，兩張並排、放不下就等比縮小
+      const room = RIGHT ? ROOM_R : ROOM_L, K = Math.max(0.84, Math.min(1, (room - (N - 1) * GAP) / (N * W)));
+      const span = N * W * K + (N - 1) * GAP, x0 = RIGHT ? 1920 - EDGE - span : EDGE;
+      SLOTS.forEach(function (s, i) { s.style.left = Math.round(x0 + i * (W * K + GAP)) + 'px'; if (K < 1) s.style.transform = 'scale(' + K.toFixed(3) + ')'; });
+    }
+    // 大字放不下就縮（72 → 下限 60），不換行
+    $q('.xsd-text').forEach(function (el) { var fs = 72; while (fs > 60 && el.scrollWidth > W - 54) { fs -= 4; el.style.fontSize = fs + 'px'; } });
+
+    // 拍：講到哪一樣，那張圖卡彈出；講到好壞，判定章彈出、框換成判定色
+    P.pop('#xsd-c1', T1, { from: 0.92, dy: 20 });
+    P.pop('#xsd-c1 .xsd-mark', M1, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xsd-c1 .xsd-ring', M1, { dur: 0.3 });  // @if cards.1.mark
+    // @if n>=2 {
+    P.pop('#xsd-c2', T2, { from: 0.92, dy: 20 });
+    P.pop('#xsd-c2 .xsd-mark', M2, { from: 0.4, dy: 0, dur: 0.35 });  P.in('#xsd-c2 .xsd-ring', M2, { dur: 0.3 });  // @if cards.2.mark
+    // @}
+
+    // 收：段尾前 0.4 秒整組慢慢淡出（overlay 自己退場）
+    P.out('.xsd-slot', P.dur() - 0.4, { dur: 0.4 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-side-cards'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

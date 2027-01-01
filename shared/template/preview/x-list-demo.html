@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-list-demo 主視覺＋逐列清單｜預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs）：custom/x-list-demo.html 的 <template> 原樣放進來，時間用 root 的 data-cues-sample；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+  #scene { position: absolute; inset: 0; z-index: 30; }
+  #cut { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 35; }   /* 講者去背圖（有 preview/speaker-cutout.png 才有）：疊在 overlay 動畫上面，示意「講者站在動畫前面」的模板 */
+  #pip { position: absolute; left: 1424px; top: 594px; width: 432px; height: 324px; overflow: hidden; border-radius: 6px; z-index: 40; }
+  #pip img { position: absolute; left: -220px; top: -10px; width: 873px; height: 491px; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 41; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker.jpg" alt=""></div>
+  <div id="scene">
+
+  <style>
+    #x-list-demo { position: absolute; inset: 0; }
+    #x-list-demo .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-list-demo #xld-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; align-items: center; justify-content: center; gap: 48px; color: var(--sc-fs-ink); }
+    /* 左：主視覺（圖＋一句大字），整段不動 */
+    #x-list-demo #xld-hero { flex: none; width: 438px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+    #x-list-demo #xld-pic { --pic: 372px; }
+    #x-list-demo #xld-cap { width: 438px; text-align: center; white-space: nowrap; font-size: 96px; line-height: 124px; font-weight: 900; }   /* 放不下時 script 縮到放得下（下限 72） */
+    /* 右：清單卡（標題列＋每一列的格子，一開始就在）。寬度貼著最長的那一列（上限 694），每一列同寬 */
+    #x-list-demo #xld-card { flex: none; width: max-content; min-width: 400px; max-width: 694px; box-sizing: border-box; display: flex; flex-direction: column; border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); }
+    #x-list-demo .xld-bar { flex: none; height: 112px; box-sizing: border-box; padding: 0 32px; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                            display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }
+    #x-list-demo #xld-rows { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+    #x-list-demo .xld-row { height: 112px; box-sizing: border-box; border-radius: 20px; background: color-mix(in srgb, var(--sc-fs-card-line) 60%, transparent); display: flex; align-items: center; gap: 20px; padding: 0 24px; }
+    #x-list-demo .xld-row:has(.xld-slot) { padding-right: 16px; }
+    #x-list-demo .xld-t { flex: 1 1 auto; min-width: 0; white-space: nowrap; font-size: 72px; line-height: 92px; font-weight: 800; --opt: 8px; }   /* 放不下時 script 把每一列一起縮（下限 60） */
+    /* 列尾的狀態：白色的圓一開始就在，講到才蓋上勾或叉 */
+    #x-list-demo .xld-slot { position: relative; flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--sc-fs-card); }
+    #x-list-demo .xld-mark { position: absolute; left: 0; top: 0; --d: 72px; }
+  </style>
+  <div id="x-list-demo" data-composition-id="x-list-demo" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"671":[0.4,3.8],"672":[4.0,6.4],"673":[6.6,9.0],"674":[9.2,13.5]},"refs":{"#671@重點":1.8,"#672@待辦":4.4,"#673@寄給":7.0,"#674@決定":9.6}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xld-stage" data-wide-zoom="1.2">
+      <div id="xld-hero">
+        <span id="xld-pic" class="sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div id="xld-cap">AI 助理</div>
+      </div>
+      <div id="xld-card" data-layout-allow-tight>
+        <div class="xld-bar"><span class="sc-opt">開完會之後</span></div>
+        <div id="xld-rows">
+          <div id="xld-r1" class="xld-row">
+            <span id="xld-t1" class="xld-t sc-opt">整理重點</span>
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span>
+          </div>
+          <div id="xld-r2" class="xld-row">
+            <span id="xld-t2" class="xld-t sc-opt">列出待辦</span>
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span>
+          </div>
+          <div id="xld-r3" class="xld-row">
+            <span id="xld-t3" class="xld-t sc-opt">寄給同事</span>
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="good" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span>
+          </div>
+          <div id="xld-r4" class="xld-row">
+            <span id="xld-t4" class="xld-t sc-opt">替你決定</span>
+            <span class="xld-slot"><span class="xld-mark sc-mark" data-mark="bad" data-layout-allow-overlap><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-list-demo'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-list-demo'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#671@重點'), T2 = P.at('#672@待辦'), T3 = P.at('#673@寄給'), T4 = P.at('#674@決定');   // 講到每一列的時刻
+    const ALL = T4 + 1.6;                              // 最後一列講完 1.6 秒，全部亮回
+
+    // 字放不下就縮，不換行（載入時算一次，不用改）：大字 96 → 下限 72；每一列的字一起縮，72 → 下限 60
+    $q('#xld-cap').forEach(function (el) { var fs = 96; while (fs > 72 && el.scrollWidth > el.clientWidth) { fs -= 4; el.style.fontSize = fs + 'px'; } });
+    (function (els) { var fs = 72; while (fs > 60 && els.some(function (el) { return el.scrollWidth > el.clientWidth; })) { fs -= 4; els.forEach(function (el) { el.style.fontSize = fs + 'px'; }); } })($q('#xld-rows .xld-t'));
+
+    // 拍 0 開場：主視覺一開始就在；清單卡（標題＋空格子）0.5 秒彈出
+    P.pop('#xld-card', 0.5, { from: 0.92, dy: 20 });
+
+    // 一列一拍：字逐字浮出 → ＋0.5 列尾蓋上狀態；前一列的字和狀態壓暗（格子不變）
+    P.chars('#xld-t1', T1);
+    P.pop('#xld-r1 .xld-mark', T1 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 1 列的狀態
+    P.chars('#xld-t2', T2);  P.dim('#xld-t1, #xld-r1 .xld-mark', T2, { to: 0.5 });
+    P.pop('#xld-r2 .xld-mark', T2 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 2 列的狀態
+    P.chars('#xld-t3', T3);  P.dim('#xld-t2, #xld-r2 .xld-mark', T3, { to: 0.5 });             // 第 3 列
+    P.pop('#xld-r3 .xld-mark', T3 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 3 列的狀態
+    P.chars('#xld-t4', T4);  P.dim('#xld-t3, #xld-r3 .xld-mark', T4, { to: 0.5 });             // 第 4 列
+    P.pop('#xld-r4 .xld-mark', T4 + 0.5, { from: 0.4, dy: 0, dur: 0.35 });  // 第 4 列的狀態
+
+    // 收：全部亮回，完成態停到段尾
+    P.dim('#xld-rows .xld-t, #xld-rows .xld-mark', ALL, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-list-demo'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker.jpg" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame.png" alt="">
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-list-demo";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#scene, #pip, #pipf', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#scene, #pip, #pipf', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

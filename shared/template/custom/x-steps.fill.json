@@ -1,0 +1,136 @@
+{
+  "template": "x-steps",
+  "prefix": "xstep",
+  "beat": "A",
+  "layout": "fullscreen",
+  "when": "一件事照順序做 3–4 步，每一步都有一張看得到的圖（工具標誌、人物、物件）：從左到右一站一張大圖＋站名，講到哪一站箭頭接過去、那一站出現，最後可以加一句結論大字",
+  "portraitMax": {
+    "items": 3
+  },
+  "slots": {
+    "items": {
+      "label": "站（3–4 站，照先後從左到右；直式最多 3 站）",
+      "type": "list",
+      "min": 3,
+      "maxItems": 4,
+      "required": true,
+      "item": {
+        "pic": {
+          "label": "圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "text": {
+          "label": "站名（圖下面的一行大字，用字幕原詞）",
+          "type": "text",
+          "max": 4,
+          "required": true
+        },
+        "at": {
+          "label": "講到這一站的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    },
+    "end": {
+      "label": "結論大字（選填，放在整列下面；和 endAt 一起寫）",
+      "type": "text",
+      "max": 10,
+      "with": [
+        "endAt"
+      ]
+    },
+    "endAt": {
+      "label": "講到結論的時間（選填；和 end 一起寫）",
+      "type": "at",
+      "ref": "TE",
+      "with": [
+        "end"
+      ]
+    }
+  },
+  "sample": {
+    "items": [
+      {
+        "pic": "video-camera",
+        "text": "錄影",
+        "at": "#641@錄影"
+      },
+      {
+        "pic": "scissors",
+        "text": "剪輯",
+        "at": "#642@剪輯"
+      },
+      {
+        "pic": "subtitles",
+        "text": "上字幕",
+        "at": "#643@字幕"
+      },
+      {
+        "pic": "cloud-upload",
+        "text": "上傳",
+        "at": "#644@上傳"
+      }
+    ]
+  },
+  "sampleMin": {
+    "items": [
+      {
+        "pic": "notion",
+        "text": "Notion",
+        "at": "#641@錄影"
+      },
+      {
+        "pic": "claude",
+        "text": "Claude",
+        "at": "#642@剪輯"
+      },
+      {
+        "pic": "report",
+        "text": "週報",
+        "at": "#643@字幕"
+      }
+    ],
+    "end": "每週自動寄出",
+    "endAt": "#645@一個晚上"
+  },
+  "sheet": [
+    {
+      "each": "items",
+      "from": 1,
+      "to": 1,
+      "beat": "1",
+      "at": "`{at}`（最晚 1.2 秒）",
+      "show": "第 1 站：圖＋「{text}」",
+      "moves": "彈出（第 1 站）",
+      "focus": "第 1 站"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "beat": 2,
+      "at": "`{at}`",
+      "show": "箭頭接到第 {n} 站：圖＋「{text}」；前一站壓暗",
+      "moves": "−0.4 描線（箭頭）；彈出（第 {n} 站）；退焦（前一站）",
+      "focus": "第 {n} 站"
+    },
+    {
+      "if": "end",
+      "beat": "結論",
+      "at": "`{endAt}`",
+      "show": "結論大字「{end}」；各站亮回來",
+      "moves": "彈出（結論）；回均衡（各站）",
+      "focus": "結論"
+    },
+    {
+      "if": "!end",
+      "beat": "收",
+      "at": "最後一站＋1.6",
+      "show": "各站亮回來（完成態停到段尾）",
+      "moves": "回均衡（各站）",
+      "focus": "整體"
+    }
+  ]
+}

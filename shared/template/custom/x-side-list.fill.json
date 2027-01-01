@@ -1,0 +1,137 @@
+{
+  "template": "x-side-list",
+  "prefix": "xsdl",
+  "beat": "D",
+  "layout": "overlay",
+  "portrait": "none",
+  "portraitAlt": "13 標題條列",
+  "when": "講者滿版露臉，一句一句點到 2–3 個項目：臉的一側一張清單卡（標題列＋每列一個小圖和一行字），講到哪一項才填那一列；另一側可以多放一張圖卡當主題",
+  "slots": {
+    "title": {
+      "label": "清單卡上緣的標題列（例「三件事」「出門前」）",
+      "type": "text",
+      "max": 6,
+      "required": true
+    },
+    "items": {
+      "label": "清單的每一列（2–3 列，照講的先後）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 3,
+      "required": true,
+      "item": {
+        "pic": {
+          "label": "這一列的小圖（選填）：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱；不寫＝1 2 3 的編號方塊",
+          "type": "pic"
+        },
+        "text": {
+          "label": "這一列的字（用字幕原詞）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "at": {
+          "label": "講到這一項的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    },
+    "pic": {
+      "label": "另一側的主題圖卡的圖（選填；pic、text、at 三個一組）：圖片檔、官方標誌、圖庫或圖示的名稱",
+      "type": "pic",
+      "with": [
+        "text",
+        "at"
+      ]
+    },
+    "text": {
+      "label": "主題圖卡圖下面的一行大字",
+      "type": "text",
+      "max": 6,
+      "with": [
+        "pic",
+        "at"
+      ]
+    },
+    "at": {
+      "label": "講到主題的時間：圖卡先出現，清單卡（標題列＋空格子）跟著出現。沒有圖卡就不寫，清單卡在段起點出現",
+      "type": "at",
+      "ref": "TA",
+      "with": [
+        "pic",
+        "text"
+      ]
+    }
+  },
+  "sample": {
+    "title": "三件事",
+    "items": [
+      {
+        "pic": "mail",
+        "text": "收信",
+        "at": "#622@收信"
+      },
+      {
+        "pic": "calendar",
+        "text": "排行程",
+        "at": "#623@行程"
+      },
+      {
+        "pic": "notes",
+        "text": "寫日報",
+        "at": "#624@日報"
+      }
+    ],
+    "pic": "sunrise",
+    "text": "每天早上",
+    "at": "#621@每天"
+  },
+  "sampleMin": {
+    "title": "下班前",
+    "items": [
+      {
+        "text": "存檔",
+        "at": "#622@收信"
+      },
+      {
+        "text": "備份",
+        "at": "#623@行程"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "if": "pic",
+      "beat": "0",
+      "at": "`{at}`",
+      "show": "一側的圖卡：圖＋「{text}」；接著另一側的清單卡：標題列「{title}」＋{n} 列空格子",
+      "moves": "錯拍彈出（圖卡；清單卡）",
+      "focus": "「{text}」"
+    },
+    {
+      "if": "!pic",
+      "beat": "0",
+      "at": "段起點",
+      "show": "清單卡：標題列「{title}」＋{n} 列空格子",
+      "moves": "彈出（清單卡）",
+      "focus": "「{title}」"
+    },
+    {
+      "each": "items",
+      "beat": 1,
+      "at": "`{at}`",
+      "show": "第 {n} 列填上：小圖（沒給圖就是編號 {n}）＋「{text}」",
+      "moves": "彈出（第 {n} 列）",
+      "focus": "「{text}」"
+    },
+    {
+      "beat": "收",
+      "at": "段尾 −0.4",
+      "show": "—",
+      "moves": "淡出（整組）",
+      "focus": "講者"
+    }
+  ]
+}

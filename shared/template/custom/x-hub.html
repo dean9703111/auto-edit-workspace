@@ -1,0 +1,176 @@
+<!-- 預設拍型：D 清單（BEATS.md §3 D；主體一開始就在中間，一個項目一拍＝線從主體描過去＋那個項目彈出，最後全部接上） -->
+<!doctype html>
+<!--
+  x-hub：一個中心接好幾個（第二層 custom，layout: "fullscreen"；中間一個主體，左右兩側 3–4 個項目，講到哪一個就拉線接上）
+
+  【適用的講解】
+  一個主體連到好幾樣「有畫面」的東西：一個 AI 接好幾個工具、一份資料給好幾個人用、一個帳號登入好幾個服務，
+  例如「你的 AI 助理可以接信箱，也能接行事曆，筆記也讀得到，連雲端硬碟的檔案都能找」。
+  主體（大圖＋名稱）一開始就在中間；講到哪一個項目，主色的線從主體描過去、那個項目（圖＋名稱）彈出。
+  接上的留在畫面上，最後全部接上，停到段尾。
+
+  【不要用在哪裡】
+  - 項目只有文字、沒有圖可以放：用 x-branch（起點分出去的文字分支）或 x-callout（主體＋詞標籤）。
+  - 有先後順序的步驟（做完 A 才做 B）：用 x-steps、x-process。
+  - 只有兩樣，或五樣以上：兩樣用 x-compare-cards；五樣以上先分組，或用 x-cards-row 分兩段。
+  - 東西是「進來 → 處理 → 出去」有方向的：用 x-pipeline。
+
+  【要改的地方】
+  1. 主體 #xhub-hub：圖 #xhub-hpic、名稱 .xhub-name（≤ 6 字；4 個字以內是 96px，再長 script 自動縮，下限 72）。
+  2. 項目 #xhub-i1 … #xhub-i4：圖 .xhub-pic、名稱 .xhub-text（≤ 5 字；4 個字以內是 72px，5 個字縮到 60）。
+     4 項＝左邊 1、2（上、下），右邊 3、4（上、下）；只要 3 項就刪掉 #xhub-i4、#xhub-l4 和 script 裡帶 4 的那幾行，
+     版面自動變成左邊 1（置中）、右邊 2、3。
+  3. 圖的盒子（.sc-pic）裡面放一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  4. 綁句：<script> 開頭的 T1 … T4（講到每個項目名稱的時刻）。
+  5. 這支沒有圖示（.sc-icon）：圖都放在圖片欄位（.sc-pic）。
+  6. 連接線不用改：script 在載入時照版面算（主體的圖和項目的圖，中心連中心，兩端各離圖 16px）。
+
+  【綁句欄位】
+  T1 = P.at('#691@信箱')、T2 = P.at('#692@行事曆')、T3 = P.at('#693@筆記')、T4 = P.at('#694@雲端硬碟')：
+  講到那個項目名稱的時刻，項目彈出；線提早 0.4 秒從主體出發，剛好在這一刻接上。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 0.9（線提早 0.4 秒出發，要在 build 的淡入 0.5 秒之後）
+  T2 ≥ T1 + 2.0
+  T3 ≥ T2 + 2.0
+  T4 ≥ T3 + 2.0
+  D ≥ T4 + 2.5（最後一個項目 0.5 秒落地，全部接上的畫面停 1.5 秒以上；D＝plan.json 這段的長度）
+  只有 3 項時沒有 T4，最後一個項目之後一樣留 2.5 秒。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  fullscreen：沒有主卡，內容直接放在舞台 #xhub-stage（left 120、top 150、1180×708；整段沒有講者小視窗時 kit 放大 1.2 倍置中）。離場由 build 處理。
+  舞台是三欄兩列的格子：左欄 300、中欄 432、右欄 300，欄距 74；每列 296、列距 84（整組 1180×676）。
+  主體在中欄、跨兩列：圖 300＋名稱（96px，行高 120；放不下縮到 72）；項目：圖 200＋名稱（72px，行高 92；放不下縮到 60），寬 300。
+  主體的圖和項目的圖對在同一條水平中線上（主體往下 16），3 項時左邊那一條線是水平的。
+  連接線：6px 主色圓頭直線，只走在圖和圖之間，不穿過名稱；svg 只蓋四個角的圖中心圍起來的範圍（舞台座標 x 150–1030、y 116–496）。
+  每張圖都放在白底圓角方塊裡（3px 框、不加陰影；主體 300、圓角 32，項目 200、圓角 24），四種圖看起來是同一組；
+  方塊的內距照圖的種類寫 px（圖庫線稿 46／32、官方標誌 54／36、線條圖示 44／30、圖片檔 30／20；前面是主體、後面是項目）。
+  主體和項目一進場就在最後的位置，整段不讓位。
+  直式：舞台縮 0.85 放在上半，排法不變；項目名稱 5 個字會縮到 60px（畫面上 51），直式上限 4 個字（fill.json 的 portraitMax）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-hub 一個中心接好幾個</title></head>
+<body>
+<template id="x-hub-template">
+  <style>
+    #x-hub { position: absolute; inset: 0; }
+    #x-hub .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。三欄兩列的格子，整組置中 */
+    #x-hub #xhub-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: grid;
+                         grid-template-columns: 300px 432px 300px; grid-template-rows: 296px 296px; column-gap: 74px; row-gap: 84px;
+                         justify-content: center; align-content: center; color: var(--sc-fs-ink); }
+    /* 連接線：svg 只蓋四個角的圖中心圍起來的範圍（舞台座標 x 150–1030、y 116–496，viewBox 用同一組數字）；d 由 script 照版面算 */
+    #x-hub #xhub-lines { position: absolute; left: 150px; top: 116px; width: 880px; height: 380px; }
+    #x-hub .xhub-line { fill: none; stroke: var(--brand); stroke-width: 6px; stroke-linecap: round; }
+    /* 圖都放在白底圓角方塊裡，線接在方塊外 16px。內距寫 px（kit 的百分比內距是照外層的寬度算的）：官方標誌沿用 kit 的白底，圖小一點 */
+    #x-hub .sc-pic { padding: 20px; border-radius: 24px; }
+    #x-hub .sc-pic:not([data-pic="logo"]) { border: 3px solid var(--sc-fs-card-line); background: var(--sc-fs-card); }
+    #x-hub .sc-pic[data-pic="pic"] { padding: 32px; }     /* 圖庫線稿 kit 會放大 1.4 倍：這個內距放大後剛好不壓到框 */
+    #x-hub .sc-pic[data-pic="logo"] { padding: 36px; }
+    #x-hub .sc-pic[data-pic="icon"] { padding: 30px; }
+    /* 主體：中欄、跨兩列；往下 16（margin-top 32 的一半），圖的中線和項目的圖對齊 */
+    #x-hub #xhub-hub { grid-column: 2; grid-row: 1 / 3; align-self: center; margin-top: 32px; display: flex; flex-direction: column; align-items: center; }
+    #x-hub #xhub-hpic { --pic: 300px; margin-bottom: 8px; padding: 30px; border-radius: 32px; }
+    #x-hub #xhub-hpic[data-pic="pic"] { padding: 46px; }
+    #x-hub #xhub-hpic[data-pic="logo"] { padding: 54px; }
+    #x-hub #xhub-hpic[data-pic="icon"] { padding: 44px; }
+    #x-hub .xhub-name { width: 432px; height: 120px; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+                        font-size: 96px; line-height: 120px; font-weight: 900; --opt: 12px; }   /* 放不下時 script 縮到 72 */
+    /* 項目：圖 200＋名稱；4 項＝左 1、2，右 3、4 */
+    #x-hub .xhub-item { width: 300px; height: 296px; display: flex; flex-direction: column; align-items: center; }
+    #x-hub .xhub-pic { --pic: 200px; margin-bottom: 4px; }
+    #x-hub .xhub-text { width: 300px; height: 92px; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+                        font-size: 72px; line-height: 92px; font-weight: 900; --opt: 8px; }     /* 放不下時 script 縮到 60 */
+    #x-hub #xhub-i1 { grid-column: 1; grid-row: 1; }
+    #x-hub #xhub-i2 { grid-column: 1; grid-row: 2; }
+    #x-hub #xhub-i3 { grid-column: 3; grid-row: 1; }
+    #x-hub #xhub-i4 { grid-column: 3; grid-row: 2; }
+    /* 3 項（沒有 #xhub-i4）：左邊 1 置中，右邊 2、3 */
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i1 { grid-row: 1 / 3; align-self: center; }
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i2 { grid-column: 3; grid-row: 1; }
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i3 { grid-column: 3; grid-row: 2; }
+  </style>
+  <div id="x-hub" data-composition-id="x-hub" data-width="1920" data-height="1080" data-duration="12"
+       data-cues-sample='{"start":0,"D":12,"cues":{"691":[0.4,3.2],"692":[3.4,5.8],"693":[6.0,8.2],"694":[8.4,11.6]},"refs":{"#691@信箱":1.6,"#692@行事曆":4.0,"#693@筆記":6.4,"#694@雲端硬碟":8.8}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xhub-stage" data-wide-zoom="1.2" data-layout-grow>
+      <svg id="xhub-lines" viewBox="150 116 880 380" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <!-- 主體到每個項目的線：d 由 script 照版面算，不用手寫 -->
+        <path id="xhub-l1" class="xhub-line" />
+        <path id="xhub-l2" class="xhub-line" />
+        <path id="xhub-l3" class="xhub-line" />
+        <path id="xhub-l4" class="xhub-line" />  <!-- @if n>=4 -->
+      </svg>
+      <div id="xhub-hub">
+        <span id="xhub-hpic" class="sc-pic" data-pic="pic" data-fill="pic"><i data-illus-src="kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-name"><span class="sc-opt" data-fill="text">AI 助理</span></div>
+      </div>
+      <div id="xhub-i1" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic" data-fill="items.1.pic"><i data-illus-src="kit/pics/comm/mail.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt" data-fill="items.1.text">信箱</span></div>
+      </div>
+      <div id="xhub-i2" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic" data-fill="items.2.pic"><i data-illus-src="kit/pics/work/calendar.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt" data-fill="items.2.text">行事曆</span></div>
+      </div>
+      <div id="xhub-i3" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic" data-fill="items.3.pic"><i data-illus-src="kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt" data-fill="items.3.text">筆記</span></div>
+      </div>
+      <!-- @if n>=4 { -->
+      <div id="xhub-i4" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic" data-fill="items.4.pic"><i data-illus-src="kit/pics/file/cloud.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt" data-fill="items.4.text">雲端硬碟</span></div>
+      </div>
+      <!-- @} -->
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-hub'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-hub'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#691@信箱'), T2 = P.at('#692@行事曆'), T3 = P.at('#693@筆記'), T4 = P.at('#694@雲端硬碟');   // 講到每個項目名稱的時刻  // @sub n==3: const T1 = P.at('#691@信箱'), T2 = P.at('#692@行事曆'), T3 = P.at('#693@筆記');   // 講到每個項目名稱的時刻
+
+    // 名稱放不下就縮（主體 96 → 下限 72；項目 72 → 下限 60），不換行（載入時量一次）
+    function fit(sel, max, min, room) { $q(sel).forEach(function (el) { var fs = max; while (fs > min && el.firstElementChild.offsetWidth > room) { fs -= 4; el.style.fontSize = fs + 'px'; } }); }
+    fit('#x-hub .xhub-name', 96, 72, 432);
+    fit('#x-hub .xhub-text', 72, 60, 300);
+
+    // 連接線照版面算（載入時算一次，版面座標）：主體的圖中心 → 項目的圖中心，兩端各停在圖的外框外 GAP
+    const LAY = window.SceneLayout, STAGE = $q('#xhub-stage')[0], GAP = 16;
+    const hb = LAY.box($q('#xhub-hpic')[0], STAGE), hx = hb[0] + hb[2] / 2, hy = hb[1] + hb[3] / 2;
+    ['1', '2', '3', '4'].forEach(function (k) {
+      var line = $q('#xhub-l' + k)[0], pic = $q('#xhub-i' + k + ' .xhub-pic')[0];
+      if (!line || !pic) return;
+      var b = LAY.box(pic, STAGE), ix = b[0] + b[2] / 2, iy = b[1] + b[3] / 2, dx = ix - hx, dy = iy - hy;
+      var edge = function (w, h) { return Math.min(dx ? (w / 2 + GAP) / Math.abs(dx) : 9, dy ? (h / 2 + GAP) / Math.abs(dy) : 9); };   // 從中心走到外框外 GAP 的比例
+      var a = edge(hb[2], hb[3]), z = 1 - edge(b[2], b[3]);
+      line.setAttribute('d', 'M' + Math.round(hx + dx * a) + ' ' + Math.round(hy + dy * a) + ' L' + Math.round(hx + dx * z) + ' ' + Math.round(hy + dy * z));
+    });
+
+    // 拍：講到哪一個項目，線提早 0.4 秒從主體描過去，講到的那一刻項目彈出（主體從段起點就在，不動）
+    P.stroke('#xhub-l1', T1 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i1', T1, { from: 0.92, dy: 20 });
+    P.stroke('#xhub-l2', T2 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i2', T2, { from: 0.92, dy: 20 });
+    P.stroke('#xhub-l3', T3 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i3', T3, { from: 0.92, dy: 20 });
+    // @if n>=4 {
+    P.stroke('#xhub-l4', T4 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i4', T4, { from: 0.92, dy: 20 });
+    // @}
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-hub'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

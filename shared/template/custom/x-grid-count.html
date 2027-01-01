@@ -1,0 +1,141 @@
+<!-- 預設拍型：E 數字（BEATS.md §3 E；一組格子代表全部，講到比例時其中幾格換成主色、大數字跟著數上去） -->
+<!doctype html>
+<!--
+  x-grid-count：格子＋計數（第二層 custom，layout: "fullscreen"；格數可調，看得到「全部有幾個」）
+
+  【適用的講解】
+  講「N 個裡面有 K 個」這種比例，而且 N 不是 10 個人：「一個月 30 天，有 12 天要加班」「每 10 支影片有 7 支沒人看完」「5 封信只有 1 封要親自回」。
+  畫面下方一組格子（一格＝一個，共 total 格）一開始就排好，上方的大數字先從 0 數到 total（全部有幾個）；
+  講到那幾個，前 count 格依序換成主色，大數字換成主色的 count（從 0 數上去），旁邊是單位和一行說明。
+  可以再加一拍換成另一個數字（改善之後、換一種做法之後）：「交給 AI 之後，只剩 3 天」，數字數到 count2，少掉的那幾格淡成淺色（看得出原本有幾格）。
+
+  【不要用在哪裡】
+  - 剛好是「10 個人裡有幾個」、想看到人：用 x-crowd。
+  - 只有幾個大數字、沒有「全部」可以對照：用 x-numbers。
+  - 百分比（沒辦法一格一格數）：用 x-ring。
+  - 全部超過 30 個：換成「每 10 個有幾個」來講。
+
+  【要改的地方】
+  1. 文字：單位 .xgc-unit（≤ 3 字，選填，兩處寫一樣的；不要就刪掉那兩行）、說明 #xgc-label（≤ 8 字）。大數字 #xgc-sum、#xgc-num 寫 0 就好，script 會數上去。
+  2. 數字：<script> 開頭的 TOTAL（一共幾格，5–30）、COUNT（上色幾格，不能超過 TOTAL）、COUNT2（第二拍換成幾格）。
+     格子由 script 產生，一列幾格、格子多大照 TOTAL 算（56–200px，整組不超過 1140×440），不用自己排。
+  3. 綁句：<script> 開頭的 T1、T2（見【綁句欄位】）。
+  4. 不要第二拍：刪掉 const T2 那一行和「拍 2」那幾行，COUNT2 那一行改成 const COUNT2 = COUNT;。
+  5. 這支沒有圖示（.sc-icon）：格子就是圖。
+
+  【綁句欄位】
+  T1 = P.at('#702@12')：講到「其中幾個」的時刻，前 COUNT 格依序換成主色，上方換成主色的大數字＋單位＋說明，數字從 0 數到 COUNT
+  （全部的數字在 T1 前 0.3 秒先淡掉）。
+  T2 = P.at('#704@3')（選用）：講到第二個數字的時刻，數字數到 COUNT2；變少時少掉的格子淡成淺色，變多時多出來的格子依序換成主色。
+  數字在句中間或句尾時一定用 @詞 綁在那個數字上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 2.0（0.5 秒起大數字數到 TOTAL，約 1 秒數完，再停一下）
+  T2 ≥ T1 + 2.0（上色和數數 1 秒內做完，再讓人看清楚）
+  D ≥ T2 + 2.5（沒有第二拍時是 T1 + 2.5；D＝plan.json 這段的長度）
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  fullscreen：停在完成態，離場由 build 處理。內容都在舞台 #xgc-stage（1180×708）裡上下置中：上面一行大數字（高 152），下面一組格子，兩組相距 48。
+  上面那一行有兩層疊在同一個位置：#xgc-all（全部：數字 176＋單位 72，深色字）和 #xgc-head（其中幾個：主色數字 176＋主色單位 72＋說明 72），
+  講到 T1 時原地換：#xgc-all 提早 0.3 秒淡掉，退乾淨了 #xgc-head 才彈出（新舊的字不疊在一起）。各自排成一行、整行置中；數字的寬度照要數到的數固定，數的時候旁邊的字不會晃。
+  格子：白卡 3px 框、圓角是邊長的兩成（上限 32），格距也是邊長的兩成，邊長和格距都取偶數（置中後不會落在半像素）；上色是每格疊一層主色淡入（不補間顏色）。
+  一列幾格：盡量排滿每一列、列數少、格子大（5 → 5×1、10 → 5×2、12 → 6×2、20 → 10×2、30 → 10×3；邊長 56–200）；質數排不滿的最後一列靠左。
+  直式：舞台整個縮 0.85 放在上半，字還有 61、格子最小 48，不用另外寫。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-grid-count 格子計數比例</title></head>
+<body>
+<template id="x-grid-count-template">
+  <style>
+    #x-grid-count { position: absolute; inset: 0; }
+    #x-grid-count .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-grid-count #xgc-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
+    /* 上面一行（高 152）：#xgc-all（全部）和 #xgc-head（其中幾個）疊在同一個位置，各自是 大數字＋單位＋說明（對齊基線） */
+    #x-grid-count #xgc-top { flex: none; display: grid; justify-items: center; height: 152px; }
+    #x-grid-count #xgc-all, #x-grid-count #xgc-head { grid-area: 1 / 1; display: flex; align-items: baseline; white-space: nowrap; color: var(--sc-fs-ink); }
+    #x-grid-count #xgc-sum, #x-grid-count #xgc-num { display: block; text-align: right; font-size: 176px; line-height: 144px; font-weight: 900; font-variant-numeric: tabular-nums; }   /* 寬度由 script 照要數到的數固定 */
+    #x-grid-count .xgc-unit { margin-left: 12px; font-size: 72px; line-height: 80px; font-weight: 900; }
+    #x-grid-count #xgc-label { margin-left: 40px; font-size: 72px; line-height: 80px; font-weight: 800; }
+    #x-grid-count #xgc-num, #x-grid-count #xgc-head .xgc-unit { color: var(--brand); }
+    /* 格子：--cols（一列幾格）、--s（邊長）、--g（格距）、--r（圓角）由 script 照 TOTAL 算 */
+    #x-grid-count #xgc-grid { flex: none; display: grid; grid-template-columns: repeat(var(--cols), var(--s)); gap: var(--g); --cols: 10; --s: 96px; --g: 20px; --r: 20px; }
+    #x-grid-count .xgc-cell { position: relative; box-sizing: border-box; width: var(--s); height: var(--s); border: 3px solid var(--sc-fs-card-line); border-radius: var(--r); background: var(--sc-fs-card); }
+    #x-grid-count .xgc-on { position: absolute; inset: -3px; border-radius: var(--r); background: var(--brand); opacity: 0; }   /* 主色那一層：蓋住白卡和框，講到才淡入 */
+  </style>
+  <div id="x-grid-count" data-composition-id="x-grid-count" data-width="1920" data-height="1080" data-duration="12"
+       data-cues-sample='{"start":0,"D":12,"cues":{"701":[0.4,2.6],"702":[2.8,5.6],"703":[5.8,7.4],"704":[7.6,11.4]},"refs":{"#702@12":3.2,"#704@3":8.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xgc-stage" data-wide-zoom="1.2">
+      <div id="xgc-top">
+        <div id="xgc-all">
+          <span id="xgc-sum">0</span>
+          <span class="xgc-unit" data-fill="unit">天</span> <!-- @if unit -->
+        </div>
+        <div id="xgc-head">
+          <span id="xgc-num">0</span>
+          <span class="xgc-unit" data-fill="unit">天</span> <!-- @if unit -->
+          <span id="xgc-label" data-fill="label">要加班</span>
+        </div>
+      </div>
+      <div id="xgc-grid"></div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-grid-count'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#702@12');                        // 講到「其中幾個」的時刻
+    const T0 = T1 - 0.3;                               // 全部的數字開始淡掉的時刻（不用改）
+    const T2 = P.at('#704@3');                         // 選用：講到第二個數字的時刻（不要第二拍的刪法見檔頭【要改的地方】）  // @if count2
+    const TOTAL = 30;                                  // 一共幾格（5–30）
+    const COUNT = 12;                                  // 上色幾格（不能超過 TOTAL）
+    const COUNT2 = 3;                                  // 選用：第二拍換成幾格（沒有第二拍＝和 COUNT 一樣）  // @sub !count2: const COUNT2 = COUNT;
+
+    // 格子：一列幾格、格子多大照 TOTAL 算（載入時算一次，不用改）。整組放進 1140×440、格子 56–200（取偶數）；排滿每一列的優先，再來是列數少、格子大
+    const GRID = document.getElementById('xgc-grid');
+    let FIT = null;
+    for (let r = 1; r <= 6; r++) {
+      const c = Math.ceil(TOTAL / r);
+      if (Math.ceil(TOTAL / c) !== r) continue;
+      const s = 2 * Math.floor(Math.min(200, 1140 / (c * 1.2 - 0.2), 440 / (r * 1.2 - 0.2)) / 2);
+      const score = s * (TOTAL % c === 0 ? 1 : 0.6) * (1 - 0.03 * (r - 1));
+      if (s >= 56 && (!FIT || score > FIT.score)) FIT = { c: c, s: s, score: score };
+    }
+    const GAP = 2 * Math.round(FIT.s * 0.1);
+    GRID.style.setProperty('--cols', FIT.c);  GRID.style.setProperty('--s', FIT.s + 'px');
+    GRID.style.setProperty('--g', GAP + 'px');  GRID.style.setProperty('--r', Math.min(32, GAP) + 'px');
+    // 第 1 到 COUNT 格是上色的（xgc-hot）；第二拍變少時少掉的那幾格（xgc-drop）、變多時多出來的那幾格（xgc-add）
+    const LIT = Math.min(COUNT, TOTAL), LIT2 = Math.min(COUNT2, TOTAL);
+    let CELLS = '';
+    for (let i = 1; i <= TOTAL; i++) CELLS += '<div class="xgc-cell' + (i <= LIT ? ' xgc-hot' : '') + (i > LIT2 && i <= LIT ? ' xgc-drop' : '') + (i > LIT && i <= LIT2 ? ' xgc-add' : '') + '"><i class="xgc-on"></i></div>';
+    GRID.innerHTML = CELLS;
+    document.getElementById('xgc-sum').style.width = String(TOTAL).length + 'ch';   // 數字的寬度固定成要數到的數，數的時候旁邊的字不晃
+    document.getElementById('xgc-num').style.width = String(Math.max(COUNT, COUNT2)).length + 'ch';
+
+    // 拍 0 開場：空格子和全部的數字一開始就在（build 的淡入帶進來）；數字從 0 數到 TOTAL，先讓人看到「全部有幾個」
+    P.count('#xgc-sum', 0.5, { from: 0, to: TOTAL, dur: 0.8 });
+    // 拍 1 其中幾個：全部的數字提早 0.3 秒淡掉（退乾淨才換，新舊的字不疊在一起）→ 同一個位置彈出主色的數字＋單位＋說明，
+    //   數字從 0 數到 COUNT，前 COUNT 格依序換成主色
+    P.out('#xgc-all', T0, { dur: 0.3 });
+    P.pop('#xgc-head', T1, { from: 0.92, dy: 20 });
+    P.count('#xgc-num', T1, { from: 0, to: COUNT, dur: 0.8 });
+    P.in('.xgc-hot .xgc-on', T1, { dur: 0.3, stagger: Math.min(0.08, 0.5 / LIT) });
+    // @if count2 {
+    // 拍 2（選用）換成另一個數字：數字數到 COUNT2；變少＝少掉的格子淡成淺色（看得出原本有幾格），變多＝多出來的格子依序換成主色
+    P.count('#xgc-num', T2, { from: COUNT, to: COUNT2, dur: 0.8 });
+    if (LIT2 < LIT) P.dim('.xgc-drop .xgc-on', T2, { to: 0.25 });
+    if (LIT2 > LIT) P.in('.xgc-add .xgc-on', T2, { dur: 0.3, stagger: Math.min(0.08, 0.5 / (LIT2 - LIT)) });
+    // @}
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-grid-count'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

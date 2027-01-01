@@ -1,0 +1,140 @@
+{
+  "template": "x-table-marks",
+  "prefix": "xtm",
+  "beat": "C",
+  "layout": "fullscreen",
+  "when": "比較幾樣東西（2–4 樣）在幾個面向（2–3 個）的表現，一樣一樣講：全螢幕一張表格卡，講到哪一樣才填那一列，格子可以是字，也可以是綠勾／紅叉",
+  "slots": {
+    "h0": {
+      "label": "左上角那一格（選填，例「做法」「工具」；不寫就空著）",
+      "type": "text",
+      "max": 4
+    },
+    "h1": {
+      "label": "第 1 個面向的欄名",
+      "type": "text",
+      "max": 4,
+      "required": true
+    },
+    "h2": {
+      "label": "第 2 個面向的欄名",
+      "type": "text",
+      "max": 4,
+      "required": true
+    },
+    "h3": {
+      "label": "第 3 個面向的欄名（選填；不寫＝只有兩欄，每一列的 c 也不用寫）",
+      "type": "text",
+      "max": 4
+    },
+    "items": {
+      "label": "列（2–4 列，照講的先後）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 4,
+      "required": true,
+      "item": {
+        "name": {
+          "label": "項目名（每列第一格）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "a": {
+          "label": "第 1 欄的格子：字（≤ 4 字），或寫 good＝綠勾、bad＝紅叉",
+          "type": "text",
+          "max": 4,
+          "required": true
+        },
+        "b": {
+          "label": "第 2 欄的格子：字（≤ 4 字），或寫 good＝綠勾、bad＝紅叉",
+          "type": "text",
+          "max": 4,
+          "required": true
+        },
+        "c": {
+          "label": "第 3 欄的格子（有寫 h3 才寫）：字（≤ 4 字），或寫 good＝綠勾、bad＝紅叉",
+          "type": "text",
+          "max": 4
+        },
+        "at": {
+          "label": "講到這一樣的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    }
+  },
+  "sample": {
+    "h0": "做法",
+    "h1": "省時",
+    "h2": "省錢",
+    "h3": "品質",
+    "items": [
+      {
+        "name": "自己剪",
+        "a": "bad",
+        "b": "good",
+        "c": "看功力",
+        "at": "#711@自己"
+      },
+      {
+        "name": "外包",
+        "a": "good",
+        "b": "bad",
+        "c": "穩定",
+        "at": "#712@外包"
+      },
+      {
+        "name": "套模板",
+        "a": "good",
+        "b": "good",
+        "c": "普通",
+        "at": "#713@模板"
+      },
+      {
+        "name": "AI 助理",
+        "a": "good",
+        "b": "good",
+        "c": "夠用",
+        "at": "#714@助理"
+      }
+    ]
+  },
+  "sampleMin": {
+    "h1": "手動",
+    "h2": "交給 AI",
+    "items": [
+      {
+        "name": "寫週報",
+        "a": "2 小時",
+        "b": "5 分鐘",
+        "at": "#711@自己"
+      },
+      {
+        "name": "整理信件",
+        "a": "bad",
+        "b": "good",
+        "at": "#712@外包"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "表格卡：欄名「{h1}」「{h2}」…和 {n} 列空格子",
+      "moves": "開場",
+      "focus": "欄名"
+    },
+    {
+      "each": "items",
+      "beat": 1,
+      "at": "`{at}`",
+      "show": "第 {n} 列填入：「{name}」和後面幾格的字或勾叉；主色底移到這一列",
+      "moves": "錯拍彈出（這一列的字和勾叉）；淡入（這一列的主色底）",
+      "focus": "「{name}」這一列"
+    }
+  ]
+}

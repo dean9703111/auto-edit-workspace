@@ -308,6 +308,7 @@ export function measureInPage({ hostId, W, H }) {
       allowOverlap: !!el.closest('[data-layout-allow-overlap]'),
       allowSlack: !!el.closest('[data-layout-allow-slack]'),
       allowTight: !!el.closest('[data-layout-allow-tight]'),
+      allowGrow: !!el.closest('[data-layout-grow]'),   // 127：一個一個長出來的模板，垂直平衡只量完成態
       widthShared: !!el.closest('[data-width-shared]') || !!(pcs && /grid/.test(pcs.display)),
       parentInnerW: r2(opInner),
       alpha: r2(opacityChain(el)),

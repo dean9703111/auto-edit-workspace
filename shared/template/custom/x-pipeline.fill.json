@@ -1,0 +1,164 @@
+{
+  "template": "x-pipeline",
+  "prefix": "xpl",
+  "beat": "A",
+  "layout": "fullscreen",
+  "when": "講資料從哪來、交給誰處理、最後產出什麼（多個來源 → 一個處理者 → 一份成果）：左邊 2–3 個來源、中間一個角色的大圖、右邊一張結果卡逐列打勾",
+  "slots": {
+    "sources": {
+      "label": "來源（2–3 個，直排在左邊）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 3,
+      "required": true,
+      "item": {
+        "pic": {
+          "label": "小圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "text": {
+          "label": "來源的名稱（用字幕原詞）",
+          "type": "text",
+          "max": 4,
+          "required": true
+        }
+      }
+    },
+    "sourcesAt": {
+      "label": "講到來源的時間（來源依序彈出）",
+      "type": "at",
+      "ref": "TS",
+      "required": true
+    },
+    "actor": {
+      "label": "角色的大圖（處理的人或工具）：圖片檔、官方標誌、圖庫或圖示的名稱",
+      "type": "pic",
+      "required": true
+    },
+    "actorText": {
+      "label": "角色的名稱",
+      "type": "text",
+      "max": 4,
+      "required": true
+    },
+    "actorAt": {
+      "label": "講到角色的時間（線從來源拉到角色）",
+      "type": "at",
+      "ref": "TA",
+      "required": true
+    },
+    "resultTitle": {
+      "label": "結果卡的標題（成果叫什麼）",
+      "type": "text",
+      "max": 6,
+      "required": true
+    },
+    "resultAt": {
+      "label": "講到成果的時間（選填；箭頭拉到右邊、結果卡彈出。不寫＝第 1 列之前 0.9 秒）",
+      "type": "at",
+      "ref": "TC"
+    },
+    "results": {
+      "label": "結果卡的列（2–3 列，講到才填字、打勾）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 3,
+      "required": true,
+      "item": {
+        "text": {
+          "label": "這一列的字（用字幕原詞）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "at": {
+          "label": "講到這一項的時間",
+          "type": "at",
+          "ref": "R{n}",
+          "required": true
+        }
+      }
+    }
+  },
+  "sample": {
+    "sources": [
+      { "pic": "microphone", "text": "錄音" },
+      { "pic": "notes", "text": "筆記" },
+      { "pic": "mail", "text": "信件" }
+    ],
+    "sourcesAt": "#651@錄音",
+    "actor": "robot",
+    "actorText": "AI 助理",
+    "actorAt": "#652@助理",
+    "resultTitle": "會議紀錄",
+    "resultAt": "#653@會議紀錄",
+    "results": [
+      { "text": "重點整理", "at": "#654@重點" },
+      { "text": "待辦事項", "at": "#655@待辦" },
+      { "text": "下次開會", "at": "#656@下次" }
+    ]
+  },
+  "sampleMin": {
+    "sources": [
+      { "pic": "microphone", "text": "錄音" },
+      { "pic": "notes", "text": "筆記" }
+    ],
+    "sourcesAt": "#651@錄音",
+    "actor": "robot",
+    "actorText": "AI 助理",
+    "actorAt": "#652@助理",
+    "resultTitle": "會議紀錄",
+    "results": [
+      { "text": "重點整理", "at": "#654@重點" },
+      { "text": "待辦事項", "at": "#655@待辦" }
+    ]
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "角色的大圖和名稱「{actorText}」（在中間，整段不動）",
+      "moves": "開場",
+      "focus": "角色的圖"
+    },
+    {
+      "beat": "1",
+      "at": "`{sourcesAt}`",
+      "show": "左邊的來源（小圖＋名稱）",
+      "moves": "錯拍彈出（來源）",
+      "focus": "來源"
+    },
+    {
+      "beat": "2",
+      "at": "`{actorAt}`",
+      "show": "來源拉線到角色「{actorText}」",
+      "moves": "擦開（線）",
+      "focus": "「{actorText}」"
+    },
+    {
+      "if": "resultAt",
+      "beat": "3",
+      "at": "`{resultAt}`",
+      "show": "箭頭拉到右邊，結果卡「{resultTitle}」（列還是空的）",
+      "moves": "擦開（箭頭）；彈出（結果卡）",
+      "focus": "「{resultTitle}」"
+    },
+    {
+      "if": "!resultAt",
+      "beat": "3",
+      "at": "第 1 列之前 0.9 秒",
+      "show": "箭頭拉到右邊，結果卡「{resultTitle}」（列還是空的）",
+      "moves": "擦開（箭頭）；彈出（結果卡）",
+      "focus": "「{resultTitle}」"
+    },
+    {
+      "each": "results",
+      "beat": 4,
+      "at": "`{at}`",
+      "show": "第 {n} 列填上「{text}」、打勾",
+      "moves": "淡出（佔位條）；淡入（這一列的字）；彈出（綠勾）",
+      "focus": "「{text}」"
+    }
+  ]
+}

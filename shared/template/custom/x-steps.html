@@ -1,0 +1,147 @@
+<!-- 預設拍型：A 流程（BEATS.md §3 A；每一站是一張圖，講到哪一站、箭頭接過去、那一站出現） -->
+<!doctype html>
+<!--
+  x-steps：圖片步驟（第二層 custom，layout: "fullscreen"；全螢幕底圖＋右下子母畫面）
+
+  【適用的講解】
+  一件事照順序做 3–4 步，每一步都有一張「看得到的圖」：一個工具的標誌、一個人物、一樣東西，
+  例如「先錄影，再剪輯，接著上字幕，最後上傳，一個晚上搞定」。
+  每一站一張大圖＋下面一行站名，從左排到右、站和站之間一支箭頭。
+  講到哪一站，箭頭先接過去、那一站的圖和站名彈出，前一站壓暗留在原地。最後可以加一句結論大字放在下面。
+  段的起點放在講到第 1 站的那一句：第 1 站出現之前畫面上只有底圖。
+
+  【不要用在哪裡】
+  - 每一站只有一個詞、沒有圖可以放：用 x-process（線條圖示＋文字站）。
+  - 兩步、或前後對照：用 x-compare-cards。
+  - 五步以上：拆成兩段。
+  - 站名超過 4 個字：縮成一個詞，整句話交給字幕。
+  - 直式放 4 站字會太小：直式最多 3 站。
+
+  【要改的地方】
+  1. 每一站 .xstep-st：圖 .xstep-pic、站名 .xstep-name（≤ 4 字）。
+  2. 圖 .xstep-pic 裡面放一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+  3. 只要 3 站：刪掉 #xstep-a4、#xstep-s4 和 script 裡帶 4 的那幾行，#xstep-row 的 data-n 改成 "3"（圖和字會變大），TL 改成 T3。
+  4. 結論大字（選填，≤ 10 字；範例沒有放）：在 #xstep-row 後面那一行註解的位置加 <div id="xstep-end"><span class="sc-opt">結論</span></div>，
+     script 的 TE 改成 P.at('#句號@詞')，並在 P.dim(… TE …) 下面加 P.pop('#xstep-end', TE, { from: 0.92, dy: 20 });
+  5. 綁句：<script> 開頭的 T1–T4（講到每一站）。
+  6. 這支沒有圖示（.sc-icon）：圖都放在 .xstep-pic。箭頭是寫好的，不用改。
+
+  【綁句欄位】
+  T1 = P.at('#641@錄影')：講到第 1 站的時刻，第 1 站（圖＋站名）彈出；超過 1.2 秒還沒講到，第 1 站就在 1.2 秒先出現，開頭不空太久。
+  T2 = P.at('#642@剪輯')、T3 = P.at('#643@字幕')、T4 = P.at('#644@上傳')：講到那一站的時刻，那一站彈出；箭頭提早 0.4 秒描過去。
+  TE：各站亮回來的時刻，範例是最後一站之後 1.6 秒；有結論時改成講到結論的那個詞，結論大字同時彈出。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 0.5（build 的淡入）
+  T2 ≥ T1 + 2.0（箭頭提早 0.4 秒開始描，前一站要先停 1 秒以上）
+  T3 ≥ T2 + 2.0
+  T4 ≥ T3 + 2.0
+  D ≥ T4 + 2.5（最後一站之後 1.6 秒各站亮回來，再停到段尾；D＝plan.json 這段的長度）
+  只有 3 站時沒有 T4。有結論時：結論綁的詞要在最後一站之後 2 秒以上，D 要在結論之後再留 2.5 秒。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  舞台 1180×708（x 120–1300，避開右下子母畫面），整組上下左右置中；有結論時一列站在上、結論在下（間距 48），沒有結論時一列站自己置中。
+  4 站：圖 240、站名 64、箭頭 44 寬（整列 1176）；3 站：圖 300、站名 72、箭頭 76 寬（整列 1180）。
+  站沒有卡片外框（圖就是主角）；每一站的位置一開始就定好，沒講到的站先不出現、也不留空框。
+  箭頭主色、對齊圖的中線；結論大字 96、主色。
+  走過的站壓暗到 0.6，講到結論（或最後一站之後 1.6 秒）全部亮回來，停在完成態。
+  有結論時整列從頭就在上面（不讓位），結論出現之前下面是空的：舞台標了 data-layout-grow，audit 的垂直平衡只量完成態。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-steps 圖片步驟</title></head>
+<body>
+<template id="x-steps-template">
+  <style>
+    #x-steps { position: absolute; inset: 0; }
+    #x-steps .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中。
+       下內距 14：圖的上緣常有留白（扁的圖更多）、字的下緣幾乎沒有，整組往上抬 7px 看起來才在正中間 */
+    #x-steps #xstep-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; box-sizing: border-box; padding-bottom: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 48px; }
+    /* 一列站：4 站＝圖 240＋箭頭格 72；3 站（data-n="3"）＝圖 300＋箭頭格 140。站名可以比圖寬一點（置中、不換行） */
+    #x-steps #xstep-row { display: flex; align-items: flex-start; justify-content: center; --pic: 240px; }
+    #x-steps #xstep-row[data-n="3"] { --pic: 300px; }
+    #x-steps .xstep-st { flex: none; width: var(--pic); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    /* 4 站時站和站靠得近：圖庫線稿放大的倍率收小一點（kit 預設 1.4，最寬的圖會超出格子壓到箭頭） */
+    #x-steps #xstep-row[data-n="4"] .xstep-pic[data-pic="pic"] > i { scale: 1.2; }
+    #x-steps .xstep-name { white-space: nowrap; font-size: 64px; line-height: 88px; font-weight: 900; color: var(--sc-fs-ink); --opt: 8px; }
+    #x-steps #xstep-row[data-n="3"] .xstep-name { font-size: 72px; line-height: 100px; }
+    /* 箭頭：對齊圖的中線（上邊距＝(圖高 − 箭頭高) ÷ 2） */
+    #x-steps .xstep-arrow { flex: none; display: block; width: 44px; height: 34px; margin: 103px 14px 0; fill: none; stroke: var(--brand); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+    #x-steps #xstep-row[data-n="3"] .xstep-arrow { width: 76px; height: 60px; margin: 120px 32px 0; }
+    /* 結論大字 */
+    #x-steps #xstep-end { white-space: nowrap; font-size: 96px; line-height: 128px; font-weight: 900; color: var(--brand); --opt: 12px; }
+  </style>
+  <div id="x-steps" data-composition-id="x-steps" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"641":[0.4,3.0],"642":[3.1,5.4],"643":[5.5,7.8],"644":[7.9,10.2],"645":[10.3,13.6]},"refs":{"#641@錄影":1.0,"#642@剪輯":3.4,"#643@字幕":5.8,"#644@上傳":8.2,"#645@一個晚上":10.6}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xstep-stage" data-wide-zoom="1.2" data-layout-grow>
+      <div id="xstep-row" data-n="4"> <!-- @sub n==3: <div id="xstep-row" data-n="3"> -->
+        <div id="xstep-s1" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic" data-fill="items.1.pic"><i data-illus-src="kit/pics/device/video-camera.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt" data-fill="items.1.text">錄影</span></div>
+        </div>
+        <svg id="xstep-a2" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s2" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic" data-fill="items.2.pic"><i data-illus-src="kit/pics/media/scissors.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt" data-fill="items.2.text">剪輯</span></div>
+        </div>
+        <svg id="xstep-a3" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s3" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic" data-fill="items.3.pic"><i data-illus-src="kit/pics/media/subtitles.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt" data-fill="items.3.text">上字幕</span></div>
+        </div>
+        <!-- @if n>=4 { -->
+        <svg id="xstep-a4" class="xstep-arrow" viewBox="0 0 76 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 30H66M44 8l22 22-22 22"/></svg>
+        <div id="xstep-s4" class="xstep-st">
+          <span class="xstep-pic sc-pic" data-pic="pic" data-fill="items.4.pic"><i data-illus-src="kit/pics/file/cloud-upload.svg" style="display:block;width:100%;height:100%"></i></span>
+          <div class="xstep-name"><span class="sc-opt" data-fill="items.4.text">上傳</span></div>
+        </div>
+        <!-- @} -->
+      </div>
+      <!-- 結論大字（選填）放這一行 --> <!-- @sub end: <div id="xstep-end"><span class="sc-opt">{{end|text}}</span></div> -->
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-steps'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-steps'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#641@錄影'), T2 = P.at('#642@剪輯'), T3 = P.at('#643@字幕'), T4 = P.at('#644@上傳');   // 講到每一站的時刻  // @sub n==3: const T1 = P.at('#641@錄影'), T2 = P.at('#642@剪輯'), T3 = P.at('#643@字幕');
+    const TL = T4;                                     // 最後一站（3 站時改成 T3）  // @sub n==3: const TL = T3;
+    const TE = TL + 1.6;                               // 各站亮回來的時刻（有結論：改成講到結論的那個詞）  // @sub end: const TE = P.at('{{endAt}}');
+    const S1 = Math.min(T1, 1.2);                      // 第 1 站出現的時刻：講到就出現，最晚 1.2 秒（開頭不空太久）
+
+    // 拍 1 第 1 站：圖＋站名彈出
+    P.pop('#xstep-s1', S1, { from: 0.92, dy: 20 });
+    // 拍 2 第 2 站：箭頭提早 0.4 秒描過去 → 這一站彈出、前一站壓暗
+    P.in('#xstep-a2', T2 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a2 path', T2 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s2', T2, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s1', T2);
+    // 拍 3 第 3 站：同拍 2（走過的箭頭跟著前一站壓暗）
+    P.in('#xstep-a3', T3 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a3 path', T3 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s3', T3, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s2, #xstep-a2', T3);
+    // @if n>=4 {
+    // 拍 4 第 4 站：同拍 2
+    P.in('#xstep-a4', T4 - 0.4, { dur: 0.1 });  P.stroke('#xstep-a4 path', T4 - 0.4, { dur: 0.4 });
+    P.pop('#xstep-s4', T4, { from: 0.92, dy: 20 });
+    P.dim('#xstep-s3, #xstep-a3', T4);
+    // @}
+
+    // 收：講到結論（沒有結論＝最後一站之後 1.6 秒）各站亮回來、結論大字彈出，停在完成態
+    P.dim('.xstep-st, .xstep-arrow', TE, { to: 1 });
+    // 有結論時這裡多一行：結論大字彈出  // @sub end: P.pop('#xstep-end', TE, { from: 0.92, dy: 20 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-steps'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

@@ -1,0 +1,170 @@
+{
+  "template": "x-compare-cards",
+  "prefix": "xcc",
+  "beat": "C",
+  "layout": "fullscreen",
+  "when": "兩種做法、兩個角色、前後兩版放在一起比，兩邊都有圖可以放：左右兩張標題列圖卡並排，講哪邊亮哪邊，卡片下面各彈出一句結論大字（好的綠勾、壞的紅叉）",
+  "slots": {
+    "items": {
+      "label": "對照的兩邊（剛好 2 項；第 1 項在左、先講）",
+      "type": "list",
+      "min": 2,
+      "maxItems": 2,
+      "required": true,
+      "item": {
+        "head": {
+          "label": "卡片上緣的標題列：這一邊叫什麼（例「從空白頁寫」「照清單填」）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "pic": {
+          "label": "卡片裡的大圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "verdict": {
+          "label": "卡片下面的結論大字（用字幕原詞，例「花三小時」「十分鐘」）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "at": {
+          "label": "講到這一邊的時間（這一邊亮、另一邊壓暗；第 1 項要比第 2 項早）",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        },
+        "mark": {
+          "label": "判定（選填）：good＝結論綠字＋卡片右上角綠勾、bad＝紅字＋紅叉；不寫＝結論墨色、不蓋章",
+          "type": "enum",
+          "options": [
+            "good",
+            "bad"
+          ]
+        },
+        "verdictAt": {
+          "label": "結論出現的時間（選填；不寫＝講到這一邊之後 0.8 秒。要寫就寫在講到另一邊之前的詞）",
+          "type": "at",
+          "ref": "V{n}"
+        }
+      }
+    }
+  },
+  "sample": {
+    "items": [
+      {
+        "head": "從空白頁寫",
+        "pic": "file-text",
+        "verdict": "花三小時",
+        "at": "#631@空白頁",
+        "mark": "bad",
+        "verdictAt": "#632@三小時"
+      },
+      {
+        "head": "照清單填",
+        "pic": "checklist",
+        "verdict": "十分鐘",
+        "at": "#633@清單",
+        "mark": "good",
+        "verdictAt": "#634@十分鐘"
+      }
+    ]
+  },
+  "sampleMin": {
+    "items": [
+      {
+        "head": "Notion",
+        "pic": "notion",
+        "verdict": "存筆記",
+        "at": "#631@空白頁"
+      },
+      {
+        "head": "Claude",
+        "pic": "claude",
+        "verdict": "寫草稿",
+        "at": "#633@清單"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "兩張對照卡並排：標題列＋大圖",
+      "moves": "錯拍彈出（兩張卡）",
+      "focus": "兩張卡"
+    },
+    {
+      "each": "items",
+      "from": 1,
+      "to": 1,
+      "beat": "1",
+      "at": "`{at}`",
+      "show": "第 {n} 張卡「{head}」亮著，另一張壓暗",
+      "moves": "退焦（第 2 張卡）",
+      "focus": "「{head}」"
+    },
+    {
+      "each": "items",
+      "from": 1,
+      "to": 1,
+      "if": "verdictAt && mark",
+      "beat": "1 結",
+      "at": "`{verdictAt}`",
+      "show": "第 {n} 張卡下面的結論「{verdict}」，卡片蓋上判定章、換成判定的框色",
+      "moves": "彈出（結論「{verdict}」）；＋0.15 彈出（判定章）；＋0.15 淡入（框色）",
+      "focus": "「{verdict}」"
+    },
+    {
+      "each": "items",
+      "from": 1,
+      "to": 1,
+      "if": "verdictAt && !mark",
+      "beat": "1 結",
+      "at": "`{verdictAt}`",
+      "show": "第 {n} 張卡下面的結論「{verdict}」",
+      "moves": "彈出（結論「{verdict}」）",
+      "focus": "「{verdict}」"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "to": 2,
+      "beat": "2",
+      "at": "`{at}`",
+      "show": "換第 {n} 張卡「{head}」亮，第 1 張壓暗",
+      "moves": "回均衡（第 2 張卡）；退焦（第 1 張卡）",
+      "focus": "「{head}」"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "to": 2,
+      "if": "verdictAt && mark",
+      "beat": "2 結",
+      "at": "`{verdictAt}`",
+      "show": "第 {n} 張卡下面的結論「{verdict}」，卡片蓋上判定章、換成判定的框色",
+      "moves": "彈出（結論「{verdict}」）；＋0.15 彈出（判定章）；＋0.15 淡入（框色）",
+      "focus": "「{verdict}」"
+    },
+    {
+      "each": "items",
+      "from": 2,
+      "to": 2,
+      "if": "verdictAt && !mark",
+      "beat": "2 結",
+      "at": "`{verdictAt}`",
+      "show": "第 {n} 張卡下面的結論「{verdict}」",
+      "moves": "彈出（結論「{verdict}」）",
+      "focus": "「{verdict}」"
+    },
+    {
+      "beat": "收",
+      "at": "最後一個結論 ＋1.2",
+      "show": "兩張卡、兩句結論都亮",
+      "moves": "回均衡（第 1 張卡）",
+      "focus": "兩句結論"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 //
 // 規格檔 custom/<模板>.fill.json：
 //   { "template": "x-process", "prefix": "xproc", "beat": "A", "layout": "fullscreen", "when": "什麼時候用（一句話）",
-//     "slots": { "<名稱>": { "label": "…", "type": "text|number|icon|at|enum|list|shot", "max": 10, "required": true, "with": ["<一組要一起寫的欄位>"],（number 也可以寫 min、max）
+//     "slots": { "<名稱>": { "label": "…", "type": "text|number|icon|pic|at|enum|list|shot", "max": 10, "required": true, "with": ["<一組要一起寫的欄位>"],（number 也可以寫 min、max）
 //                "const": "RING"（把 script 的 const RING = …; 換成這個值）, "ref": "T{n}"（at：換掉 Tn = P.at('…') 的句號）,
 //                list：{ "min": 3, "maxItems": 4, "item": { "text": {…}, "icon": {…}, "at": { "type": "at", "ref": "T{n}" } } } } },
 //     "sample": {…}（和模板原文相同的值，測試用它驗證標記沒有改到模板）,
@@ -12,14 +12,14 @@
 //                { "each": "items", "beat": "{n}", "at": "`{at}`", "show": "站 {n}「{text}」", … }, … ] }
 //
 // 模板 HTML 裡的標記（只處理 <template> 裡面；模板本身仍然可以單獨開、單獨預覽）：
-//   data-fill="title"、data-fill="items.1.text"   這個元素的內容換成值（文字會跳脫；icon 換成 SVG）。元素裡不能再有同名標籤
+//   data-fill="title"、data-fill="items.1.text"   這個元素的內容換成值（文字會跳脫；icon 換成 SVG；pic 換成那張圖，見下面「圖片欄位」）。元素裡不能再有同名標籤
 //   行尾 // @if n>=4、<!-- @if n>=4 -->、/* @if n>=4 */   條件不成立就刪掉這一行（n＝第一個清單的項數；也可以寫清單名 items>=4、slots 名 sub、!sub，用 && 連接）
 //   // @if n>=4 {  …  // @}（HTML：<!-- @if n>=4 { --> … <!-- @} -->）   整段
 //   行尾 // @sub n==3: const ALL = '…';   條件成立就把整行換成冒號後面（可以用 {{title}}、{{title|json}}、{{n}}；多個條件用 @@ 隔開）
 //
 // 匯出：
 //   listFillSpecs(customDir)、readFillSpec(customDir, name)
-//   validateSlots(spec, slots, { icons }) → errors[]
+//   validateSlots(spec, slots, { icons, kitDir, outDir }) → errors[]（kitDir、outDir 有給才查 pic 欄位的圖在不在）
 //   portraitMaxWarnings(spec, slots)  → warnings[]：056 直式上限（fill.json 的 "portraitMax"），直式專案超過時 ⚠（materializeFills 帶 format: 'portrait' 才查）
 //     "portraitMax": { "items": 3, "items.text": 8, "title": 8 }：清單名＝最多幾項；文字欄位＝最多幾個字（全形 1、半形 0.5）；<清單>.<欄位>＝清單每一項的那個欄位
 //   fillTemplate({ spec, html, id, slots, icons, rename, keepIcons, illus }) → { name, file, html, errors }
@@ -74,9 +74,71 @@ function declAt(spec, p) {
   return d || null;
 }
 
+// ---------- 圖片欄位（127）----------
+//
+// "type": "pic" 的欄位放一張圖，值寫名稱就好，工具照這個順序找：
+//   圖片檔    "assets/brand/hello.png"（.png .jpg .webp .svg；相對 work/hyperframes/。專案素材 assets/images/…、assets/screen/… 也可以，build 會備好）
+//   官方標誌  "claude"（shared/logos/ai/<名稱>.svg，填 colors.json 的品牌色）
+//   圖庫線稿  "clock"（kit/pics；查：build.mjs --pics <詞>）
+//   線條圖示  "mail"（kit/icons.json；查：build.mjs --icons <詞>）
+// 兩邊同名時前面加 "logo:"、"pic:"、"icon:" 指定。模板裡包圖的那個元素會多一個 data-pic="image|logo|pic|icon"，CSS 照種類調（kit/scene.css 的 .sc-pic）。
+const PIC_FILE_RE = /^assets\/[^"'<>\s]+\.(png|jpe?g|webp|svg)$/i;
+const logosDirOf = (kitDir) => path.resolve(kitDir, '..', '..', 'logos', 'ai');
+const LOGOS = new Map();
+function loadLogos(kitDir) {
+  const dir = logosDirOf(kitDir);
+  if (LOGOS.has(dir)) return LOGOS.get(dir);
+  const lib = new Map();
+  let colors = {};
+  try { colors = JSON.parse(fs.readFileSync(path.join(dir, 'colors.json'), 'utf8')); } catch { colors = {}; }
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.svg')); } catch { files = []; }
+  for (const f of files) {
+    const name = f.slice(0, -4), txt = fs.readFileSync(path.join(dir, f), 'utf8');
+    const m = txt.match(/<svg\b([^>]*)>([\s\S]*)<\/svg>/i);
+    if (!m) continue;
+    const box = (m[1].match(/viewBox="([^"]+)"/) || [])[1] || '0 0 24 24';
+    const inner = m[2].replace(/<title>[\s\S]*?<\/title>/i, '').trim();
+    // 檔裡自己有顏色（多色、漸層的 -color 版）就照原樣；單色的填品牌色
+    const hex = colors[name]?.hex || colors[name.replace(/-color$/, '')]?.hex || '#191919';
+    const fill = /\bfill="(?!none)[^"]+"|<(linearGradient|radialGradient)\b/i.test(inner) ? '' : ` fill="${hex}"`;
+    lib.set(name, `<svg viewBox="${box}" xmlns="http://www.w3.org/2000/svg"${fill} aria-hidden="true">${inner}</svg>`);
+  }
+  LOGOS.set(dir, lib);
+  return lib;
+}
+export const logoNames = (kitDir) => [...loadLogos(kitDir).keys()];
+export const isPicFile = (v) => typeof v === 'string' && PIC_FILE_RE.test(v.trim());
+// → { kind: 'image', src } | { kind: 'logo'|'icon', name, html } | { kind: 'pic', name, src } | null（找不到）
+export function resolvePic(v, { icons, kitDir } = {}) {
+  const s = String(v ?? '').trim();
+  if (PIC_FILE_RE.test(s)) return { kind: 'image', src: s };
+  const m = s.match(/^(logo|pic|icon):(.+)$/);
+  const want = m ? m[1] : null, name = m ? m[2].trim() : s;
+  if ((!want || want === 'logo') && kitDir) { const html = loadLogos(kitDir).get(name); if (html) return { kind: 'logo', name, html }; }
+  if ((!want || want === 'pic') && kitDir) { const it = loadPics(kitDir)?.byId.get(name); if (it) return { kind: 'pic', name, src: picSrc(it) }; }
+  if ((!want || want === 'icon') && icons) { const html = icons.get(name); if (html) return { kind: 'icon', name, html }; }
+  return null;
+}
+const picInner = (r) => (r.kind === 'image' ? `<img src="${esc(r.src)}" alt="">` : r.kind === 'pic' ? `<i data-illus-src="${esc(r.src)}" style="display:block;width:100%;height:100%"></i>` : r.html);   // 圖庫用 i 不用 div：外面那一層常是 div／span，data-fill 的元素裡不能再有同名標籤
+function picError(label, v, { icons, kitDir, outDir }) {
+  const s = String(v).trim();
+  if (PIC_FILE_RE.test(s)) {
+    if (!outDir) return null;
+    const inOut = fs.existsSync(path.join(outDir, s)), inProject = isShotImage(s) && fs.existsSync(path.resolve(outDir, '..', '..', s));
+    return inOut || inProject ? null : `${label}：找不到圖片檔 ${s} → 專案素材寫 assets/images/<檔名>（照 work/media/index.md）；其他的圖先放進 work/hyperframes/assets/ 底下`;
+  }
+  if (/\.[a-z0-9]{2,5}$/i.test(s) || s.includes('/')) return `${label}：圖片檔要寫 assets/ 開頭的路徑（.png .jpg .webp .svg），現在是「${s}」`;
+  if (!kitDir || resolvePic(s, { icons, kitDir })) return null;
+  const name = s.replace(/^(logo|pic|icon):/, '');
+  const near = findPics(loadPics(kitDir), name, { limit: 4 }).map((x) => `${x.id}（${x.zh}）`);
+  const logos = logoNames(kitDir).filter((n) => n.includes(name.toLowerCase()) || name.toLowerCase().includes(n)).slice(0, 4);
+  return `${label}：找不到圖「${s}」→ 寫圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌${logos.length ? `（相近的：${logos.join('、')}）` : '（shared/logos/ai/ 的檔名）'}、圖庫${near.length ? `（相近的：${near.join('、')}）` : '（查：build.mjs --pics <詞>）'}，或圖示${icons ? `（${iconHint(name, icons.names || [])}）` : ''}`;
+}
+
 // ---------- 檢查 slots ----------
 
-export function validateSlots(spec, slots, { icons } = {}) {
+export function validateSlots(spec, slots, { icons, kitDir, outDir } = {}) {
   const errors = [];
   const s = isObj(slots) ? slots : {};
   const known = Object.keys(spec.slots || {});
@@ -94,6 +156,9 @@ export function validateSlots(spec, slots, { icons } = {}) {
       else if (d.max != null && num > d.max) errors.push(`${label}：最大 ${d.max}，現在是 ${v}`);
     } else if (t === 'icon') {
       if (icons && !icons.get(String(v))) errors.push(`${label}：找不到圖示「${v}」（kit/icons.json；${iconHint(v, icons.names || [])}）`);
+    } else if (t === 'pic') {
+      const e = picError(label, v, { icons, kitDir, outDir });
+      if (e) errors.push(e);
     } else if (t === 'at') {
       if (typeof v !== 'string' || !/^#\d+/.test(v)) errors.push(`${label}：要寫句號（#N、#N@詞），現在是「${v}」`);
     } else if (t === 'shot') {
@@ -207,19 +272,27 @@ function processLines(body, slots, ctx) {
   return out.join('\n');
 }
 
-function fillElements(body, spec, slots, { icons, keepIcons }, errors) {
+function fillElements(body, spec, slots, { icons, keepIcons, kitDir }, errors) {
   return body.replace(/<([a-zA-Z][\w-]*)((?:\s[^<>]*?)?)\sdata-fill="([^"]+)"([^<>]*)>([\s\S]*?)<\/\1>/g, (all, tag, a, key, b, inner) => {
     const d = declAt(spec, key);
     const open = `<${tag}${a}${b}>`;
     if (!d) { errors.push(`模板標記 data-fill="${key}" 在 ${spec.template}.fill.json 找不到對應的欄位`); return all; }
     const v = valueAt(slots, key);
     if (v == null || v === '') {
-      if (d.type === 'icon' && keepIcons) return `${open}${inner}</${tag}>`;
+      if ((d.type === 'icon' || d.type === 'pic') && keepIcons) return `${open}${inner}</${tag}>`;
       errors.push(`data-fill="${key}" 沒有值：選填欄位要用 @if 包住`);
       return all;
     }
     // 036 截圖：換成 <img>（檔由 build 產生在 assets/shots/，lib/shots.mjs）；keepIcons（範例比對）時留著模板原本的示意圖
     if (d.type === 'shot') return keepIcons ? `${open}${inner}</${tag}>` : `${open}<img src="${esc(shotRel(String(v)))}" alt=""></${tag}>`;
+    // 127 圖片：換成那張圖，外面那一層標上種類（data-pic）；keepIcons 時留著模板原本的示意圖
+    if (d.type === 'pic') {
+      if (keepIcons) return `${open}${inner}</${tag}>`;
+      const r = resolvePic(v, { icons, kitDir });
+      if (!r) return `${open}${inner}</${tag}>`;   // validateSlots 已經報過
+      const attrs = `${a}${b}`.replace(/\sdata-pic="[^"]*"/, '');
+      return `<${tag}${attrs} data-pic="${r.kind}">${picInner(r)}</${tag}>`;
+    }
     if (d.type === 'icon') {
       if (keepIcons) return `${open}${inner}</${tag}>`;
       const svg = icons?.get(String(v));
@@ -492,7 +565,7 @@ export function fillTemplate({ spec, html, id, slots, icons, rename = true, keep
   const errors = [];
   const s = isObj(slots) ? slots : {};
   const name = `${spec.template}-${id}`;
-  errors.push(...(spec.generator === 'scene' ? validateScene(s, { kitDir, icons, outDir }) : validateSlots(spec, s, { icons })));
+  errors.push(...(spec.generator === 'scene' ? validateScene(s, { kitDir, icons, outDir }) : validateSlots(spec, s, { icons, kitDir, outDir })));
   if (errors.length) return { name, file: `compositions/${name}.html`, html: null, errors };
   const m = html.match(/(<template\b[^>]*>)([\s\S]*)(<\/template>)/i);
   if (!m) return { name, file: null, html: null, errors: [`custom/${spec.template}.html 沒有 <template>`] };
@@ -505,7 +578,7 @@ export function fillTemplate({ spec, html, id, slots, icons, rename = true, keep
   let body = m[2];
   if (spec.generator === 'scene') body = fillScene(body, s, { icons, kitDir });
   body = processLines(body, s, ctx);
-  body = fillElements(body, spec, s, { icons, keepIcons }, errors);
+  body = fillElements(body, spec, s, { icons, keepIcons, kitDir }, errors);
   body = applyRefs(body, spec, s, errors);
   body = applyConsts(body, spec, s, errors);
   for (const left of ['@if', '@sub', 'data-fill=']) if (body.includes(left)) errors.push(`模板還有沒處理到的標記 ${left}（通常是標記寫錯）`);

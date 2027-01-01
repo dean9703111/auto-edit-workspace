@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-hub 一個中心接好幾個｜直式預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs，format: portrait）：custom/x-hub.html 的 <template> 原樣放進來，舞台縮放 0.8475 倍進上半面板（直式只顯示 x 120–1300、y 130–880）；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<script>window.__regions = {"full":[60,240,960,1020],"band":[60,880,880,360],"panelTop":[0,0,1080,900],"panelBottom":[0,900,1080,1020],"pip":[0,900,1080,1020],"badge":[60,250,624,112],"captions":[0,1280,1080,140],"safe":[60,240,960,1200]};</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img, #pip img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+  #bd { position: absolute; inset: 0; z-index: 29; }
+  #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 30; transform: translate(-61.7px, 129.825px) scale(0.8475); transform-origin: 0 0; }
+  #pip { position: absolute; left: 0px; top: 900px; width: 1080px; height: 1020px; overflow: hidden; z-index: 40; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; z-index: 41; }
+  #pv-label { position: absolute; left: 24px; top: 924px; z-index: 42; padding: 6px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font: 700 28px/40px system-ui, sans-serif; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <div id="bd" class="sc-surface-fs"></div>
+  <div id="scene">
+
+  <style>
+    #x-hub { position: absolute; inset: 0; }
+    #x-hub .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。三欄兩列的格子，整組置中 */
+    #x-hub #xhub-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: grid;
+                         grid-template-columns: 300px 432px 300px; grid-template-rows: 296px 296px; column-gap: 74px; row-gap: 84px;
+                         justify-content: center; align-content: center; color: var(--sc-fs-ink); }
+    /* 連接線：svg 只蓋四個角的圖中心圍起來的範圍（舞台座標 x 150–1030、y 116–496，viewBox 用同一組數字）；d 由 script 照版面算 */
+    #x-hub #xhub-lines { position: absolute; left: 150px; top: 116px; width: 880px; height: 380px; }
+    #x-hub .xhub-line { fill: none; stroke: var(--brand); stroke-width: 6px; stroke-linecap: round; }
+    /* 圖都放在白底圓角方塊裡，線接在方塊外 16px。內距寫 px（kit 的百分比內距是照外層的寬度算的）：官方標誌沿用 kit 的白底，圖小一點 */
+    #x-hub .sc-pic { padding: 20px; border-radius: 24px; }
+    #x-hub .sc-pic:not([data-pic="logo"]) { border: 3px solid var(--sc-fs-card-line); background: var(--sc-fs-card); }
+    #x-hub .sc-pic[data-pic="pic"] { padding: 32px; }     /* 圖庫線稿 kit 會放大 1.4 倍：這個內距放大後剛好不壓到框 */
+    #x-hub .sc-pic[data-pic="logo"] { padding: 36px; }
+    #x-hub .sc-pic[data-pic="icon"] { padding: 30px; }
+    /* 主體：中欄、跨兩列；往下 16（margin-top 32 的一半），圖的中線和項目的圖對齊 */
+    #x-hub #xhub-hub { grid-column: 2; grid-row: 1 / 3; align-self: center; margin-top: 32px; display: flex; flex-direction: column; align-items: center; }
+    #x-hub #xhub-hpic { --pic: 300px; margin-bottom: 8px; padding: 30px; border-radius: 32px; }
+    #x-hub #xhub-hpic[data-pic="pic"] { padding: 46px; }
+    #x-hub #xhub-hpic[data-pic="logo"] { padding: 54px; }
+    #x-hub #xhub-hpic[data-pic="icon"] { padding: 44px; }
+    #x-hub .xhub-name { width: 432px; height: 120px; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+                        font-size: 96px; line-height: 120px; font-weight: 900; --opt: 12px; }   /* 放不下時 script 縮到 72 */
+    /* 項目：圖 200＋名稱；4 項＝左 1、2，右 3、4 */
+    #x-hub .xhub-item { width: 300px; height: 296px; display: flex; flex-direction: column; align-items: center; }
+    #x-hub .xhub-pic { --pic: 200px; margin-bottom: 4px; }
+    #x-hub .xhub-text { width: 300px; height: 92px; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+                        font-size: 72px; line-height: 92px; font-weight: 900; --opt: 8px; }     /* 放不下時 script 縮到 60 */
+    #x-hub #xhub-i1 { grid-column: 1; grid-row: 1; }
+    #x-hub #xhub-i2 { grid-column: 1; grid-row: 2; }
+    #x-hub #xhub-i3 { grid-column: 3; grid-row: 1; }
+    #x-hub #xhub-i4 { grid-column: 3; grid-row: 2; }
+    /* 3 項（沒有 #xhub-i4）：左邊 1 置中，右邊 2、3 */
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i1 { grid-row: 1 / 3; align-self: center; }
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i2 { grid-column: 3; grid-row: 1; }
+    #x-hub #xhub-stage:not(:has(#xhub-i4)) #xhub-i3 { grid-column: 3; grid-row: 2; }
+  </style>
+  <div id="x-hub" data-composition-id="x-hub" data-width="1920" data-height="1080" data-duration="12"
+       data-cues-sample='{"start":0,"D":12,"cues":{"691":[0.4,3.2],"692":[3.4,5.8],"693":[6.0,8.2],"694":[8.4,11.6]},"refs":{"#691@信箱":1.6,"#692@行事曆":4.0,"#693@筆記":6.4,"#694@雲端硬碟":8.8}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xhub-stage" data-wide-zoom="1.2" data-layout-grow>
+      <svg id="xhub-lines" viewBox="150 116 880 380" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <!-- 主體到每個項目的線：d 由 script 照版面算，不用手寫 -->
+        <path id="xhub-l1" class="xhub-line" />
+        <path id="xhub-l2" class="xhub-line" />
+        <path id="xhub-l3" class="xhub-line" />
+        <path id="xhub-l4" class="xhub-line" />
+      </svg>
+      <div id="xhub-hub">
+        <span id="xhub-hpic" class="sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/people/robot.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-name"><span class="sc-opt">AI 助理</span></div>
+      </div>
+      <div id="xhub-i1" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/comm/mail.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt">信箱</span></div>
+      </div>
+      <div id="xhub-i2" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/work/calendar.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt">行事曆</span></div>
+      </div>
+      <div id="xhub-i3" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt">筆記</span></div>
+      </div>
+      <div id="xhub-i4" class="xhub-item">
+        <span class="xhub-pic sc-pic" data-pic="pic"><i data-illus-src="../kit/pics/file/cloud.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xhub-text"><span class="sc-opt">雲端硬碟</span></div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-hub'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-hub'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#691@信箱'), T2 = P.at('#692@行事曆'), T3 = P.at('#693@筆記'), T4 = P.at('#694@雲端硬碟');   // 講到每個項目名稱的時刻
+
+    // 名稱放不下就縮（主體 96 → 下限 72；項目 72 → 下限 60），不換行（載入時量一次）
+    function fit(sel, max, min, room) { $q(sel).forEach(function (el) { var fs = max; while (fs > min && el.firstElementChild.offsetWidth > room) { fs -= 4; el.style.fontSize = fs + 'px'; } }); }
+    fit('#x-hub .xhub-name', 96, 72, 432);
+    fit('#x-hub .xhub-text', 72, 60, 300);
+
+    // 連接線照版面算（載入時算一次，版面座標）：主體的圖中心 → 項目的圖中心，兩端各停在圖的外框外 GAP
+    const LAY = window.SceneLayout, STAGE = $q('#xhub-stage')[0], GAP = 16;
+    const hb = LAY.box($q('#xhub-hpic')[0], STAGE), hx = hb[0] + hb[2] / 2, hy = hb[1] + hb[3] / 2;
+    ['1', '2', '3', '4'].forEach(function (k) {
+      var line = $q('#xhub-l' + k)[0], pic = $q('#xhub-i' + k + ' .xhub-pic')[0];
+      if (!line || !pic) return;
+      var b = LAY.box(pic, STAGE), ix = b[0] + b[2] / 2, iy = b[1] + b[3] / 2, dx = ix - hx, dy = iy - hy;
+      var edge = function (w, h) { return Math.min(dx ? (w / 2 + GAP) / Math.abs(dx) : 9, dy ? (h / 2 + GAP) / Math.abs(dy) : 9); };   // 從中心走到外框外 GAP 的比例
+      var a = edge(hb[2], hb[3]), z = 1 - edge(b[2], b[3]);
+      line.setAttribute('d', 'M' + Math.round(hx + dx * a) + ' ' + Math.round(hy + dy * a) + ' L' + Math.round(hx + dx * z) + ' ' + Math.round(hy + dy * z));
+    });
+
+    // 拍：講到哪一個項目，線提早 0.4 秒從主體描過去，講到的那一刻項目彈出（主體從段起點就在，不動）
+    P.stroke('#xhub-l1', T1 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i1', T1, { from: 0.92, dy: 20 });
+    P.stroke('#xhub-l2', T2 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i2', T2, { from: 0.92, dy: 20 });
+    P.stroke('#xhub-l3', T3 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i3', T3, { from: 0.92, dy: 20 });
+    P.stroke('#xhub-l4', T4 - 0.4, { dur: 0.4 });
+    P.pop('#xhub-i4', T4, { from: 0.92, dy: 20 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-hub'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker-v.jpg" onerror="this.onerror=null;this.src='speaker.jpg'" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame-v.png" alt="">
+  <div id="pv-label">講者面板（示意）</div>
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-hub";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#bd, #scene, #pip, #pipf, #pv-label', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

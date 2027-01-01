@@ -1041,3 +1041,26 @@ body, #root {
 [data-format="portrait"]:has(> .sc-surface-fs) > :not(.sc-surface-fs):not(.fill),
 [data-wide] :has(> .sc-surface-fs) > :not(.sc-surface-fs):not(.fill), [data-wide]:has(> .sc-surface-fs) > :not(.sc-surface-fs):not(.fill) { margin-top: 0; }
 
+
+/* 127 圖片框 .sc-pic：情境動畫模板裡放一張圖的盒子。fill.json 的 "type": "pic" 欄位由工具換成圖片檔、官方標誌、圖庫線稿或線條圖示，
+   並在盒子上標 data-pic="image|logo|pic|icon"（lib/custom-fill.mjs「圖片欄位」）。邊長寫 --pic（預設 240）；圖等比縮到放得下、置中。
+     <span class="sc-pic" style="--pic:280px" data-fill="pic"><i data-illus-src="kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span>
+   盒子用 span（data-fill 的元素裡不能再有同名標籤，裡面的圖是 img／svg／i） */
+.sc-pic { position: relative; flex: none; box-sizing: border-box; width: var(--pic, 240px); height: var(--pic, 240px); display: flex; align-items: center; justify-content: center; }
+.sc-pic > img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.sc-pic > svg { display: block; width: 100%; height: 100%; }
+/* 官方標誌：白底圓角方塊、標誌不改色（shared/style.md「工具標誌」）；線條圖示：主色 */
+.sc-pic[data-pic="logo"] { padding: calc(var(--pic, 240px) * 0.18); border-radius: 22%; background: #FFFFFF; border: 3px solid var(--sc-fs-card-line); }
+.sc-pic[data-pic="icon"] { padding: calc(var(--pic, 240px) * 0.12); color: var(--brand); }   /* 內距照邊長算：寫 % 會照外層的寬度算 */
+
+/* 127 判定章 .sc-mark：綠底白勾（data-mark="good"）／紅底白叉（data-mark="bad"）的圓章，直徑 --d（預設 88）。裡面放兩條線的 svg，照 data-mark 顯示其中一條：
+     <span class="sc-mark" data-mark="good"><svg viewBox="0 0 24 24"><path class="sc-mark__ok" d="M5 12.5l4.5 4.5L19 7.5"/><path class="sc-mark__no" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span> */
+.sc-mark { position: relative; flex: none; box-sizing: border-box; width: var(--d, 88px); height: var(--d, 88px); border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--sc-good); color: var(--sc-on-good); border: 4px solid var(--sc-fs-card); }
+.sc-mark[data-mark="bad"] { background: var(--sc-warn); color: var(--sc-on-warn); }
+.sc-mark svg { display: block; width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.sc-mark .sc-mark__no, .sc-mark[data-mark="bad"] .sc-mark__ok { display: none; }
+.sc-mark[data-mark="bad"] .sc-mark__no { display: inline; }
+
+/* 圖庫線稿的圖四周留白多，放大到和其他種類差不多滿 */
+.sc-pic[data-pic="pic"] > i { scale: 1.4; }

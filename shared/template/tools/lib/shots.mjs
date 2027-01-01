@@ -12,11 +12,12 @@
 //
 // 內容設計動畫裡的素材圖片（042）：設計師在 compositions/x-design-<段>.html 直接寫 <img src="assets/images/書封.png">（assets/screen/ 的圖片檔也可以），
 // build 把那張圖縮到 1920×1080 以內，放到 work/hyperframes/ 底下同一個相對路徑，合成就讀得到（錄影不行，會動的畫面照舊用 media 段）。
-//   designImages({ plan, projectDir, outDir })       → { errors, jobs }：掃每個內容設計段的檔，圖在不在、是不是圖片檔
+//   designImages({ plan, projectDir, outDir })       → { errors, jobs }：掃每個內容設計段的檔，圖在不在、是不是圖片檔；套模板的段看圖片欄位（type pic，127）
 //   prepareDesignImages({ jobs, out, log })          → 這次做了幾張（來源沒變不重做；不再用到的刪掉，清單記在 assets/design-images.json）
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { run } from './ff.mjs';
 import { readFillSpec } from './custom-fill.mjs';
 import { frameForPlan } from './screen-frame.mjs';
@@ -36,14 +37,14 @@ export function shotRel(v) {
 export const shotHint = (d) => (d?.from === 'segment' ? '截圖：前面某一段的 id（例 s0106）' : d?.from === 'image' ? '截圖：圖片檔 assets/images/… 或 assets/screen/…' : '截圖：前面某一段的 id 或圖片檔');
 export const shotHolder = (d) => (d?.from === 'segment' ? '<前面某一段的 id，例 s0106>' : d?.from === 'image' ? '<圖片檔 assets/images/…>' : '<前面某一段的 id 或 assets/images/… 圖片檔>');
 
-export function shotSlots(spec, slots) {
+export function shotSlots(spec, slots, type = 'shot') {
   const out = [];
   const s = slots && typeof slots === 'object' ? slots : {};
   for (const [k, d] of Object.entries(spec?.slots || {})) {
-    if (d.type === 'shot' && s[k] != null && s[k] !== '') out.push({ key: k, value: s[k], from: d.from || 'any' });
+    if (d.type === type && s[k] != null && s[k] !== '') out.push({ key: k, value: s[k], from: d.from || 'any' });
     if (d.type === 'list' && Array.isArray(s[k])) {
       s[k].forEach((it, i) => {
-        for (const [f, fd] of Object.entries(d.item || {})) if (fd.type === 'shot' && it?.[f] != null && it[f] !== '') out.push({ key: `${k}[${i + 1}].${f}`, value: it[f], from: fd.from || 'any' });
+        for (const [f, fd] of Object.entries(d.item || {})) if (fd.type === type && it?.[f] != null && it[f] !== '') out.push({ key: `${k}[${i + 1}].${f}`, value: it[f], from: fd.from || 'any' });
       });
     }
   }
@@ -129,9 +130,17 @@ export function prepareShots({ jobs, out, log = () => {} }) {
 const DESIGN_IMG_RE = /<img\b[^>]*?\ssrc="(assets\/(?:images|screen)\/[^"]+)"/g;
 const DESIGN_INDEX = 'assets/design-images.json';
 
-export function designImages({ plan, projectDir, outDir }) {
+const CUSTOM_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'custom');
+export function designImages({ plan, projectDir, outDir, customDir = CUSTOM_DIR }) {
   const errors = [], jobs = new Map();
   for (const seg of Array.isArray(plan?.scenes) ? plan.scenes : []) {
+    // 127：套模板的段，圖片欄位（type pic）寫專案素材（assets/images/…、assets/screen/…）時一樣要備圖；檔在不在填模板時已經查過
+    if (seg && seg.type === 'custom' && seg.template && seg.slots && projectDir) {
+      for (const sh of shotSlots(readFillSpec(customDir, seg.template), seg.slots, 'pic')) {
+        const v = String(sh.value).trim(), abs = path.join(projectDir, v);
+        if (isShotImage(v) && fs.existsSync(abs)) jobs.set(v, { src: abs, label: v });
+      }
+    }
     if (!seg || seg.type !== 'custom' || !seg.design || !outDir) continue;
     let html = '';
     try { html = fs.readFileSync(path.join(outDir, 'compositions', `x-design-${seg.id}.html`), 'utf8'); } catch { continue; }

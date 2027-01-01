@@ -1,0 +1,160 @@
+<!-- 預設拍型：H 提示詞（BEATS.md §3 H；整份提示詞先淡淡地在紙卡上，講到哪一行那一行變清楚、關鍵詞上螢光筆，左邊的大字側標跟著換） -->
+<!doctype html>
+<!--
+  x-prompt-sheet：提示詞紙卡逐行亮（第二層 custom，layout: "fullscreen"；右邊一張紙卡 2–4 行、左邊一個跟著換的大字側標）
+
+  【適用的講解】
+  放大講一段提示詞（或一份規則、一封信的幾行），一行一行說明每一行在做什麼，
+  例如「第一行先給它角色：你是我的專案助理。再講任務：整理這週的會議記錄。範圍只要待辦事項。最後指定格式：用表格回覆我」。
+  紙卡上的 2–4 行一開始都淡淡地在；講到哪一行，那一行變清楚、其他維持淡的，那一行的關鍵詞上螢光筆，
+  左邊的大字側標同時換成「這一行在做什麼」（角色、任務、範圍、格式）。全部講完，每一行都亮回來。
+
+  【不要用在哪裡】
+  - 只有一句提示詞（50 字以內）、要點名其中兩個詞：用 x-prompt（輸入膠囊打字＋關鍵詞變色）。
+  - 要演「送出 → AI 回覆」：用 x-prompt-chat。
+  - 一行超過 14 個字：拆成兩行，或只放那一行的重點；整段原文交給字幕或螢幕錄影。
+  - 每一行只是並列的項目、沒有「這一行在做什麼」可以當側標：用 x-checklist（清單逐項）。
+
+  【要改的地方】
+  1. 紙卡每一行 .xps-line 裡的字（≤ 14 字，照原文、帶標點）。只要 2、3 行就刪掉多的 #xps-l3、#xps-l4 和對應的側標、script 裡帶 3、4 的那幾行。
+  2. 側標 .xps-tag（≤ 4 字，每一行一個，疊在同一個位置）：2 個字最好；一行放不下時 script 會拆成兩行。
+  3. 螢光筆：<script> 的 KEYS 照行的順序寫每一行要標的詞（必須是那一行裡連續的字；不標寫 null，對不上也不標）。
+  4. 綁句：<script> 開頭的 T1–T4（講到每一行的時刻）。
+  5. 這支沒有圖示（.sc-icon），也沒有圖。
+  6. 大小不用改：紙卡的字級和寬度跟著最長的一行，側標的字級和要不要拆行由 script 在載入時照剩下的寬度決定。
+
+  【綁句欄位】
+  T1 = P.at('#681@專案助理')、T2 = P.at('#682@會議記錄')、T3 = P.at('#683@待辦事項')、T4 = P.at('#684@表格')：
+  講到那一行的時刻，那一行變清楚（上一行退回淡的）、那一行的側標彈出；0.55 秒後關鍵詞上螢光筆。
+  上一個側標提早 0.4 秒開始淡掉，講到的那一刻剛好退完（新舊兩個大字不會疊在一起）。
+  一定用 @詞 綁在那一行講到的詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  T1 ≥ 1.0（0.6–1.0 秒每一行先退成淡的）
+  T2 ≥ T1 + 2.0（變清楚 0.3 秒＋螢光筆到 1.0 秒做完，再停 1 秒）
+  T3 ≥ T2 + 2.0
+  T4 ≥ T3 + 2.0
+  D ≥ T4 + 3.0（螢光筆 1.0 秒做完；段尾前 1.6 秒每一行都亮回來，再停到段尾；D＝plan.json 這段的長度）
+  只有 2、3 行時沒有 T3、T4，最後一條換成最後那一行。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  全螢幕：舞台 1180×708，側標＋紙卡整組上下左右置中，中間空 44；結尾停在完成態（每一行都亮、螢光筆都在），不用自己退場。
+  紙卡：白卡、3px 框、圓角 32、不加陰影；寬度貼著最長的一行（左右內距 37），每一行高 1.5 倍字級、不換行，一進場就是最後的大小。
+  紙卡的字照最長的一行挑 72／64／60 裡放得下（≤ 840）的最大值：11 個字以內 72、12–13 個字 64、14 個字 60。淡的行亮度 0.32。
+  側標：主色、900，幾個側標疊在同一格（舊的先淡掉、新的才彈出）。字級照紙卡旁邊剩下的寬度挑 120／108／96 裡放得下一行的最大值；
+  都放不下（紙卡 14 個字時只剩 216）就用 108、3 個字以上的拆成兩行（有空白斷在空白，沒有就對半：4 個字＝2＋2）。
+  螢光筆（P.marker）在關鍵詞的下半部，標過的留著。
+  直式不用另外寫（舞台縮 0.85 放在上半：紙卡的字 51–61、側標 82 以上）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-prompt-sheet 提示詞紙卡逐行亮</title></head>
+<body>
+<template id="x-prompt-sheet-template">
+  <style>
+    #x-prompt-sheet { position: absolute; inset: 0; }
+    #x-prompt-sheet .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-prompt-sheet #xps-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    #x-prompt-sheet #xps-row { flex: none; display: flex; align-items: center; gap: 44px; }
+    /* 側標：幾個疊在同一格，寬度＝最寬的那一個；字級和拆行由 script 決定 */
+    #x-prompt-sheet #xps-side { flex: none; display: grid; align-items: center; justify-items: center; }
+    #x-prompt-sheet .xps-tag { grid-area: 1 / 1; padding-bottom: 12px; white-space: nowrap; text-align: center; font-size: 120px; line-height: 1.2; font-weight: 900; color: var(--brand); }
+    /* 紙卡：寬度貼著最長的一行；每一行高 1.5 倍字級、不換行（下內距多 6：字面中心比行框中心低一點） */
+    #x-prompt-sheet #xps-sheet { flex: none; box-sizing: border-box; width: max-content; padding: 40px 37px 46px; border: 3px solid var(--sc-fs-card-line); border-radius: 32px;
+                                 background: var(--sc-fs-card); color: var(--sc-fs-ink); font-size: 72px; font-weight: 700; }   /* 最長的一行放不下時 script 縮到 64、60 */
+    #x-prompt-sheet .xps-line { white-space: nowrap; line-height: 1.5; }
+  </style>
+  <div id="x-prompt-sheet" data-composition-id="x-prompt-sheet" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"681":[0.4,3.2],"682":[3.4,6.2],"683":[6.4,9.2],"684":[9.4,13.6]},"refs":{"#681@專案助理":1.4,"#682@會議記錄":4.2,"#683@待辦事項":7.0,"#684@表格":10.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xps-stage" data-wide-zoom="1.2">
+      <div id="xps-row">
+        <div id="xps-side">
+          <div id="xps-b1" class="xps-tag" data-fill="items.1.label">角色</div>
+          <div id="xps-b2" class="xps-tag" data-fill="items.2.label">任務</div>
+          <div id="xps-b3" class="xps-tag" data-fill="items.3.label">範圍</div> <!-- @if n>=3 -->
+          <div id="xps-b4" class="xps-tag" data-fill="items.4.label">格式</div> <!-- @if n>=4 -->
+        </div>
+        <div id="xps-sheet">
+          <div id="xps-l1" class="xps-line"><span data-fill="items.1.line">你是我的專案助理。</span></div>
+          <div id="xps-l2" class="xps-line"><span data-fill="items.2.line">整理這週的會議記錄，</span></div>
+          <div id="xps-l3" class="xps-line"><span data-fill="items.3.line">只列出要做的待辦事項，</span></div> <!-- @if n>=3 -->
+          <div id="xps-l4" class="xps-line"><span data-fill="items.4.line">最後用表格回覆我。</span></div> <!-- @if n>=4 -->
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-prompt-sheet'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#681@專案助理'), T2 = P.at('#682@會議記錄'), T3 = P.at('#683@待辦事項'), T4 = P.at('#684@表格');   // 講到每一行的時刻  // @sub n==2: const T1 = P.at('#681@專案助理'), T2 = P.at('#682@會議記錄'); @@ n==3: const T1 = P.at('#681@專案助理'), T2 = P.at('#682@會議記錄'), T3 = P.at('#683@待辦事項');
+    const KEYS = ["專案助理", "會議記錄", "待辦事項", "表格"];   // @sub always: const KEYS = [{{items.1.key|json}}, {{items.2.key|json}}, {{items.3.key|json}}, {{items.4.key|json}}];
+    const DIM = 0.32;                                    // 還沒講到、講過的行的亮度
+
+    // 版面（載入時算一次，不用改）
+    const SHEET = $q('#xps-sheet')[0], LINES = $q('.xps-line'), TAGS = $q('.xps-tag');
+    // 紙卡的字：72、64、60 裡最長那一行放得下（≤ 840）的最大值
+    [ 72, 64, 60 ].some(function (fs) { SHEET.style.fontSize = fs + 'px'; return LINES[0].offsetWidth <= 840; });
+    // 關鍵詞包成 span（螢光筆畫在它後面）；那一行裡找不到就不標
+    LINES.forEach(function (row, i) {
+      var key = KEYS[i], box = row.firstElementChild, text = box.textContent, at = key ? text.indexOf(key) : -1;
+      if (at < 0) return;
+      var k = document.createElement('span');
+      k.id = 'xps-k' + (i + 1); k.className = 'xps-key'; k.textContent = key;
+      box.textContent = '';
+      box.appendChild(document.createTextNode(text.slice(0, at))); box.appendChild(k); box.appendChild(document.createTextNode(text.slice(at + key.length)));
+    });
+    // 側標：照紙卡旁邊剩下的寬度挑放得下一行的最大字級；都放不下就用 108、太長的拆成兩行
+    const ROOM = 1180 - 44 - SHEET.offsetWidth;
+    const fits = function (fs) { return TAGS.filter(function (el) { el.style.fontSize = fs + 'px'; return el.offsetWidth > ROOM; }).length === 0; };
+    if (!fits(120) && !fits(108) && !fits(96)) {
+      TAGS.forEach(function (el) {
+        el.style.fontSize = '108px';
+        if (el.offsetWidth <= ROOM) return;
+        var s = el.textContent.trim(), cut = s.indexOf(' ') > 0 ? s.indexOf(' ') : Math.ceil(s.length / 2);
+        el.textContent = '';
+        el.appendChild(document.createTextNode(s.slice(0, cut).trim())); el.appendChild(document.createElement('br')); el.appendChild(document.createTextNode(s.slice(cut).trim()));
+      });
+    }
+
+    // 0：紙卡一開始就在定位；每一行先退成淡的
+    P.dim('.xps-line', 0.6, { to: DIM });
+
+    // 1：講到第 1 行：那一行變清楚、側標彈出，接著關鍵詞上螢光筆
+    P.dim('#xps-l1', T1, { to: 1, dur: 0.3 });
+    P.pop('#xps-b1', T1, { from: 0.92, dy: 20 });
+    P.marker('#xps-k1', T1 + 0.55);
+
+    // 2 之後：上一個側標提早 0.4 秒淡掉；講到的那一刻換這一行變清楚（上一行退回淡的）、新的側標彈出，接著螢光筆
+    P.out('#xps-b1', T2 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l1', T2, { to: DIM, dur: 0.3 });  P.dim('#xps-l2', T2, { to: 1, dur: 0.3 });
+    P.pop('#xps-b2', T2, { from: 0.92, dy: 20 });
+    P.marker('#xps-k2', T2 + 0.55);
+    // @if n>=3 {
+    P.out('#xps-b2', T3 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l2', T3, { to: DIM, dur: 0.3 });  P.dim('#xps-l3', T3, { to: 1, dur: 0.3 });
+    P.pop('#xps-b3', T3, { from: 0.92, dy: 20 });
+    P.marker('#xps-k3', T3 + 0.55);
+    // @}
+    // @if n>=4 {
+    P.out('#xps-b3', T4 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l3', T4, { to: DIM, dur: 0.3 });  P.dim('#xps-l4', T4, { to: 1, dur: 0.3 });
+    P.pop('#xps-b4', T4, { from: 0.92, dy: 20 });
+    P.marker('#xps-k4', T4 + 0.55);
+    // @}
+
+    // 收：段尾前 1.6 秒每一行都亮回來，停在完成態（整份提示詞＋標過的詞）
+    P.dim('.xps-line', P.dur() - 1.6, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-prompt-sheet'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>

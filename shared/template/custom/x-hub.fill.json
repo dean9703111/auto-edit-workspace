@@ -1,0 +1,92 @@
+{
+  "template": "x-hub",
+  "prefix": "xhub",
+  "beat": "D",
+  "layout": "fullscreen",
+  "when": "一個主體連到 3–4 樣有畫面的東西（一個 AI 接好幾個工具、一份資料給好幾個人用）：主體的圖和名稱在中間，講到哪一個項目，線從主體描過去、那個項目的圖和名稱彈出，最後全部接上",
+  "slots": {
+    "pic": {
+      "label": "主體的圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+      "type": "pic",
+      "required": true
+    },
+    "text": {
+      "label": "主體的名稱（4 個字以內最大）",
+      "type": "text",
+      "max": 6,
+      "required": true
+    },
+    "items": {
+      "label": "接上去的項目（3–4 個；4 個＝左邊 1、2，右邊 3、4；3 個＝左邊 1，右邊 2、3）",
+      "type": "list",
+      "min": 3,
+      "maxItems": 4,
+      "required": true,
+      "item": {
+        "pic": {
+          "label": "圖：圖片檔（assets/… 的 .png .jpg .webp .svg）、官方標誌、圖庫或圖示的名稱",
+          "type": "pic",
+          "required": true
+        },
+        "text": {
+          "label": "項目名稱（用字幕原詞；4 個字以內最大）",
+          "type": "text",
+          "max": 5,
+          "required": true
+        },
+        "at": {
+          "label": "講到這個項目名稱的時間",
+          "type": "at",
+          "ref": "T{n}",
+          "required": true
+        }
+      }
+    }
+  },
+  "portraitMax": {
+    "items.text": 4
+  },
+  "sample": {
+    "pic": "robot",
+    "text": "AI 助理",
+    "items": [
+      {
+        "pic": "mail",
+        "text": "信箱",
+        "at": "#691@信箱"
+      },
+      {
+        "pic": "calendar",
+        "text": "行事曆",
+        "at": "#692@行事曆"
+      },
+      {
+        "pic": "notes",
+        "text": "筆記",
+        "at": "#693@筆記"
+      },
+      {
+        "pic": "cloud",
+        "text": "雲端硬碟",
+        "at": "#694@雲端硬碟"
+      }
+    ]
+  },
+  "sheet": [
+    {
+      "beat": "0",
+      "at": "段起點",
+      "show": "主體：圖＋「{text}」，在畫面中間",
+      "moves": "開場",
+      "focus": "主體「{text}」"
+    },
+    {
+      "each": "items",
+      "beat": "{n}",
+      "at": "`{at}`",
+      "show": "線從主體接到項目 {n}：圖＋「{text}」；前面接上的都留著",
+      "moves": "描線（連接線，−0.4）；彈出（項目 {n}）",
+      "focus": "項目 {n}「{text}」"
+    }
+  ]
+}

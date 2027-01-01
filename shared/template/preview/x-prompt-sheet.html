@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x-prompt-sheet 提示詞紙卡逐行亮｜預覽</title>
+<!-- build.mjs --gallery 產生（tools/lib/custom-preview.mjs）：custom/x-prompt-sheet.html 的 <template> 原樣放進來，時間用 root 的 data-cues-sample；改 custom 檔後重跑 --gallery -->
+<link rel="stylesheet" href="../kit/fonts.css">
+<link rel="stylesheet" href="../kit/brand.css">
+<link rel="stylesheet" href="../kit/scene.css">
+<link rel="stylesheet" href="../kit/illus.css">
+<link rel="stylesheet" href="../kit/theme.css">
+<link rel="stylesheet" href="../kit/captions.css">
+<script src="../kit/style-switch.js"></script>
+<script src="../kit/gsap.min.js"></script>
+<script src="../kit/scene-motion.js"></script>
+<script src="../kit/illus.js"></script>
+<script src="../kit/scene-layout.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #footage { position: absolute; inset: 0; }
+  #footage img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+  #scene { position: absolute; inset: 0; z-index: 30; }
+  #cut { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 35; }   /* 講者去背圖（有 preview/speaker-cutout.png 才有）：疊在 overlay 動畫上面，示意「講者站在動畫前面」的模板 */
+  #pip { position: absolute; left: 1424px; top: 594px; width: 432px; height: 324px; overflow: hidden; border-radius: 6px; z-index: 40; }
+  #pip img { position: absolute; left: -220px; top: -10px; width: 873px; height: 491px; }
+  #pipf { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 41; }
+  .sc-surface-fs { background-image: url("../bg-fs.jpg"), var(--sc-fs-pattern); background-size: cover, 1920px 1080px; background-position: center, 0 0; background-repeat: no-repeat; }
+</style>
+<script>window.__timelines = window.__timelines || {};</script>
+</head>
+<body>
+<div id="stage">
+  <div id="footage"><img src="speaker.jpg" alt=""></div>
+  <div id="scene">
+
+  <style>
+    #x-prompt-sheet { position: absolute; inset: 0; }
+    #x-prompt-sheet .fill { position: absolute; inset: 0; }
+    /* 舞台：內容區 x 120–1300（右下角留給講者小視窗）。kit 會把它往下移 42px（畫面上 y 192–900）；整段沒有講者小視窗時 kit 把它放大 1.2 倍置中 */
+    #x-prompt-sheet #xps-stage { position: absolute; left: 120px; top: 150px; width: 1180px; height: 708px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    #x-prompt-sheet #xps-row { flex: none; display: flex; align-items: center; gap: 44px; }
+    /* 側標：幾個疊在同一格，寬度＝最寬的那一個；字級和拆行由 script 決定 */
+    #x-prompt-sheet #xps-side { flex: none; display: grid; align-items: center; justify-items: center; }
+    #x-prompt-sheet .xps-tag { grid-area: 1 / 1; padding-bottom: 12px; white-space: nowrap; text-align: center; font-size: 120px; line-height: 1.2; font-weight: 900; color: var(--brand); }
+    /* 紙卡：寬度貼著最長的一行；每一行高 1.5 倍字級、不換行（下內距多 6：字面中心比行框中心低一點） */
+    #x-prompt-sheet #xps-sheet { flex: none; box-sizing: border-box; width: max-content; padding: 40px 37px 46px; border: 3px solid var(--sc-fs-card-line); border-radius: 32px;
+                                 background: var(--sc-fs-card); color: var(--sc-fs-ink); font-size: 72px; font-weight: 700; }   /* 最長的一行放不下時 script 縮到 64、60 */
+    #x-prompt-sheet .xps-line { white-space: nowrap; line-height: 1.5; }
+  </style>
+  <div id="x-prompt-sheet" data-composition-id="x-prompt-sheet" data-width="1920" data-height="1080" data-duration="14"
+       data-cues-sample='{"start":0,"D":14,"cues":{"681":[0.4,3.2],"682":[3.4,6.2],"683":[6.4,9.2],"684":[9.4,13.6]},"refs":{"#681@專案助理":1.4,"#682@會議記錄":4.2,"#683@待辦事項":7.0,"#684@表格":10.0}}'>
+    <div class="sc-surface-fs fill"></div>
+    <div id="xps-stage" data-wide-zoom="1.2">
+      <div id="xps-row">
+        <div id="xps-side">
+          <div id="xps-b1" class="xps-tag">角色</div>
+          <div id="xps-b2" class="xps-tag">任務</div>
+          <div id="xps-b3" class="xps-tag">範圍</div>
+          <div id="xps-b4" class="xps-tag">格式</div>
+        </div>
+        <div id="xps-sheet">
+          <div id="xps-l1" class="xps-line"><span>你是我的專案助理。</span></div>
+          <div id="xps-l2" class="xps-line"><span>整理這週的會議記錄，</span></div>
+          <div id="xps-l3" class="xps-line"><span>只列出要做的待辦事項，</span></div>
+          <div id="xps-l4" class="xps-line"><span>最後用表格回覆我。</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-prompt-sheet'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const T1 = P.at('#681@專案助理'), T2 = P.at('#682@會議記錄'), T3 = P.at('#683@待辦事項'), T4 = P.at('#684@表格');   // 講到每一行的時刻
+    const KEYS = ["專案助理", "會議記錄", "待辦事項", "表格"];
+    const DIM = 0.32;                                    // 還沒講到、講過的行的亮度
+
+    // 版面（載入時算一次，不用改）
+    const SHEET = $q('#xps-sheet')[0], LINES = $q('.xps-line'), TAGS = $q('.xps-tag');
+    // 紙卡的字：72、64、60 裡最長那一行放得下（≤ 840）的最大值
+    [ 72, 64, 60 ].some(function (fs) { SHEET.style.fontSize = fs + 'px'; return LINES[0].offsetWidth <= 840; });
+    // 關鍵詞包成 span（螢光筆畫在它後面）；那一行裡找不到就不標
+    LINES.forEach(function (row, i) {
+      var key = KEYS[i], box = row.firstElementChild, text = box.textContent, at = key ? text.indexOf(key) : -1;
+      if (at < 0) return;
+      var k = document.createElement('span');
+      k.id = 'xps-k' + (i + 1); k.className = 'xps-key'; k.textContent = key;
+      box.textContent = '';
+      box.appendChild(document.createTextNode(text.slice(0, at))); box.appendChild(k); box.appendChild(document.createTextNode(text.slice(at + key.length)));
+    });
+    // 側標：照紙卡旁邊剩下的寬度挑放得下一行的最大字級；都放不下就用 108、太長的拆成兩行
+    const ROOM = 1180 - 44 - SHEET.offsetWidth;
+    const fits = function (fs) { return TAGS.filter(function (el) { el.style.fontSize = fs + 'px'; return el.offsetWidth > ROOM; }).length === 0; };
+    if (!fits(120) && !fits(108) && !fits(96)) {
+      TAGS.forEach(function (el) {
+        el.style.fontSize = '108px';
+        if (el.offsetWidth <= ROOM) return;
+        var s = el.textContent.trim(), cut = s.indexOf(' ') > 0 ? s.indexOf(' ') : Math.ceil(s.length / 2);
+        el.textContent = '';
+        el.appendChild(document.createTextNode(s.slice(0, cut).trim())); el.appendChild(document.createElement('br')); el.appendChild(document.createTextNode(s.slice(cut).trim()));
+      });
+    }
+
+    // 0：紙卡一開始就在定位；每一行先退成淡的
+    P.dim('.xps-line', 0.6, { to: DIM });
+
+    // 1：講到第 1 行：那一行變清楚、側標彈出，接著關鍵詞上螢光筆
+    P.dim('#xps-l1', T1, { to: 1, dur: 0.3 });
+    P.pop('#xps-b1', T1, { from: 0.92, dy: 20 });
+    P.marker('#xps-k1', T1 + 0.55);
+
+    // 2 之後：上一個側標提早 0.4 秒淡掉；講到的那一刻換這一行變清楚（上一行退回淡的）、新的側標彈出，接著螢光筆
+    P.out('#xps-b1', T2 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l1', T2, { to: DIM, dur: 0.3 });  P.dim('#xps-l2', T2, { to: 1, dur: 0.3 });
+    P.pop('#xps-b2', T2, { from: 0.92, dy: 20 });
+    P.marker('#xps-k2', T2 + 0.55);
+    P.out('#xps-b2', T3 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l2', T3, { to: DIM, dur: 0.3 });  P.dim('#xps-l3', T3, { to: 1, dur: 0.3 });
+    P.pop('#xps-b3', T3, { from: 0.92, dy: 20 });
+    P.marker('#xps-k3', T3 + 0.55);
+    P.out('#xps-b3', T4 - 0.4, { dur: 0.4 });
+    P.dim('#xps-l3', T4, { to: DIM, dur: 0.3 });  P.dim('#xps-l4', T4, { to: 1, dur: 0.3 });
+    P.pop('#xps-b4', T4, { from: 0.92, dy: 20 });
+    P.marker('#xps-k4', T4 + 0.55);
+
+    // 收：段尾前 1.6 秒每一行都亮回來，停在完成態（整份提示詞＋標過的詞）
+    P.dim('.xps-line', P.dur() - 1.6, { to: 1 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-prompt-sheet'] = tl;
+  })();
+  </script>
+
+  </div>
+  <div id="pip"><img src="speaker.jpg" alt=""></div>
+  <img id="pipf" src="../kit/pip-frame.png" alt="">
+</div>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() { var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); stage.style.transform = 'scale(' + s + ')'; }
+  window.addEventListener('resize', fit); fit();
+  var key = "x-prompt-sheet";
+  var start = function () {
+    var inner = window.__timelines[key];
+    if (!inner) { document.title = key + '｜script 出錯（看 console）'; return; }
+    var D = inner.duration();
+    var tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo('#scene, #pip, #pipf', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'sine.out' }, 0);
+    tl.add(inner.paused(false), 0);
+    tl.to('#scene, #pip, #pipf', { opacity: 0, duration: 0.5, ease: 'sine.in' }, Math.max(0.5, D - 0.5));
+    // 截圖用：網址加 ?t=秒數 就停在那一刻（例：x-process.html?t=13.9）
+    var t = Number(new URLSearchParams(location.search).get('t'));
+    if (t > 0) tl.pause(t);
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'hf-preview-replay') return;
+      tl.restart();
+      (e.source || parent).postMessage({ type: 'hf-preview-started', key: key }, '*');
+    });
+    parent.postMessage({ type: 'hf-preview-ready', key: key, duration: Math.round(D * 1000) / 1000, cues: [] }, '*');
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!-- 預設拍型：D 清單（BEATS.md §3 D；講者照常講話，一句一句點到的項目逐列填進臉旁邊的清單卡） -->
+<!doctype html>
+<!--
+  x-side-list：講者一側清單卡（第二層 custom，layout: "overlay"；疊在講者畫面上、沒有底圖也沒有子母畫面）
+
+  【適用的講解】
+  講者露臉講話，一句一句點到 2–3 個項目，
+  例如「每天早上我固定做三件事：先收信、再排行程、最後寫日報」。
+  臉的一側出一張清單卡：上緣標題列＋2–3 列，每列一個小圖（沒給圖就是 1 2 3 的編號方塊）＋一行字。
+  卡片一出現格子就都在，講到哪一列才填那一列；填過的留著，停到段尾一起淡出。
+  另一側可以多放一張圖卡當「主題」（圖＋一行大字），它先出現、清單卡跟著出現。
+
+  【不要用在哪裡】
+  - 這一段講者沒有露臉（全螢幕、螢幕錄影、只有聲音）：用 x-list-demo。
+  - 只有一兩樣、每樣一張大圖就夠：用 x-side-cards（講者兩側圖卡）。
+  - 四項以上，或一列要寫超過 5 個字：用 x-list-demo（全螢幕清單）。
+  - 直式（講者在下半面板，臉旁邊沒有位置）。
+  - 講者偏一側、只剩一邊有空位時不要填圖卡（兩張並排會擠到臉）。
+
+  【要改的地方】
+  1. 清單卡：標題列 .xsdl-bar（≤ 6 字）；每一列 .xsdl-row 一個小圖 .xsdl-pic 和一行字 .xsdl-label（≤ 5 字）。
+     只要兩列就刪掉 #xsdl-r3 整塊和 script 裡帶 3 的那兩行。
+  2. 小圖 .xsdl-pic 裡面放一張圖，外面那一層標 data-pic：圖片檔 <img src="assets/…">（image）、官方標誌的 <svg>（logo）、
+     圖庫線稿 <i data-illus-src="kit/pics/…">（pic）、線條圖示的 <svg>（icon）。
+     沒有圖：整個 .xsdl-pic 換成編號方塊 <span class="xsdl-num"><span class="sc-opt">1</span></span>。
+  3. 主題圖卡 #xsdl-s1（選填）：圖 .xsdl-pic、大字 .xsdl-text（≤ 6 字）。不要就刪掉 #xsdl-s1 整塊，script 的 TA 改成 const TA = 0.5;。
+  4. 綁句：<script> 開頭的 TA（圖卡和清單卡出現）、T1、T2、T3（填那一列）。
+  5. 這支沒有圖示（.sc-icon）：圖都放在 .xsdl-pic。
+  6. 位置不用改：script 讀講者框（plan.json 的 speakerBox，P.region('speaker')）算臉的位置，卡片排在臉的兩側、不擋臉。
+
+  【綁句欄位】
+  TA = P.at('#621@每天')：講到主題的時刻，圖卡彈出，0.5 秒後清單卡（標題列＋空格子）跟著彈出。沒有圖卡時 TA 固定 0.5（段起點清單卡就出現）。
+  T1 = P.at('#622@收信')、T2 = P.at('#623@行程')、T3 = P.at('#624@日報')：講到那一項的時刻，那一列的小圖和字填上。
+  一定用 @詞 綁在那個詞上，不要綁句首。「@詞」要寫成字串字面值，build 才算得到。
+
+  【D 下限】
+  TA ≥ 0.5（build 的淡入）
+  T1 ≥ TA + 1.5（圖卡、清單卡依序落地要 1 秒）
+  T2 ≥ T1 + 2.0
+  T3 ≥ T2 + 2.0
+  D ≥ T3 + 2.5（填完停 1.5 秒以上，段尾前 0.4 秒整組淡出；D＝plan.json 這段的長度）
+  只有兩列時沒有 T3，D ≥ T2 + 2.5。
+  結尾寫 P.end()（不帶參數），長度自動等於 plan.json 這段的長度；root 的 data-duration 只給單獨開檔時用。
+
+  【版面】
+  overlay：透明、疊在講者上，自己寫退場（段尾前 0.4 秒 P.out）。
+  清單卡寬 480、圓角 32、3px 框，白卡不加陰影：標題列高 100（字 64）＋每列高 132（列與列之間一條 3px 線），三列 508、兩列 373，卡片貼著內容。
+  每一列：小圖 80（或主色編號方塊 80、數字 60）＋字 64，靠左對齊；5 個全形字剛好放得下，不縮字。
+  主題圖卡 480×508（和 x-side-cards 的圖卡同一個長相）：圖 300（圖庫線稿 272，kit 會再放大 1.4 倍）＋大字 72，6 個字放不下時 script 縮到 68（下限 60）。
+  卡片一進場就在最後的位置和大小，格子一開始就在，整段不長高。
+  位置由 script 在載入時算一次：臉的位置＝講者框上緣往下三成、以中線為準左右各一個頭高（和 audit「壓到講者」同一個估法）。
+  有圖卡、兩側都放得下（各 ≥ 480）：圖卡貼畫面左緣 72、清單卡貼右緣 72，上緣 160（右上角標的下面）。
+  沒有圖卡：清單卡放在比較寬的那一側（一樣寬就放右邊）。
+  有圖卡但只有一側放得下：兩張並排在比較寬的那一側，放不下就整組等比縮小（下限 0.94，列字還有 60）。
+-->
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><title>x-side-list 講者一側清單卡</title></head>
+<body>
+<template id="x-side-list-template">
+  <style>
+    #x-side-list { position: absolute; inset: 0; }
+    /* 版位：left／top／縮放由 script 照講者框算；卡片在版位裡進場，縮放寫在版位上，不和進場的位移打架 */
+    #x-side-list .xsdl-slot { position: absolute; left: 72px; top: 160px; width: 480px; transform-origin: 0 0; }
+    #x-side-list #xsdl-s2 { left: 1368px; }
+    #x-side-list .xsdl-card { position: relative; box-sizing: border-box; width: 480px; display: flex; flex-direction: column; align-items: center;
+                             border: 3px solid var(--sc-fs-card-line); border-radius: 32px; background: var(--sc-fs-card); color: var(--sc-fs-ink); }
+    /* 主題圖卡：圖＋一行大字 */
+    #x-side-list #xsdl-topic { height: 508px; justify-content: center; gap: 16px; }
+    #x-side-list #xsdl-topic .xsdl-pic { --pic: 300px; }
+    #x-side-list #xsdl-topic .xsdl-pic[data-pic="pic"] { --pic: 272px; }   /* 圖庫線稿 kit 會放大 1.4 倍（含透明邊）：盒子小一點，放大後才不會蓋到卡片的框 */
+    #x-side-list .xsdl-text { white-space: nowrap; font-size: 72px; line-height: 100px; font-weight: 900; --opt: 8px; }   /* 6 個字放不下時 script 縮到 68 */
+    /* 清單卡：標題列（灰底、貼齊卡片上緣）＋每列一格，列與列之間一條線 */
+    #x-side-list .xsdl-bar { flex: none; width: 100%; height: 100px; box-sizing: border-box; border-radius: 29px 29px 0 0; background: var(--sc-fs-card-line);
+                            display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 64px; line-height: 84px; font-weight: 800; --opt: 8px; }
+    #x-side-list .xsdl-row { flex: none; width: 100%; height: 132px; box-sizing: border-box; padding: 0 0 0 28px; display: flex; align-items: center; }
+    #x-side-list .xsdl-row + .xsdl-row { height: 135px; border-top: 3px solid var(--sc-fs-card-line); }
+    #x-side-list .xsdl-in { display: flex; align-items: center; gap: 18px; }
+    #x-side-list .xsdl-row .xsdl-pic { --pic: 80px; }
+    #x-side-list .xsdl-num { flex: none; width: 80px; height: 80px; border-radius: 20px; background: var(--brand); color: var(--sc-fs-card);
+                            display: flex; align-items: center; justify-content: center; font-size: 60px; line-height: 80px; font-weight: 900; --opt: 6px; }
+    #x-side-list .xsdl-label { white-space: nowrap; font-size: 64px; line-height: 88px; font-weight: 800; --opt: 8px; }
+  </style>
+  <div id="x-side-list" data-composition-id="x-side-list" data-width="1920" data-height="1080" data-duration="12"
+       data-cues-sample='{"start":0,"D":12,"cues":{"621":[0.4,2.6],"622":[2.8,5.4],"623":[5.6,8.2],"624":[8.4,11.6]},"refs":{"#621@每天":1.0,"#622@收信":3.4,"#623@行程":6.0,"#624@日報":8.6}}'>
+    <!-- @if pic { -->
+    <div id="xsdl-s1" class="xsdl-slot" data-layout="free">
+      <div id="xsdl-topic" class="xsdl-card" data-layout-allow-tight>
+        <span class="xsdl-pic sc-pic" data-pic="pic" data-fill="pic"><i data-illus-src="kit/pics/nature/sunrise.svg" style="display:block;width:100%;height:100%"></i></span>
+        <div class="xsdl-text"><span class="sc-opt" data-fill="text">每天早上</span></div>
+      </div>
+    </div>
+    <!-- @} -->
+    <div id="xsdl-s2" class="xsdl-slot" data-layout="free">
+      <div id="xsdl-list" class="xsdl-card" data-layout-allow-tight>
+        <div class="xsdl-bar"><span class="sc-opt" data-fill="title">三件事</span></div>
+        <div id="xsdl-r1" class="xsdl-row"><div class="xsdl-in">
+          <span class="xsdl-pic sc-pic" data-pic="pic" data-fill="items.1.pic"><i data-illus-src="kit/pics/comm/mail.svg" style="display:block;width:100%;height:100%"></i></span> <!-- @sub !items.1.pic: <span class="xsdl-num"><span class="sc-opt">1</span></span> -->
+          <div class="xsdl-label"><span class="sc-opt" data-fill="items.1.text">收信</span></div>
+        </div></div>
+        <div id="xsdl-r2" class="xsdl-row"><div class="xsdl-in">
+          <span class="xsdl-pic sc-pic" data-pic="pic" data-fill="items.2.pic"><i data-illus-src="kit/pics/work/calendar.svg" style="display:block;width:100%;height:100%"></i></span> <!-- @sub !items.2.pic: <span class="xsdl-num"><span class="sc-opt">2</span></span> -->
+          <div class="xsdl-label"><span class="sc-opt" data-fill="items.2.text">排行程</span></div>
+        </div></div>
+        <!-- @if n>=3 { -->
+        <div id="xsdl-r3" class="xsdl-row"><div class="xsdl-in">
+          <span class="xsdl-pic sc-pic" data-pic="pic" data-fill="items.3.pic"><i data-illus-src="kit/pics/file/notes.svg" style="display:block;width:100%;height:100%"></i></span> <!-- @sub !items.3.pic: <span class="xsdl-num"><span class="sc-opt">3</span></span> -->
+          <div class="xsdl-label"><span class="sc-opt" data-fill="items.3.text">寫日報</span></div>
+        </div></div>
+        <!-- @} -->
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    ILLUS.mount(document.getElementById('x-side-list'));   // 第一行：圖庫的圖（data-illus-src）先掛成 SVG；不要動
+    var $q = function (s) { return typeof s === 'string' ? Array.prototype.slice.call(document.querySelectorAll(s)) : s; };
+    const tl = gsap.timeline({ paused: true });
+    const P = SceneMotion(tl, document.getElementById('x-side-list'));
+    [ 'in', 'out', 'drift', 'reveal', 'rise', 'maskUp', 'sideIn', 'sideOut', 'morph', 'push', 'count', 'bar', 'stroke', 'icon', 'check', 'type' ].forEach(function (k) { var f = P[k]; P[k] = function (s) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s); return f.apply(P, a); }; });
+    [ 'swap', 'axis', 'focus' ].forEach(function (k) { var f = P[k]; P[k] = function (s1, s2) { var a = Array.prototype.slice.call(arguments); a[0] = $q(s1); a[1] = $q(s2); return f.apply(P, a); }; });
+    const TA = P.at('#621@每天');   // 講到主題的時刻：圖卡、清單卡依序出現（沒有圖卡就是 0.5，段起點清單卡就出現）  // @sub !at: const TA = 0.5;
+    const T1 = P.at('#622@收信');   // 講到第 1 項的時刻
+    const T2 = P.at('#623@行程');   // 講到第 2 項的時刻
+    const T3 = P.at('#624@日報');   // 講到第 3 項的時刻  // @if n>=3
+
+    // 位置：讀講者框算臉的位置，卡片排在臉的兩側（載入時算一次，不用改）
+    const SP = P.region('speaker'), PAD = 40, GAP = 24, W = 480, EDGE = 72;
+    const HEAD = Math.round(0.3 * (SP[3] - 2 * PAD)), CX = Math.round(SP[0] + SP[2] / 2);
+    const ZL = Math.max(SP[0], CX - HEAD - PAD), ZR = Math.min(SP[0] + SP[2], CX + HEAD + PAD);   // 臉的位置的左右緣
+    const ROOM_L = ZL - GAP - EDGE, ROOM_R = 1920 - EDGE - ZR - GAP;
+    const SLOTS = $q('.xsdl-slot'), N = SLOTS.length;
+    const BOTH = N === 2 && ROOM_L >= W && ROOM_R >= W, RIGHT = ROOM_R >= ROOM_L;
+    if (!BOTH) {
+      // 只有清單卡，或只有一側放得下：都排在比較寬的那一側，兩張並排、放不下就等比縮小
+      const room = RIGHT ? ROOM_R : ROOM_L, K = Math.max(0.94, Math.min(1, (room - (N - 1) * GAP) / (N * W)));
+      const span = N * W * K + (N - 1) * GAP, x0 = RIGHT ? 1920 - EDGE - span : EDGE;
+      SLOTS.forEach(function (s, i) { s.style.left = Math.round(x0 + i * (W * K + GAP)) + 'px'; if (K < 1) s.style.transform = 'scale(' + K.toFixed(3) + ')'; });
+    }
+    // 圖卡的大字放不下就縮（72 → 下限 60），不換行
+    $q('.xsdl-text').forEach(function (el) { var fs = 72; while (fs > 60 && el.scrollWidth > W - 54) { fs -= 4; el.style.fontSize = fs + 'px'; } });
+
+    // 拍：圖卡、清單卡（標題列＋空格子）依序彈出；講到哪一項，那一列的小圖和字填上
+    P.pop('.xsdl-card', TA, { from: 0.92, dy: 20, stagger: 0.5 });
+    P.pop('#xsdl-r1 .xsdl-in', T1, { from: 0.92, dy: 12, dur: 0.45 });
+    P.pop('#xsdl-r2 .xsdl-in', T2, { from: 0.92, dy: 12, dur: 0.45 });
+    P.pop('#xsdl-r3 .xsdl-in', T3, { from: 0.92, dy: 12, dur: 0.45 });  // @if n>=3
+
+    // 收：段尾前 0.4 秒整組慢慢淡出（overlay 自己退場）
+    P.out('.xsdl-slot', P.dur() - 0.4, { dur: 0.4 });
+
+    P.end();                                           // 長度＝plan.json 這段的長度
+    window.__timelines['x-side-list'] = tl;
+  })();
+  </script>
+</template>
+</body>
+</html>
