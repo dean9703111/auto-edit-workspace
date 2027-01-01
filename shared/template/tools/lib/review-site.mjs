@@ -14,7 +14,7 @@ import { writeAtomic } from './atomic.mjs';
 import { listFillSpecs } from './custom-fill.mjs';
 import { storyboardOptions } from '../editor/server/storyboard-options.mjs';
 import { findSceneDef, findFxDef } from '../editor/text.mjs';
-import { outOf } from '../editor/model.mjs';
+import { outOf, timing } from '../editor/model.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), TOOLS = path.dirname(HERE);
 // 一張最多 120 KB、整包盡量 15 MB 以內（段很多時每張再壓小一點）；寬度：橫式 720、直式 540（手機 2 倍螢幕看得清楚）
@@ -64,7 +64,7 @@ export function siteSegments(P, check, plan, { only = null, round = null, names 
     if (!items.length) throw new Error(`${round.round} 改到的段（${[...round.ids].join('、')}）都不在 plan.json → 用 --only 指定段`);
     scope = `${round.round} 改到的 ${items.length} 段`;
   }
-  const cuts = check?.edit?.cuts || [];
+  const cuts = timing(check?.edit);
   const cues = (() => { try { return parseSrt(fs.readFileSync(P.srt, 'utf8')); } catch { return []; } })();
   const rel = projectRel(P.root, P.project);
   const namesOfSeg = (sc) => {

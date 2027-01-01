@@ -160,7 +160,7 @@ const customPreview = fs.existsSync(CUSTOM_PREVIEW) ? await import(pathToFileURL
 const TEST_FILE = 'compositions/test-clip.html';
 const NOCAPS_FILE = 'compositions/final-nocaps.html', NOCAPS_SRT = 'final-nocaps.srt';
 // 字幕照畫面上實際顯示的時間（切開的區段各一則）寫成 SRT：剪映素材、不燒字幕的完成影片共用
-const captionSrt = (captions) => { let n = 0; return formatSrt(captions.items.flatMap((c) => c.spans.map(([a, b]) => ({ n: ++n, start: a, end: b, text: c.text })))); };
+const captionSrt = (captions, lead = 0) => { let n = 0; return formatSrt(captions.items.flatMap((c) => c.spans.map(([a, b]) => ({ n: ++n, start: r3(a - lead), end: r3(b - lead), text: c.text })))); };
 const CAPCUT_RE = /^compositions\/capcut-[^/]+\.html$/;
 const OUTPUT_DIRS = ['output', path.join('output', 'test-clips'), path.join('output', 'qc')];
 const VALUE_FLAGS = ['project', 'plan', 'srt', 'video', 'out', 'sfx', 'template', 'test', 'only', 'format', 'check-draft', 'outline', 'map', 'said', 'say', 'spec', 'icons', 'words', 'show', 'wait', 'keep-sfx', 'design-canvas', 'set', 'unset', 'to-design', 'use'];
@@ -317,8 +317,8 @@ function styleErrors(P, res) {
 
 const LAYOUT = { overlay: '疊加', side: '半畫面', pip: '子母畫面', full: '全幕' };
 // 每段一支（時間窗＝那一段；有 noHost 又沒有子母畫面的段畫面上沒東西，略過），加一支主軌；字幕照畫面上實際顯示的時間寫 SRT
-function capcutParts(res, { mainOpts, outDur, captions, format }) {
-  const comps = [], segs = [];
+export function capcutParts(res, { mainOpts, outDur, captions, format }) {
+  const comps = [], segs = [], lead = res.tm?.lead || 0;   // 126 剪映素材不放片頭封面：主軌、每一段、字幕都照「沒有封面」的時間
   for (const it of res.items) {
     if (it.noHost && !it.pipPieces?.length) continue;
     const t0 = r3(it.start), len = r3(Math.min(it.end, outDur) - it.start);
@@ -329,11 +329,11 @@ function capcutParts(res, { mainOpts, outDur, captions, format }) {
     const layout = it.side ? 'side' : it.opaque && it.pipPieces?.length ? 'pip' : it.opaque ? 'full' : 'overlay';
     const sfx = [it.sfx, ...(it.sfxExtra || [])].filter((c) => c && c.at >= t0 - 1e-6 && c.at < t0 + m.duration).length;
     segs.push({ id: it.id, file, label: it.label || it.id, layout, layoutZh: format === 'portrait' && layout === 'pip' ? '上下分割' : LAYOUT[layout],
-      start: t0, end: r3(t0 + m.duration), duration: m.duration, footage: !!it.side, sfx });
+      start: r3(t0 - lead), end: r3(t0 - lead + m.duration), duration: m.duration, footage: !!it.side, sfx });
   }
-  const mm = buildMain({ ...mainOpts, test: { t0: 0, len: outDur }, cut: { kind: 'main' } });
+  const mm = buildMain({ ...mainOpts, test: { t0: lead, len: r3(outDur - lead) }, cut: { kind: 'main' } });
   comps.push({ file: 'compositions/capcut-main.html', html: mm.html });
-  return { comps, segs, main: { file: 'compositions/capcut-main.html', duration: mm.duration }, srt: captionSrt(captions) };
+  return { comps, segs, main: { file: 'compositions/capcut-main.html', duration: mm.duration }, srt: captionSrt(captions, lead) };
 }
 
 // ---------- --gallery ----------
@@ -848,7 +848,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const retakes = P.project ? appliedRetakes(P.project) : [];
   const retakeSig = P.project ? retakeKey(P.project) : null;
   // 125 影片開頭的封面：assets/cover/ 的那張（或封面台選定的）；放了兩張就停下來，不猜用哪一張
-  let cover = P.project ? openCover(P.project) : null;
+  let cover = P.project ? openCover(P.project) : null;   // 126 有封面＝整條時間軸往後（resolvePlan 的 cover）
   const coverErr = cover?.problem ? [cover.problem] : [];
   const stampFile = path.join(P.out, '.cache', 'footage-audio.json');
   const stamp = readStamp(stampFile);
@@ -862,7 +862,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   const projectRel = projectDir ? projectLabel(P, projectDir) : 'projects/<專案>';
   // 疊上去的補錄（補錄台套用、放得進原本位置的）：不進底片——原本那一句靜音、新錄音另外放一條聲音（resolvePlan 的 retakes）
   const overlayList = P.project ? overlayRetakes(P.project) : [];
-  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C, retakes: overlayList,
+  const ctx = (videoDur, voiceOnly) => ({ plan, cues, videoDur, lib, outDir: P.out, sfxDir: P.sfx, projectDir, voiceOnly, cutpoints: cp.list, projectRel, canvas: C, retakes: overlayList, cover: !!cover?.file,
     motionOf: P.video ? (list) => handMotion(P.video, list, path.join(P.out, '.cache', 'hand-motion.json')) : null });
 
   // --check：不寫檔（只寫偵測快取）
@@ -905,7 +905,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     }
     printIssues(res, log, flags);
     for (const w of capW) log(`⚠ ${w}`);
-    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project)] }, flags));
+    log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project, res.edit)] }, flags));
     log(res.errors.length ? `\n未通過：${res.errors.length} 個錯誤（✖），${res.warnings.length + capW.length} 個提醒（⚠）。照 → 後面的建議改 plan.json 再跑一次。` : `\n通過：${res.items.length} 段，${res.warnings.length + capW.length} 個提醒（⚠）。`);
     return { ok: !res.errors.length, res };
   }
@@ -1015,7 +1015,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 片尾模板（033）：片尾卡的圖複製進 assets/brand/、訂閱動畫轉成透明 webm（同檔不重做）
   let ending;
   try { ending = prepareEnding(res.ending, P.out); } catch (e) { log(`✖ 片尾：${e.message} → 換一個檔：node shared/template/tools/brand.mjs ending --subscribe <檔>，或這一集不要片尾：build.mjs --set ending=false`); return { ok: false, res }; }
-  try { cover = prepareOpenCover(cover, P.out, { W: C.W, H: C.H }); } catch (e) { log(`✖ 影片開頭的封面：${e.message} → 換一張 JPG、PNG 或 WebP`); return { ok: false, res }; }
+  try { cover = prepareOpenCover(cover && { ...cover, ...res.edit.cover, lead: res.tm.lead }, P.out, { W: C.W, H: C.H }); } catch (e) { log(`✖ 影片開頭的封面：${e.message} → 換一張 JPG、PNG 或 WebP`); return { ok: false, res }; }
   if (cover?.note) log(`⚠ ${cover.note}`);
   // 片尾（052）：講完接原始錄影 tail.dur 秒（不定格），主合成讓畫面和聲音一起淡出；原始錄影接不上（或講者有瘦臉底片）才凍結最後一格；兩種都做不出來就照舊在片尾暗掉
   let tail = null;
@@ -1040,7 +1040,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 結尾配樂：量 wav 長度決定起播點，淡入淡出與增益烤進檔案（005 的 renderBgmClip，同參數不重做）
   const clip = outroClipOf(res, P);
   // 底樂（選用）：鋪滿整支片（含片尾卡）、照人聲壓低；有剪輯台剪段時主軌的時間對不上，改成整段固定音量；靜音（bed.volume 最小值）＝不放
-  const bp = res.bed?.muted ? null : bedPlan(res.bed, { outDur: finalDur, outroAt: clip ? clip.at : null, gap: lib.outroGap });
+  const bp = res.bed?.muted ? null : bedPlanOf(res, clip, lib.outroGap);
   let bed = null;
   if (bp) {
     let r;
@@ -1048,7 +1048,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
     res.bedDips = chapterDips(res, bp, lib.chapterFade);
     try { r = renderBedClip(res.bed.file, path.join(P.out, 'assets'), { dur: bp.dur, gainDb: res.bed.gainDb, key: res.tm?.cuts?.length ? null : assetVideo, fadeIn: bp.fadeIn, fadeOut: bp.fadeOut, dips: res.bedDips, dipFade: lib.chapterFade }); }
     catch (e) { log(`✖ 底樂（${res.bed.music}）：${e.message}；這一集不要底樂就在 plan.json 第一層寫 "bed": { "music": null }`); return { ok: false, res }; }
-    bed = { file: posix(path.relative(P.out, r.file)), at: 0, dur: r.dur };
+    bed = { file: posix(path.relative(P.out, r.file)), at: bp.at, dur: r.dur };
   }
   let outro = null;
   if (clip) {
@@ -1174,7 +1174,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   if (test) { W.write(TEST_FILE, test.html); generated.add(TEST_FILE); }
   if (nocaps) { W.write(NOCAPS_FILE, nocaps.html); generated.add(NOCAPS_FILE); fs.writeFileSync(path.join(P.out, NOCAPS_SRT), captionSrt(cap)); }
   if (capcut) {
-    fs.writeFileSync(path.join(P.out, 'capcut.json'), JSON.stringify({ v: 1, planHash, format: C.format, duration: outDur, segs: capcut.segs, main: capcut.main }, null, 2) + '\n');
+    fs.writeFileSync(path.join(P.out, 'capcut.json'), JSON.stringify({ v: 1, planHash, format: C.format, duration: capcut.main.duration, segs: capcut.segs, main: capcut.main }, null, 2) + '\n');
     fs.writeFileSync(path.join(P.out, 'capcut.srt'), capcut.srt);
   }
   // 舊的產生檔（plan 拿掉的段）：沒被手改才刪
@@ -1190,7 +1190,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 032 C10：寫完專案的 index.html 記一筆（一般 build、--storyboard、--review 都走這裡）；--out 指到別處時不是這個專案的產物，不記
   if (P.project && path.resolve(P.out) === path.join(P.project, 'work', 'hyperframes')) markStep(P.project, 'build');
 
-  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project)] }, flags));
+  log('', reportText(res, { videoDur, tail: [outroLine(res.outro, clip), ...bedTail(res, clip, lib.chapterFade, lib.outroGap), ...endingLines(res.ending), openCoverLine(cover, P.project, res.edit)] }, flags));
   log(`\n產生：${W.res.written.length} 個檔（沒變 ${W.res.same.length}）；kit 更新 ${kitN} 個檔${mediaN ? `；插入素材更新 ${mediaN} 個` : ''}${removed.length ? `；刪掉舊檔 ${removed.join('、')}` : ''}`);
   if (W.res.skipped.length) log(`⚠ 這些檔被手改過，沒有覆寫：${W.res.skipped.join('、')} → 把改動搬進 plan.json 後加 --force`);
   if (test) {
@@ -1354,17 +1354,22 @@ export function errorJson(message) {
 }
 
 // 底樂的報告行：有設定（plan.json 的 bed 或工作區預設）才印，沒設定的人看不到這一行
-const chapterDips = (res, bp, fade) => (bp ? bedDips(res.items.filter((x) => x.key === 'chapter' && x.start != null), { fade, dur: bp.dur }) : []);
+// 126 有片頭封面時底樂從封面結束才開始：bedPlan、bedDips 都用「底樂自己的秒數」算，at＝在完成影片的起點
+const bedPlanOf = (res, clip, gap) => {
+  const lead = res.tm?.lead || 0, p = bedPlan(res.bed, { outDur: r3((res.finalDur ?? res.outDur) - lead), outroAt: clip ? r3(clip.at - lead) : null, gap });
+  return p && { ...p, at: r3(p.at + lead) };
+};
+const chapterDips = (res, bp, fade) => (bp ? bedDips(res.items.filter((x) => x.key === 'chapter' && x.start != null).map((x) => (bp.at ? { ...x, start: r3(x.start - bp.at), end: r3(x.end - bp.at) } : x)), { fade, dur: bp.dur }) : []);
 function bedTail(res, clip, fade = 0, gap = 0) {
   if (!res.bed) return [];
-  const bp = bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null, gap });
+  const bp = bedPlanOf(res, clip, gap);
   return [bedLine(res.bed, bp, { ducked: !res.tm?.cuts?.length, dips: res.bed.music && !res.bed.muted ? chapterDips(res, bp, fade) : [], dipFade: fade, outroGap: clip ? gap : null })];
 }
 // --check --json 的 bed（057 剪輯台的背景音樂軌）：鋪的範圍、淡入淡出和上面那一行同一套算法；壓低的區間照字幕與 rough.mp4 量的說話停頓
 function bedJsonOf(res, clip, cues, gap = 0) {
   if (!res.bed) return null;
   const ducked = !res.tm?.cuts?.length;
-  return bedJson(res.bed, bedPlan(res.bed, { outDur: res.finalDur ?? res.outDur, outroAt: clip ? clip.at : null, gap }),
+  return bedJson(res.bed, bedPlanOf(res, clip, gap),
     { tm: res.tm, ducked, ducks: ducked && res.bed.music ? bedDucks(cues, cues.pauses) : [] });
 }
 

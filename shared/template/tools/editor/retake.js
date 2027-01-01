@@ -41,6 +41,7 @@ async function load(keep = true) {
   watchChecks();
 }
 const item = () => S.data?.items.find((x) => x.id === S.cur) ?? null;
+const picAt = () => S.data?.pictureAt || 0;   // 畫面放的是完成影片、前面有片頭封面：差封面那幾秒（126）
 const stateOf = (x) => x.state.status;
 function visible() {
   const d = S.data; if (!d) return [];
@@ -151,7 +152,7 @@ function renderMain() {
     <div id="panel"></div>
     <div class="rt-msg ${S.msgErr ? 'err' : ''}" id="msg" role="status" aria-live="polite">${esc(S.msg)}</div>`;
   const v = $('#vid');
-  v.addEventListener('loadedmetadata', () => { S.vw = v.videoWidth; S.vh = v.videoHeight; v.currentTime = x.from + 0.05; if (v.videoHeight > v.videoWidth) $('#vbox').classList.add('portrait'); }, { once: true });
+  v.addEventListener('loadedmetadata', () => { S.vw = v.videoWidth; S.vh = v.videoHeight; v.currentTime = x.from + 0.05 + picAt(); if (v.videoHeight > v.videoWidth) $('#vbox').classList.add('portrait'); }, { once: true });
   renderPanel(x, ch, heardParts);
 }
 const lenOf = (s) => { let n = 0; for (const ch of String(s)) n += ch.codePointAt(0) >= 0x20 && ch.codePointAt(0) <= 0x7e ? 0.5 : 1; return Math.ceil(n); };
@@ -316,7 +317,7 @@ async function playSegs(segs, { offset = 0, mode = null } = {}) {
   for (const p of plan) {
     setTimeout(() => {
       if (!playing || !playing.nodes.length) return;
-      if (v && p.seg.at != null) { v.currentTime = p.seg.at + p.skip; v.play().catch(() => {}); }
+      if (v && p.seg.at != null) { v.currentTime = p.seg.at + p.skip + picAt(); v.play().catch(() => {}); }
       if (badge) { badge.hidden = !p.seg.label; badge.textContent = p.seg.label || ''; badge.classList.toggle('new', !!p.seg.isNew); }
       if (p.seg.cap != null && $('#capText')) $('#capText').textContent = p.seg.cap;
     }, Math.max(0, (p.t - ctx.currentTime) * 1000));
@@ -518,7 +519,7 @@ async function startRec() {
     if (S.opts.autostop && spoke && quietSince != null && S.rec.t - quietSince > 1.5) stopRec(false);
   };
   S.rec.node = node; S.rec.phase = 'rec'; S.rec.rate = ctx.sampleRate;
-  const v = $('#vid'); if (v) { v.currentTime = x.from; v.play().catch(() => {}); }
+  const v = $('#vid'); if (v) { v.currentTime = x.from + picAt(); v.play().catch(() => {}); }
   renderRec();
   const target = (x.to - x.from) * (S.data.speed || 1);
   const tick = () => {

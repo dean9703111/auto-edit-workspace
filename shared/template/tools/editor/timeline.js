@@ -45,7 +45,7 @@ export class Timeline {
     this.cv = canvas; this.tip = tip; this.app = app;
     this.ctx = canvas.getContext('2d');
     this.off = document.createElement('canvas');
-    this.dur = 0; this.vdur = 0; this.pps = 50; this.t0 = 0; this.fitPps = 50;   // dur＝時間軸的長度（076 含片尾卡那幾秒）；vdur＝rough.mp4 的長度（能編輯的範圍）
+    this.dur = 0; this.vdur = 0; this.lead = 0; this.pps = 50; this.t0 = 0; this.fitPps = 50;   // dur＝時間軸的長度（076 含片尾卡那幾秒）；vdur＝rough.mp4 的長度（能編輯的範圍）；lead＝126 片頭封面幾秒（畫在 rough 第 0 秒之前，負的秒數）
     this.staticDirty = true; this.drag = null; this.hover = null; this.snapLine = null;
     this.compact = false; this.scale = 1; this.animRows = 1;
     this.layoutLanes();
@@ -106,26 +106,30 @@ export class Timeline {
     this.cv.style.height = `${this.cssH}px`;
     this.dpr = dpr;
     const keep = this.pps <= this.fitPps * 1.0001;
-    this.fitPps = this.dur > 0 ? (this.cssW - PAD * 2) / this.dur : 50;
+    this.fitPps = this.dur > 0 ? (this.cssW - PAD * 2) / this.total : 50;
     if (keep || this.pps < this.fitPps) this.pps = this.fitPps;
     this.clampView();
     this.invalidate();
   }
-  // extra＝接在影片後面的片尾卡秒數（076；rough.mp4 沒有這段，只能看）
-  setDuration(d, extra = 0) {
+  get total() { return this.dur + this.lead; }   // 整條時間軸幾秒（片頭封面＋影片＋片尾卡）
+  // extra＝接在影片後面的片尾卡秒數（076；rough.mp4 沒有這段，只能看）；lead＝影片前面的封面秒數（126）
+  setDuration(d, extra = 0, lead = this.lead) {
     const keep = this._init && this.pps <= this.fitPps * 1.0001;   // 原本就是看整支：長度變了（多了片尾卡那幾秒）還是看整支
     this.vdur = d || 0;
     this.dur = this.vdur + (this.vdur > 0 && extra > 0 ? extra : 0);
-    this.fitPps = this.dur > 0 ? (this.cssW - PAD * 2) / this.dur : 50;
-    if (!this._init && this.dur > 0) { this.pps = Math.max(this.fitPps, (this.cssW - PAD * 2) / DEFAULT_SPAN); this.t0 = 0; this._init = true; }
-    else if (keep || this.pps < this.fitPps) { this.pps = this.fitPps; this.t0 = 0; }
+    const atHead = this.t0 <= -this.lead + 1e-6;
+    this.lead = this.vdur > 0 && lead > 0 ? lead : 0;
+    this.fitPps = this.dur > 0 ? (this.cssW - PAD * 2) / this.total : 50;
+    if (!this._init && this.dur > 0) { this.pps = Math.max(this.fitPps, (this.cssW - PAD * 2) / DEFAULT_SPAN); this.t0 = -this.lead; this._init = true; }
+    else if (keep || this.pps < this.fitPps) { this.pps = this.fitPps; this.t0 = -this.lead; }
+    else if (atHead) this.t0 = -this.lead;   // 原本就看著開頭：封面變長變短還是看著開頭
     this.clampView();
     this.invalidate();
   }
   span() { return (this.cssW - PAD * 2) / this.pps; }
-  clampView() { this.t0 = clamp(this.t0, 0, Math.max(0, this.dur - this.span())); }
+  clampView() { this.t0 = clamp(this.t0, -this.lead, Math.max(-this.lead, this.dur - this.span())); }
   xOf(t) { return PAD + (t - this.t0) * this.pps; }
-  tOf(x) { return clamp(this.t0 + (x - PAD) / this.pps, 0, this.dur); }
+  tOf(x) { return clamp(this.t0 + (x - PAD) / this.pps, -this.lead, this.dur); }
   zoomPct() { return Math.round((this.pps / this.fitPps) * 100); }
   zoom01() { const m = Math.max(this.fitPps * 1.0001, MAX_PPS); return Math.log(this.pps / this.fitPps) / Math.log(m / this.fitPps); }
   setZoom01(v, anchorT = null) { const m = Math.max(this.fitPps * 1.0001, MAX_PPS); this.zoomTo(this.fitPps * Math.pow(m / this.fitPps, clamp(v, 0, 1)), anchorT); }
@@ -138,7 +142,7 @@ export class Timeline {
     this.invalidate();
     this.app.onZoom?.();
   }
-  fit() { this.pps = this.fitPps; this.t0 = 0; this.invalidate(); this.app.onZoom?.(); }
+  fit() { this.pps = this.fitPps; this.t0 = -this.lead; this.invalidate(); this.app.onZoom?.(); }
   ensureVisible(t, page = true) {
     const s = this.span();
     if (t < this.t0 || t > this.t0 + s) { this.t0 = page ? t - s * 0.1 : t - s / 2; this.clampView(); this.invalidate(); }
@@ -193,7 +197,8 @@ export class Timeline {
     if (!this.cssW) return;
     // 076 片尾卡的秒數變了（檢查報告好了、開關片尾）：時間軸的長度跟著變
     const extra = this.vdur > 0 ? this.app.endDur || 0 : 0;
-    if (Math.abs(this.vdur + extra - this.dur) > 1e-6) this.setDuration(this.vdur, extra);
+    const lead = this.vdur > 0 ? this.app.lead || 0 : 0;   // 126 片頭封面的秒數改了也一樣
+    if (Math.abs(this.vdur + extra - this.dur) > 1e-6 || Math.abs(lead - this.lead) > 1e-6) this.setDuration(this.vdur, extra, lead);
     if (this.staticDirty) { this.drawStatic(); this.staticDirty = false; }
     const g = this.ctx, d = this.dpr, L = this.L, A = this.app;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -201,7 +206,7 @@ export class Timeline {
     g.drawImage(this.off, 0, 0);
     g.setTransform(d, 0, 0, d, 0, 0);
     if (this.dur > 0) {
-      const ox = PAD + (A.t / this.dur) * (this.cssW - PAD * 2);
+      const ox = PAD + ((A.t + this.lead) / this.total) * (this.cssW - PAD * 2);
       g.fillStyle = C.play; g.fillRect(ox - 1, L.ov[0], 2, L.ov[1] - L.ov[0]);
     }
     if (this.hover && !this.drag && this.hover.x > PAD) { g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(Math.round(this.hover.x), L.ruler[0], 1, this.cssH - L.ruler[0]); }
@@ -261,6 +266,8 @@ export class Timeline {
     if (this.dur > 0) {
       const xe = X(this.dur);
       if (xe < W) { g.fillStyle = '#05080F'; g.fillRect(xe, L.anim[0], W - xe, H - L.anim[0]); }
+      // 126 片頭封面那幾秒：rough.mp4 前面，音效軌以上壓暗（只有封面，不能編輯）
+      if (this.lead) { const xa = Math.max(0, X(-this.lead)), xb = Math.min(W, X(0)); if (xb > xa) { g.fillStyle = '#080C16'; g.fillRect(xa, L.anim[0], xb - xa, H - L.anim[0]); g.fillStyle = 'rgba(255,255,255,0.30)'; g.fillRect(Math.round(X(0)), L.anim[0], 1, H - L.anim[0]); } }
       // 076 片尾卡那幾秒：rough.mp4 外面，音效軌以上壓暗（不能編輯）；背景音樂軌照常（片尾配樂、底樂會鋪到這裡）
       if (this.dur > this.vdur) {
         const xa = X(this.vdur), xb = Math.min(W, xe);
@@ -274,9 +281,10 @@ export class Timeline {
     // ---- 總覽 ----
     g.fillStyle = '#0E1528'; g.fillRect(0, L.ov[0], W, L.ov[1] - L.ov[0]);
     if (this.dur > 0) {
-      const OX = (t) => PAD + (t / this.dur) * (W - PAD * 2);
+      const OX = (t) => PAD + ((t + this.lead) / this.total) * (W - PAD * 2);
       for (const it of A.itemsView) { g.fillStyle = C[it.type] || C.scene; g.fillRect(OX(it.start), L.ov[0] + 2, Math.max(1, OX(it.end) - OX(it.start)), 3); }
       for (const [a, b] of A.edit.cuts) { g.fillStyle = 'rgba(224,32,42,0.9)'; g.fillRect(OX(a), L.ov[0] + 6, Math.max(1.5, OX(b) - OX(a)), 5); }
+      if (this.lead) { g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(OX(-this.lead), L.ov[0] + 2, Math.max(1.5, OX(0) - OX(-this.lead)), 3); }
       if (this.dur > this.vdur) { g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(OX(this.vdur), L.ov[0] + 2, Math.max(1.5, OX(this.dur) - OX(this.vdur)), 3); }
       g.strokeStyle = 'rgba(255,212,0,0.85)'; g.lineWidth = 1;
       g.strokeRect(OX(this.t0) + 0.5, L.ov[0] + 0.5, Math.max(4, OX(Math.min(this.dur, this.t0 + this.span())) - OX(this.t0) - 1), L.ov[1] - L.ov[0] - 1);
@@ -406,6 +414,16 @@ export class Timeline {
       g.fillStyle = '#FFFFFF';
       const hs = A.headTail();
       for (const [t, dir] of [[hs.head, 1], [hs.tail, -1]]) { const xx = X(t); if (xx < -6 || xx > W + 6) continue; g.globalAlpha = 0.9; g.fillRect(dir > 0 ? xx : xx - 4, y, 4, h); g.globalAlpha = 1; }
+      // 126 片頭封面：接在影片前面的那張圖，照實際秒數畫一塊；漸隱的那幾格畫斜坡。點一下在右邊「屬性」改停幾秒、要不要漸隱
+      if (this.lead && vis(-this.lead, 0)) {
+        const ca = X(-this.lead) + 1, cb = X(0) - 1, sel = A.selLane === 'cover', w = Math.max(3, cb - ca), im = A.coverImg?.();
+        rr(ca, y, w, h, 4); g.fillStyle = '#000'; g.fill();
+        if (im?.naturalWidth) clipRect(ca, y, w, h, () => { const tw = (h * im.naturalWidth) / im.naturalHeight; for (let x = ca; x < cb; x += tw) g.drawImage(im, x, y, tw, h); g.fillStyle = 'rgba(7,11,20,0.35)'; g.fillRect(ca, y, w, h); });
+        const fx = X(-A.edit.cover.fade);
+        if (cb - fx > 2) { g.fillStyle = 'rgba(0,0,0,0.6)'; g.beginPath(); g.moveTo(fx, y); g.lineTo(cb, y); g.lineTo(cb, y + h); g.closePath(); g.fill(); }
+        g.strokeStyle = sel ? '#FFFFFF' : 'rgba(255,255,255,0.55)'; g.lineWidth = sel ? 2 : 1; rr(ca + 0.5, y + 0.5, Math.max(2, w - 1), h - 1, 4); g.stroke();
+        if (w > 40) clipRect(ca + 4, y, w - 8, h, () => { g.font = font(11, 700); g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 4; g.fillText(`封面 ${fmtSec(this.lead)}`, Math.max(ca, 0) + 7, y + h / 2); g.shadowBlur = 0; });
+      }
       // 076 片尾卡：接在影片後面的黑底卡（圖＋金句），照實際秒數畫一塊；只能看，要改跟 AI 說
       const E = A.endView;
       if (E && this.dur > this.vdur && vis(this.vdur, this.dur)) {
@@ -678,7 +696,7 @@ export class Timeline {
     if (!T?.img || !T.meta) {
       // 第一次開要算縮圖（長片 10–20 秒）：講一聲，不要讓人以為壞了
       g.font = '400 11.5px "Noto Sans TC", system-ui, sans-serif'; g.fillStyle = C.dim; g.textBaseline = 'middle';
-      g.fillText('縮圖產生中…（第一次開要等一下）', PAD + 6, y + h / 2);
+      g.fillText('縮圖產生中…（第一次開要等一下）', Math.max(PAD, this.xOf(0)) + 6, y + h / 2);
       return;
     }
     const { interval, cols, w, h: th, count } = T.meta;
@@ -730,10 +748,12 @@ export class Timeline {
     // 076 片尾卡那幾秒在 rough.mp4 外面：時間尺、總覽、背景音樂軌照實際時間；其他軌只能看（kind 'ending'），靠近影片結尾的幾 px 還是算影片的
     const free = !lane || lane === 'ov' || lane === 'ruler' || lane === 'bed';
     const past = this.dur > this.vdur && tx > this.vdur, inEnd = past && !free && x > this.xOf(this.vdur) + END_GRAB;
-    const t = past && !free && !inEnd ? this.vdur : tx;
+    const inCover = tx < 0 && !free && x < this.xOf(0) - END_GRAB;   // 126 片頭封面那幾秒（kind 'cover'）
+    const t = past && !free && !inEnd ? this.vdur : tx < 0 && !free && !inCover ? 0 : tx;
     const h = { lane, t, x, y };
     if (!lane || lane === 'ov' || lane === 'ruler') return h;
     if (inEnd) { h.kind = 'ending'; return h; }
+    if (inCover) { h.kind = 'cover'; return h; }
     const near = (tt, px = 6) => Math.abs(this.xOf(tt) - x) <= px;
     if (lane === 'anim') {
       const nRows = Math.max(1, Math.min(3, A.animRows || 1));
@@ -854,7 +874,7 @@ export class Timeline {
       case 'media': return locked ? 'pointer' : 'grab';
       // 065 音效：兩端＝裁剪、本體＝拖曳（舊的檢查報告沒有 key 的 AI 音效只能上下拖音量）
       case 'sfx': case 'usfx': case 'msfx': return h.edge != null ? (locked ? 'not-allowed' : 'col-resize') : locked || (h.kind === 'sfx' && !h.sfx.key) ? 'pointer' : 'grab';
-      case 'item': case 'join': case 'cue': case 'cut': case 'bed': case 'outro': case 'ending': return 'pointer';
+      case 'item': case 'join': case 'cue': case 'cut': case 'bed': case 'outro': case 'ending': case 'cover': return 'pointer';
       case 'gap': return 'copy';
       default: return h.lane === 'main' || h.lane === 'voice' ? 'crosshair' : 'default';
     }
@@ -885,7 +905,7 @@ export class Timeline {
     this.invalidate();
   }
   ovMove(x) {
-    const t = clamp(((x - PAD) / (this.cssW - PAD * 2)) * this.dur, 0, this.dur);
+    const t = clamp(((x - PAD) / (this.cssW - PAD * 2)) * this.total - this.lead, -this.lead, this.dur);
     this.t0 = t - this.span() / 2;
     this.clampView();
     this.invalidate();
@@ -899,7 +919,7 @@ export class Timeline {
       if (!D.moved && Math.abs(x - D.x0) < 3 && Math.abs(y - D.y0) < 3) return;
       D.moved = true;
       if (D.h?.move) {
-        const tip = D.h.move(Math.min(this.tOf(x), this.vdur), y, e, x);
+        const tip = D.h.move(clamp(this.tOf(x), 0, this.vdur), y, e, x);
         this.showTip(tip, x, y);
         this.autoScroll(x);
         this.invalidate();

@@ -4,7 +4,7 @@ import {
   defaultEdit, normEdit, mergeCuts, cutTotal, outOf, cutIndexAt, joinPoints, joinFor, cleanJoins, joinOutTimes,
   fmt, fmtTC, fmtFine, parseTC, fmtSec, fmtDb, fmtDbShort, clamp, r3, dbToGain, gainAt, JOIN_TOL, DIP_DEFAULT, TC_FPS, lookCss, ownSfx, sortOwnSfx, ownSfxView,
   adjOf, adjMoved, setAdj, sfxSpan, SFX_MIN,
-  bedLane, bedHasMusic, bedLiveDb, BED_VOL, bedMutedAt, endingLane, outroLane, roughOf, timing,
+  bedLane, bedHasMusic, bedLiveDb, BED_VOL, bedMutedAt, endingLane, outroLane, roughOf, timing, leadOf, coverOf, COVER,
 } from './model.mjs';
 import { applyCueOp, stepPlan, remapMarks, remapWordMark, fixAnchors, refsTo, refTime, replay, canInsert, canSplit, canMerge, gapAround, splitPos, anchorFor, parseRef, RULES } from './subtitles.mjs';
 import { visibleLen, richPlain, lineLens, splitItem, joinItem, parseAttrs, findSceneDef, findFxDef, toggleEmph } from './text.mjs';
@@ -49,6 +49,7 @@ const app = {
   voiceOnly: [], voiceUncovered: [], uncovered: [], look: null, savedLook: null, lookPrev: {}, lookCss: 'none', theme: 'light', savedTheme: 'light', cap: null, savedCap: null, capDefault: true, marks: [], savedMarks: [], words: [], savedWords: [], cutpoints: [], peaks: null, peaksHint: '波形計算中…', thumbs: {}, snapOn: true, tool: 'select',
   endMotion: 'type', savedEndMotion: 'type',   // 077 片尾金句的文字動畫（plan.json 的 ending.motion；沒寫＝工作區預設）
   endText: {}, savedEndText: {},   // 082 片尾金句的字、位置、字級（plan.json 的 ending.quote／x／y／size；沒有的鍵＝沒寫，用預設）
+  lead: 0,   // 126 片頭封面幾秒（影片前面；時間軸上是負的秒數）
   endView: null, outroView: null, endDur: 0,   // 076 片尾：片尾卡（model.mjs endingLane）、片尾配樂（outroLane）、片尾卡接在影片後面幾秒（時間軸多畫這一段，只能看）
   bedVol: 0, savedBedVol: 0, bedView: null, bedPeaks: null,   // 057 背景音樂：plan.json 的 bed.volume、時間軸那一軌（model.mjs bedLane）、上一次 build 的 wav 波形
   tracks: { anim: {}, media: {}, main: {}, cap: {}, voice: {}, sfx: {}, bed: {} },
@@ -167,6 +168,16 @@ const endBox = () => quoteBox(app.endText, endParse());
 app.endQuoteShown = () => { const q = endParse(); return q.lines.join(q.manual ? '／' : '，'); };   // 時間軸的片尾卡方塊、「現在」列、提示寫的金句（改過就是改過的）
 // 完成影片預覽直接改金句框（preview.js applyEnding）：位置、字級；字和上次 build 的不一樣就先換成整段（文字動畫要更新預覽才照新的字排）
 app.endLive = () => (app.endView ? { box: endBox(), lines: endLines(), built: app.server?.end?.ending?.quote || [] } : null);
+// 126 片頭封面（plan.json edit.cover）：這一集有封面圖才有，沒有就不留（存檔時也不寫）
+const withCover = (e) => { if (app.server?.cover) e.cover ??= coverOf(); else delete e.cover; return e; };
+let coverImg = null;
+app.coverImg = () => {
+  const url = app.server?.cover?.url;
+  if (!url) return null;
+  if (coverImg?.dataset.url !== url) { coverImg = new Image(); coverImg.dataset.url = url; coverImg.onload = () => timeline.invalidate(); coverImg.src = url; }
+  return coverImg;
+};
+app.startAt = () => (app.lead ? -app.lead : 0);   // 時間軸的開頭（含片頭封面，rough 秒數是負的）
 app.endAt = () => app.dur + app.endDur;   // 時間軸的結尾（含片尾卡）
 // 101 內部一律記 rough.mp4 秒數；畫面上寫的、使用者打的時間一律是完成影片的時間（扣掉剪掉的範圍，補錄變長變短也算），剪了馬上跟著變
 const filmT = (t) => outOf(t, timing(app.edit));
@@ -292,7 +303,7 @@ app.gestureEnd = (commit = true) => {
 };
 function restore(s) {
   const o = JSON.parse(s);
-  app.edit = normEdit(o.edit);
+  app.edit = withCover(normEdit(o.edit));
   app.scenes = o.scenes; app.srtOps = o.ops; app.cues = o.cues; app.splits = o.splits || []; app.look = o.look ?? null; app.theme = o.theme ?? app.savedTheme; app.cap = 'cap' in o ? o.cap : app.savedCap; app.marks = o.marks ?? app.savedMarks; app.words = o.words ?? app.savedWords; app.bedVol = o.bedVol ?? app.savedBedVol; app.endMotion = o.endMotion ?? app.savedEndMotion; app.endText = o.endText ?? app.savedEndText;
   app.lastCoalesce = null;
   if (app.selection?.kind === 'cue' && !app.cues.some((c) => c.n === app.selection.id)) app.selection = null;
@@ -342,6 +353,7 @@ function redo() { historyQueue = historyQueue.then(() => stepHistory(() => app.r
 // ---------- 衍生資料（時間軸畫的東西）----------
 function recompute() {
   app.ver++;
+  app.lead = app.dur > 0 ? leadOf(app.edit) : 0;
   app.points = joinPoints(app.edit, app.cutpoints, app.dur);
   app.outDur = Math.max(0, filmT(app.dur));   // 剪掉的、補錄變長變短的都算
   // 主軌片段：0、結尾、分割點、剪掉範圍的邊緣隔開
@@ -803,7 +815,7 @@ function removeOwnSfx(i) {
 // ---------- 播放 ----------
 const engine = () => (app.mode === 'player' ? player : sim);
 app.seek = (t) => {
-  app.t = clamp(t, 0, app.dur ? app.endAt() : t);   // 076 可以走進片尾卡那幾秒
+  app.t = clamp(t, app.startAt(), app.dur ? app.endAt() : t);   // 076 可以走進片尾卡那幾秒；126 也可以走進片頭封面
   engine().seek(app.t);
   if (!app.selection) refreshFaces();
   app.stopAt = null;
@@ -816,7 +828,7 @@ function togglePlay() {
   stopShuttle();
   if (e.playing) e.pause(); else { app.stopAt = null; e.play(); }
 }
-function playFrom(t, stopAt = null) { stopShuttle(); app.seek(Math.max(0, t)); engine().play(); app.stopAt = stopAt; }
+function playFrom(t, stopAt = null) { stopShuttle(); app.seek(Math.max(app.startAt(), t)); engine().play(); app.stopAt = stopAt; }
 function step(d) { stopShuttle(); engine().pause(); app.seek(app.t + d); }
 function shuttle(dir) {
   const e = engine();
@@ -828,13 +840,13 @@ function shuttle(dir) {
   } else {
     e.pause();
     app.rate = app.rate < 0 ? Math.max(-4, app.rate * 2) : -1;
-    if (!app.shuttle) app.shuttle = setInterval(() => { const nt = app.t + app.rate / 30; if (nt <= 0) { app.seek(0); stopShuttle(); } else app.seek(nt); }, 1000 / 30);
+    if (!app.shuttle) app.shuttle = setInterval(() => { const nt = app.t + app.rate / 30; if (nt <= app.startAt()) { app.seek(app.startAt()); stopShuttle(); } else app.seek(nt); }, 1000 / 30);
   }
   renderRate();
 }
 function renderRate() { const el = $('#rate'); el.hidden = !app.rate || app.rate === 1; el.textContent = `${app.rate > 0 ? '▶' : '◀'} ${Math.abs(app.rate)}×`; }
 function editPoints() {
-  const s = new Set([0, app.dur, ...app.points.map((p) => p.at), ...app.edit.cuts.flat(), ...app.splits, ...app.itemsView.flatMap((it) => [it.start, it.end])].map(r3));
+  const s = new Set([app.startAt(), 0, app.dur, ...app.points.map((p) => p.at), ...app.edit.cuts.flat(), ...app.splits, ...app.itemsView.flatMap((it) => [it.start, it.end])].map(r3));
   return [...s].sort((a, b) => a - b);
 }
 function jumpPoint(dir) {
@@ -876,7 +888,7 @@ app.onPlayerWindow = () => renderModeNote();
 function chapterList() {
   const ch = (app.reportReady ? app.report?.data?.chapters : null) || [];
   const list = ch.filter((c) => Number.isFinite(c?.start)).map((c) => ({ t: c.start, label: `${c.num ? `${c.num} ` : ''}${c.title || c.id || ''}` }));
-  if (list.length && list[0].t > 1) list.unshift({ t: 0, label: '開場' });
+  if (list.length && list[0].t > 1) list.unshift({ t: app.startAt(), label: '開場' });
   return list.length >= 2 ? list : [];
 }
 let chapterKey = '';
@@ -1030,7 +1042,7 @@ async function loadState({ keep = null, waitSave = true, framing = false } = {})
   app.cues0 = s.captions || [];
   app.cutpoints = s.cutpoints || [];
   app.sfxMemory = s.sfxMemory || {};
-  app.savedEdit = normEdit(s.edit);
+  app.savedEdit = withCover(normEdit(s.edit));
   app.edit = clone(app.savedEdit);
   app.savedLook = normLook(app.plan0.look);
   app.look = clone(app.savedLook);
@@ -1101,7 +1113,7 @@ const isDel = (v) => isObj(v) && v.$del === 1 && Object.keys(v).length === 1;
 const keepForWire = (k) => ({ ...k, segs: Object.fromEntries(Object.entries(k.segs || {}).map(([id, p]) => [id, Object.fromEntries(Object.entries(p).map(([f, v]) => [f, v === undefined ? DEL : v]))])) });
 // 保留使用者的調整：edit 只蓋使用者改過的那幾項（別的是 AI 剛改的，要留著）；字幕操作在字幕沒被改過時重播；段落欄位照 id 套回去
 function applyKept(kept) {
-  app.edit = normEdit({ ...app.savedEdit, ...(kept.edit || {}) });
+  app.edit = withCover(normEdit({ ...app.savedEdit, ...(kept.edit || {}) }));
   if ('look' in kept) app.look = kept.look;
   if ('theme' in kept) app.theme = kept.theme;
   if ('cap' in kept) app.cap = kept.cap;
@@ -1449,7 +1461,7 @@ function renderHeader() {
 function editForSave() {
   const e = app.edit;
   return { cuts: e.cuts.map(([a, b]) => [r3(a), r3(b)]), fadeIn: e.fadeIn, fadeOut: e.fadeOut, volume: { ...e.volume }, gains: e.gains.map((g) => ({ ...g })), joins: e.joins.map((j) => ({ ...j })),
-    ...(e.sfx.length ? { sfx: e.sfx.map((x) => ({ ...x })) } : {}), ...(e.sfxAdjust.length ? { sfxAdjust: e.sfxAdjust.map((x) => ({ ...x })) } : {}), ...(e.level ? { level: true } : {}) };   // 自己加的音效、拖過裁過的（065）：一筆都沒有就不寫這個欄位；拉平人聲：關著不寫
+    ...(e.sfx.length ? { sfx: e.sfx.map((x) => ({ ...x })) } : {}), ...(e.sfxAdjust.length ? { sfxAdjust: e.sfxAdjust.map((x) => ({ ...x })) } : {}), ...(e.level ? { level: true } : {}), ...(e.cover ? { cover: { ...e.cover } } : {}) };   // 自己加的音效、拖過裁過的（065）：一筆都沒有就不寫這個欄位；拉平人聲：關著不寫
 }
 // 跟「存檔時的 plan.json＋目前的字幕操作」比，哪些段落欄位改了
 function segmentDiff() {
@@ -1501,7 +1513,7 @@ function applySaved(d, { keepLocal = false, sentOps = 0, fallbackEdit = null } =
   app.plan0 = d.plan.data;
   app.cues0 = d.captions || [];
   app.sfxMemory = d.sfxMemory || {};
-  app.savedEdit = normEdit(d.edit || fallbackEdit);
+  app.savedEdit = withCover(normEdit(d.edit || fallbackEdit));
   app.savedLook = normLook(app.plan0.look);
   app.savedTheme = normTheme(app.plan0.theme);
   app.savedCap = normCap(app.plan0.captionStyle);
@@ -1840,7 +1852,7 @@ function renderStatus() {
   $('#stIssues .w').textContent = `⚠ ${warns}`; $('#stIssues .w').classList.toggle('has', !!warns);
   const vu = app.voiceUncovered.length;
   $('#stHint').textContent = app.checking ? '檢查中…（可以繼續改）' : vu ? `⚠ ${vu} 段只有聲音、沒被素材蓋住（主軌紅色斜線）` : '';
-  const stNotes = [app.edit.cuts.length ? `剪掉 ${fmtSec(cutTotal(app.edit.cuts))}` : '', app.endDur ? `含片尾卡 ${fmtSec(app.endDur)}` : ''].filter(Boolean);
+  const stNotes = [app.edit.cuts.length ? `剪掉 ${fmtSec(cutTotal(app.edit.cuts))}` : '', app.lead ? `含片頭封面 ${fmtSec(app.lead)}` : '', app.endDur ? `含片尾卡 ${fmtSec(app.endDur)}` : ''].filter(Boolean);
   $('#stOut').textContent = `完成影片 ${fmt(app.outDur + app.endDur, 0)}${stNotes.length ? `（${stNotes.join('、')}）` : ''}`;
   $('#stZoom').textContent = `時間軸一屏 ${fmtSpan(timeline.span())}　吸附${app.snapOn ? '開' : '關'}`;
   const s = app.selection;
@@ -1860,6 +1872,7 @@ function selLabel(s) {
     case 'msfx': return '情緒點的音效';
     case 'usfx': return `自己加的音效「${soundZh(app.edit.sfx[s.id]?.sound)}」`;
     case 'gap': return '沒有字卡的講解';
+    case 'cover': return '片頭封面';
     default: return '';
   }
 }
@@ -2326,6 +2339,23 @@ function bedTip() {
   return `背景音樂「${B.music}」${vol}　${fmtAt(B.start, 0)} – ${fmtAt(B.end, 0)}\n淡入 ${B.fadeIn} 秒、淡出 ${B.fadeOut} 秒${B.ducked ? '；講話時壓低（暗的地方）' : '；這一集有剪段，整段固定音量'}\n點一下調音量（右邊「整支 → 聲音」）`;
 }
 
+// 126 片頭封面的屬性：停幾秒、要不要漸隱（存進這一集 plan.json 的 edit.cover）。封面那幾秒沒有聲音，走完影片和聲音才開始，後面的時間都跟著移
+function inspCover() {
+  const c = app.edit.cover;
+  if (!c) return '<section class="ip-sec"><p class="ip-note">這一集沒有片頭封面。要放的話到「做封面」那一頁上傳一張圖。</p></section>';
+  const stale = app.server?.preview?.built && !same(c, app.savedEdit.cover) ? '<p class="ip-note">完成影片預覽要按「更新預覽」才會換成新的秒數；「快速試聽」已經是新的。</p>' : '';
+  return `<section class="ip-sec"><h3>片頭封面</h3>
+    ${sliderRow('停幾秒', 'coverHold', c.hold, { min: COVER.holdRange[0], max: COVER.holdRange[1], step: 0.1, out: coverOut(c.hold), def: COVER.hold, tip: '封面完整顯示幾秒（這幾秒沒有聲音）' })}
+    <label class="ip-check"><input type="checkbox" data-f="coverFadeOn"${c.fade > 0 ? ' checked' : ''}> 漸隱露出影片</label>
+    ${c.fade > 0 ? sliderRow('漸隱幾秒', 'coverFade', c.fade, { min: 0.1, max: COVER.fadeRange[1], step: 0.1, out: coverOut(c.fade), def: COVER.fade, tip: '封面用幾秒慢慢變透明，露出影片的第一個畫面' }) : ''}
+    <p class="ip-note" data-out="coverLen">${coverLen()}</p>${stale}
+    <div class="ip-btns"><button class="small" data-act="coverPlay">從封面開始播</button><button class="small ghost" data-act="coverPage">換一張封面</button></div>
+  </section>`;
+}
+const coverOut = (v) => `${v.toFixed(1)} 秒`;
+const coverLen = () => `影片和聲音從 ${fmt(app.lead, 1)} 開始；字幕、動畫、章節的時間都跟著移，不用自己調。`;
+const setCover = (patch, opts) => mutate(() => { app.edit.cover = coverOf({ ...app.edit.cover, ...patch }); }, opts);
+
 // 077 片尾卡的屬性：金句的文字動畫用下拉選單選（常見的幾種；選了存進這一集 plan.json 的 ending.motion，快速試聽馬上照新的示意，完成影片預覽要更新預覽）。
 // 082 金句的字（文字框）、字級（滑桿）、位置（在預覽畫面上拖）：存進 ending.quote／size／x／y。位置、字級兩種預覽都馬上看得到；改字快速試聽馬上照新的字，
 // 完成影片預覽先換成整段字，文字動畫要更新預覽才照新的字排。圖、秒數在這裡只能看
@@ -2589,6 +2619,7 @@ function renderInspector() {
   else if (s.kind === 'sfx') { const it = app.itemsView.find((x) => x.id === s.id); kind = `音效　${s.id}`; title = it?.title || s.id; body = inspSfxOnly(it, sceneById(s.id)); }
   else if (s.kind === 'msfx') { const m = app.sfxView.find((x) => x.key === s.id); kind = `情緒點　${m?.moodZh || ''}`; title = m ? `${soundZh(m.name)}　${fmtAt(m.at)}` : ''; body = m ? inspMoodSfx(m) : ''; }
   else if (s.kind === 'usfx') { const x = app.edit.sfx[s.id]; kind = '自己加的音效'; title = `${soundZh(x.sound)}　${fmtAt(x.at)}`; body = inspOwnSfx(s.id); }
+  else if (s.kind === 'cover') { kind = '片頭封面'; title = app.edit.cover ? `影片前面 ${fmtSec(app.lead)}` : '這一集沒有片頭封面'; body = inspCover(); }
   else if (s.kind === 'ending') { kind = '片尾卡'; title = app.endView ? `影片講完後接 ${fmtSec(app.endView.dur)}` : '這一集沒有片尾卡'; body = inspEnding(); }
   else if (s.kind === 'gap') { const g = gapInfo(s.id); kind = '沒有字卡的講解'; title = rangeTitle(g.start, g.end); body = `<section class="ip-sec"><p class="ip-note">這段只有講者，沒有字卡或動畫。想加畫面就寫進修改單；留給講者不用管。</p><div class="ip-btns"><button class="small" data-act="gapReq">✎ 這裡想加畫面</button></div></section>`; }
   $('#inspKind').innerHTML = `${chip ? `<span class="chip" style="background:${chip}"></span>` : ''}${esc(kind)}`;
@@ -3053,6 +3084,13 @@ function onInspInput(e) {
   if (f === 'capSize') { outEl(f).textContent = `${num} px`; outEl(f).classList.toggle('changed', num !== CAP_SIZE.def); setCap({ size: num }, { coalesce: f, inspector: false }); return; }
   if (f === 'capLift') { outEl(f).textContent = describeLift(num); outEl(f).classList.toggle('changed', num !== 0); setCap({ lift: num }, { coalesce: f, inspector: false }); return; }
   if (f === 'capFont') { setCap({ font: el.value }); return; }
+  if (f === 'coverHold' || f === 'coverFade') {   // 126 片頭封面：播放頭帶到漸隱前一點點，馬上看得到
+    const k = f === 'coverHold' ? 'hold' : 'fade';
+    setCover({ [k]: num }, { coalesce: f }); outEl(f).textContent = coverOut(num); outEl(f).classList.toggle('changed', num !== COVER[k]); outEl('coverLen').textContent = coverLen();
+    app.seek(f === 'coverHold' ? app.startAt() : -app.edit.cover.fade / 2);
+    return;
+  }
+  if (f === 'coverFadeOn') { setCover({ fade: el.checked ? COVER.fade : 0 }, { inspector: true }); app.seek(el.checked ? -app.edit.cover.fade / 2 : app.startAt()); return; }
   if (f === 'endQuote') { const v = el.value.trim(); mutate(() => { app.endText = { ...app.endText, quote: v || null }; }, { coalesce: f }); if (app.t <= app.dur) app.seek(app.dur + ENDING_SHOW_AT); return; }   // 082 打字就帶到片尾卡（金句打完那一格），馬上看得到
   if (f === 'endLs') { setEndBox({ lineSpacing: num }, { coalesce: f }); endOuts(); outEl(f).classList.toggle('changed', quoteLineSpacing(num) !== QUOTE.lineSpacing); if (app.t <= app.dur) app.seek(app.dur + ENDING_SHOW_AT); return; }   // 082 行間距（剪映的單位）
   if (f === 'endGap') { setEndBox({ gap: num }, { coalesce: f }); endOuts(); outEl(f).classList.toggle('changed', quoteGap(num) !== QUOTE.gap); if (app.t <= app.dur) app.seek(app.dur + ENDING_SHOW_AT); return; }   // 082 段落間距（行）
@@ -3190,6 +3228,8 @@ function onInspClick(e) {
     case 'spkEdit': return openSpeakerDialog(null);
     case 'marksShow': marksOnly = markedCount() > 0; return setSide('cues');
     case 'playItem': if (it) playFrom(it.start, it.end); return;
+    case 'coverPlay': playFrom(app.startAt()); return;
+    case 'coverPage': location.href = '/cover'; return;
     case 'seekAt': { const t = Number(b.dataset.t); app.seek(t); timeline.ensureVisible(t, false); if (app.server?.preview?.built && app.mode !== 'player' && app.server.preview.player?.available) setMode('player', { focus: t }); return; }
     case 'playerItem': if (it) setMode('player', { focus: it.start + 0.3 }); return;
     case 'sfxMute': return toggleSfxMute(s.id);
@@ -3300,6 +3340,7 @@ function selectHit(h) {
     case 'bed': app.folds.sound = true; app.select(null, { lane }); return revealBedSlider();
     // 076 片尾配樂、片尾卡：只能看；選起來（方塊亮白框）、說怎麼改
     case 'outro': app.selLane = 'outro'; app.select(null, { lane: 'outro' }); return toast(outroTip().split('\n').slice(0, 2).join('　'), 'ok', 6000);
+    case 'cover': return app.select({ kind: 'cover', id: 'cover' }, { lane: 'cover' });   // 126 右邊「屬性」改停幾秒、要不要漸隱
     case 'ending': return app.select({ kind: 'ending', id: 'ending' }, { lane: 'ending' });   // 右邊「屬性」出片尾卡的設定（文字動畫）
     default: return app.select(null, { lane });
   }
@@ -3307,6 +3348,7 @@ function selectHit(h) {
 app.tlClick = (h, e) => {
   const lane = h.lane;
   app.selLane = lane;
+  if (h.kind === 'cover') return selectHit(h);   // 126 片頭封面那幾秒不能切
   if (h.kind === 'ending') return selectHit(h);   // 076 片尾卡那幾秒不能切
   if (app.tool === 'split' && (lane === 'main' || lane === 'voice')) { splitMain(snapT(h.t, e).t); return; }
   if (app.tool === 'split' && lane === 'cap' && h.cue) { app.seek(h.t); app.select({ kind: 'cue', id: h.cue.n }, { lane }); splitCue(); return; }
@@ -3345,6 +3387,7 @@ app.tlTip = (h) => {
     case 'bed': return bedTip() + lk;
     case 'outro': return outroTip();
     case 'ending': return endingTip();
+    case 'cover': return `片頭封面 ${fmtSec(app.lead)}（停 ${coverOut(app.edit.cover.hold)}${app.edit.cover.fade > 0 ? `、漸隱 ${coverOut(app.edit.cover.fade)}` : '、不漸隱'}），這幾秒沒有聲音\n點一下在右邊「屬性」改幾秒、要不要漸隱`;
     case 'mood': return `情緒點：${h.mood.zh}${h.mood.sfx ? `　音效「${h.mood.sfx}」` : h.mood.off ? '（不出聲）' : `（讓位給更強的音效${h.mood.dropped ? `，原本是 ${h.mood.dropped}` : ''}）`}${h.mood.zoom ? '　講者推近' : ''}\n要改：分鏡表的「情緒點」勾選表，或跟 AI 說（寫進修改單）`;
     case 'sfx': if (h.edge != null) return sfxEdgeTip(h) + lk; return `${h.sfx.segId} 的${h.sfx.main ? '主' : '附加'}音效「${h.sfx.name}」${h.sfx.muted ? '（靜音）' : h.sfx.db != null ? ` ${fmtDb(r2(h.sfx.db))}` : ''}${sfxAdjTip(h.sfx)}\n${h.sfx.key ? '左右拖改時間、拖兩端裁剪、' : ''}上下拖調這段音量、${isExtra(h.sfx) ? 'Delete 刪掉這一顆' : '雙擊靜音；按右鍵換一顆'}${lk}`;
     case 'usfx': { if (h.edge != null) return sfxEdgeTip(h) + lk; const x = app.edit.sfx[h.sfx.user]; return `自己加的音效「${soundZh(x.sound)}」　${fmtAt(x.at)}　${fmtDb(x.db || 0)}${sfxAdjTip(h.sfx)}\n左右拖改時間、拖兩端裁剪、上下拖調音量；Delete 移除、按右鍵換一顆${lk}`; }
@@ -3903,7 +3946,7 @@ function ctxMenu(h, { range = false } = {}) {
 // 指標在拖出來的選取範圍裡（主軌、人聲）＝那個範圍的選單，不改選
 app.tlContext = (h, e) => {
   if (!TRACK_NAMES[h.lane]) return;
-  if (h.kind === 'ending' || h.kind === 'outro') { selectHit(h); return; }   // 076 只能看，沒有選單
+  if (h.kind === 'ending' || h.kind === 'outro' || h.kind === 'cover') { selectHit(h); return; }   // 076 只能看，沒有選單
   closeCapEditor(true);
   const range = selValid() && (h.lane === 'main' || h.lane === 'voice') && h.t >= app.sel.a && h.t <= app.sel.b && ['piece', 'voiceBody', 'voiceVol', undefined].includes(h.kind);
   if (range) { app.selLane = h.lane; app.seek(h.t); renderHeads(); } else selectHit(h);
@@ -3983,7 +4026,7 @@ function replaceAll() {
 }
 
 // ---------- 元件 ----------
-const sim = new SimPreview({ root: $('#sim'), video: $('#simVideo'), black: $('#simBlack'), caption: $('#simCaption'), capLayer: $('#simCapLayer'), cutBadge: $('#simCutBadge'), hint: $('#simHint'), end: $('#simEnd'), endLayer: $('#simEndLayer'), endImg: $('#simEndImg'), endQuote: $('#simEndQuote'), media: $('#simMedia'), pip: $('#simPip') }, app);
+const sim = new SimPreview({ root: $('#sim'), video: $('#simVideo'), black: $('#simBlack'), caption: $('#simCaption'), capLayer: $('#simCapLayer'), cutBadge: $('#simCutBadge'), hint: $('#simHint'), cover: $('#simCover'), end: $('#simEnd'), endLayer: $('#simEndLayer'), endImg: $('#simEndImg'), endQuote: $('#simEndQuote'), media: $('#simMedia'), pip: $('#simPip') }, app);
 const player = new PlayerPreview($("#playerHost"), app);
 app.player = player;   // 092 量測、除錯用（window.__editor.player）
 const timeline = new Timeline($('#tlCanvas'), $('#tlTip'), app);
@@ -4003,7 +4046,7 @@ const capBtn = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.
 $('#btnPlay').addEventListener('click', togglePlay);
 $('#btnPrevFrame').addEventListener('click', () => step(-1 / app.fps));
 $('#btnNextFrame').addEventListener('click', () => step(1 / app.fps));
-$('#btnHome').addEventListener('click', () => { step(0); app.seek(0); timeline.ensureVisible(0); });
+$('#btnHome').addEventListener('click', () => { step(0); app.seek(app.startAt()); timeline.ensureVisible(app.startAt()); });
 $('#btnEnd').addEventListener('click', () => { step(0); app.seek(app.endAt()); timeline.ensureVisible(app.endAt()); });
 $('#btnJ').addEventListener('click', () => shuttle(-1));
 $('#btnL').addEventListener('click', () => shuttle(1));
@@ -4892,8 +4935,9 @@ function renderNow() {
   const seg = currentSeg(app.t);
   const gap = seg ? null : app.uncovered.find(([a, b]) => app.t >= a && app.t < b);
   const voice = !seg && !gap && app.voiceOnly.some(([a, b]) => app.t >= a && app.t < b);
+  const head = app.lead > 0 && app.t < -1e-3;   // 126 播放頭在片頭封面
   const card = !seg && !gap && app.endDur > 0 && app.t > app.dur + 1e-3;   // 076 播放頭在片尾卡那幾秒
-  const key = seg ? `s:${seg.id}:${seg.title}` : gap ? `g:${gap[0]}` : card ? `end:${app.endQuoteShown()}` : voice ? 'voice' : 'none';
+  const key = seg ? `s:${seg.id}:${seg.title}` : gap ? `g:${gap[0]}` : card ? `end:${app.endQuoteShown()}` : head ? 'head' : voice ? 'voice' : 'none';
   markNowRow();
   if (key === nowKey) return;
   nowKey = key;
@@ -4901,6 +4945,7 @@ function renderNow() {
   if (seg) bar.innerHTML = `<span class="k">現在</span><span class="x" title="${esc(seg.title)}">${esc(seg.title)}</span><button class="i small ghost" data-now="go" data-tip="選這段，看能改什麼">${esc(seg.id)}</button><button class="small" data-now="req">✎ 這段想改</button>`;
   else if (gap) bar.innerHTML = `<span class="k">現在</span><span class="x">這裡只有講者，沒有字卡</span><button class="small" data-now="gap">✎ 這裡想加畫面</button>`;
   else if (card) bar.innerHTML = `<span class="k">現在</span><span class="x">片尾卡${app.endQuoteShown() ? `：${esc(app.endQuoteShown())}` : ''}</span>`;
+  else if (head) bar.innerHTML = '<span class="k">現在</span><span class="x">片頭封面（還沒有聲音）</span><button class="small" data-now="cover">調秒數</button>';
   else bar.innerHTML = `<span class="k">現在</span><span class="x">${voice ? '這裡只有聲音' : '這裡只有講者'}</span>`;
 }
 function markNowRow(force = false) {
@@ -4992,6 +5037,7 @@ $('#cueList').addEventListener('focusout', (e) => {
 });
 $('#nowBar').addEventListener('click', (e) => {
   const act = e.target.closest('[data-now]')?.dataset.now;
+  if (act === 'cover') { app.select({ kind: 'cover', id: 'cover' }, { lane: 'cover' }); return; }
   if (!act) return;
   if (act === 'gap') { const g = app.uncovered.find(([a, b]) => app.t >= a && app.t < b); if (g) app.select({ kind: 'gap', id: gapId(g[0]) }); setRequestsOpen(true); return; }
   const seg = currentSeg(app.t);
@@ -5104,7 +5150,7 @@ document.addEventListener('keydown', (e) => {
     case '-': case '_': timeline.zoomTo(timeline.pps / 1.6); break;
     case 'z': if (e.shiftKey) timeline.fit(); break;
     case '?': $('#dlgHelp').showModal(); break;
-    case 'Home': e.preventDefault(); step(0); app.seek(0); timeline.ensureVisible(0); break;
+    case 'Home': e.preventDefault(); step(0); app.seek(app.startAt()); timeline.ensureVisible(app.startAt()); break;
     case 'End': e.preventDefault(); step(0); app.seek(app.endAt()); timeline.ensureVisible(app.endAt()); break;
     default: return;
   }
@@ -5126,6 +5172,7 @@ window.addEventListener('beforeunload', (e) => {
   fitLayout();
   renderCheck(); renderMode();
   await loadState();
+  if (app.lead) app.seek(app.startAt());   // 126 有片頭封面：打開就停在封面開頭
   requestAnimationFrame(frame);
   setInterval(pollVersion, 2500);
   // 有成品就開在完成影片預覽：來這裡多半是要看片。?view=sim 才開快速試聽；還沒做過、沒有播放器時留在快速試聽（?view=final 會講原因）

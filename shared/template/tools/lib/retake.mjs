@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto';
 import { parseSrt } from './srt.mjs';
 import { normText, r3, clock1 } from './time.mjs';
 import { timeMap } from './edit.mjs';
+import { coverLead } from './cover-open.mjs';
 import { foldZh, toTrad } from './zh.mjs';
 import { envelope } from './speech.mjs';
 import { readCheck, speedOf, alignChars, charsOfCues, charsOfWords } from './voicecheck.mjs';
@@ -797,12 +798,12 @@ export async function importTake(P, file, { at = null, transcribe, now = new Dat
   const r = await transcribe(wav, path.join(dir, 'asr'));
   const heard = (r?.words || []).map((w) => toTrad(String(w.text))).join('').trim();
   if (!normText(heard)) throw fail(`「${name}」聽不到任何字 → 確認檔案有聲音`);
-  // 完成影片的時間 → rough.mp4 的時間（剪輯台剪掉的、變速的都算進去）
+  // 完成影片的時間 → rough.mp4 的時間（片頭封面、剪輯台剪掉的、變速的都算進去）
   let plan = {};
   try { plan = JSON.parse(fs.readFileSync(P.plan, 'utf8')); } catch { plan = {}; }
   // 影片長度給有限的數（Infinity 會讓最後一段的比例變成 Infinity/Infinity＝NaN）：比最後一句字幕晚一小時，夠用
   const cues = cuesOf(P), endAll = cues.reduce((x, c) => Math.max(x, c.end), 0) + 3600;
-  const t = timeMap(plan.edit?.cuts || [], endAll, plan.edit?.stretch || []).unmapStart(atSec);
+  const t = timeMap(plan.edit?.cuts || [], endAll, plan.edit?.stretch || [], coverLead(P.project, plan)).unmapStart(atSec);
   const hit = matchCues(cues, heard, t);
   if (!hit || hit.matched < Math.max(2, Math.ceil(IMPORT.matchMin * hit.heardLen))) throw fail(`對不到字幕：完成影片 ${clock1(atSec)} 前後 ${IMPORT.win} 秒找不到「${heard}」→ 確認時間（檔名或 --at）`);
   const c0 = hit.cues[0], c1 = hit.cues[hit.cues.length - 1];
