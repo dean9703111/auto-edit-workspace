@@ -847,7 +847,7 @@ function buildNow(flags, { log = console.log, delegateEncode = false, resolver =
   // 093 補錄：套用過的新錄音在重新編碼底片時接進人聲（換了就重新編碼）
   const retakes = P.project ? appliedRetakes(P.project) : [];
   const retakeSig = P.project ? retakeKey(P.project) : null;
-  // 125 影片開頭的封面：assets/cover/ 的那張（或封面台選定的）；放了兩張就停下來，不猜用哪一張
+  // 125 影片開頭的封面：assets/cover/ 的那張（或封面台選定、而且勾了「放到影片開頭」的）；放了兩張就停下來，不猜用哪一張
   let cover = P.project ? openCover(P.project) : null;   // 126 有封面＝整條時間軸往後（resolvePlan 的 cover）
   const coverErr = cover?.problem ? [cover.problem] : [];
   const stampFile = path.join(P.out, '.cache', 'footage-audio.json');

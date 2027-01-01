@@ -65,7 +65,7 @@ import { writeLearn } from './lib/learn.mjs';
 import { designState, designAsset, designPreviews, setDesignColor, uploadDesign, prepareDesignRequest, importDesignCandidate, restoreOriginalBackground, candidateAsset, applyDesign, discardDesign, removeReference, designRequestStatus, setDesignRequestStatus } from './editor/server/design.mjs';
 import { retakeTakeMode, retakeMarkCue, retakeUndo, retakeSubtitle, retakeMark, retakeExport, retakePicture, retakeState, retakeClip, retakeDecide, retakeTake, retakeDeleteTake, retakeManual, retakeShrink, retakeApply, retakeRevert, retakeFile } from './editor/server/retake.mjs';
 import { watchList, watchFile, watchCaption } from './editor/server/watch.mjs';
-import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, uploadOpenCover, removeOpenCover, coverAsset, coverVideo } from './editor/server/cover.mjs';
+import { coverState, prepareCoverRequest, setCoverOptions, editCover, pickCoverChoice, uploadOpenCover, usePickedCover, removeOpenCover, coverAsset, coverVideo } from './editor/server/cover.mjs';
 import { openCover, openCoverKey, readOpenInfo, builtLead } from './lib/cover-open.mjs';
 import { r3 } from './lib/time.mjs';
 import { LOUD } from './lib/audio.mjs';
@@ -1327,7 +1327,7 @@ async function handle(ctx, req, res) {
     }
     if (p.startsWith('/api/cover/')) {
       try {
-        const result = p === '/api/cover/request' ? prepareCoverRequest(ctx, body) : p === '/api/cover/options' ? setCoverOptions(ctx, body) : p === '/api/cover/edit' ? editCover(ctx, body) : p === '/api/cover/pick' ? pickCoverChoice(ctx, body) : p === '/api/cover/open' ? uploadOpenCover(ctx, body) : p === '/api/cover/open/remove' ? removeOpenCover(ctx) : null;
+        const result = p === '/api/cover/request' ? prepareCoverRequest(ctx, body) : p === '/api/cover/options' ? setCoverOptions(ctx, body) : p === '/api/cover/edit' ? editCover(ctx, body) : p === '/api/cover/pick' ? pickCoverChoice(ctx, body) : p === '/api/cover/open' ? uploadOpenCover(ctx, body) : p === '/api/cover/open/picked' ? usePickedCover(ctx, body) : p === '/api/cover/open/remove' ? removeOpenCover(ctx) : null;
         return result ? sendJson(res, 200, result) : sendJson(res, 404, { message: '找不到這個操作' });
       } catch (e) { return sendJson(res, e.status || 400, { message: e.message }); }
     }

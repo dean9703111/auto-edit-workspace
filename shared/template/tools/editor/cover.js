@@ -117,6 +117,10 @@ function renderOpen() {
   if (shot.dataset.src !== src) { shot.innerHTML = o.image ? `<img src="${esc(src)}" alt="影片開頭的封面">` : `<div class="cv-empty">${o.problem ? '還不能決定放哪一張，處理好才能輸出。' : '還沒有封面，影片直接開始。'}</div>`; shot.dataset.src = src; }
   const picked = state.scenes.find((s) => s.id === state.pick)?.name;
   $('openNow').textContent = o.problem ? '' : !o.image ? '' : o.from === 'folder' ? `現在放的是 ${o.file}` : `現在放的是下面選的「${picked}」`;
+  $('openPickedRow').hidden = !picked || !!o.problem || o.from === 'folder';   // 放了自己的圖就用那張
+  $('openPickedText').textContent = `把選定的「${picked}」放到影片開頭`;
+  $('openPicked').checked = o.from === 'studio';
+  $('openPicked').disabled = openBusy;
   $('openUpload').textContent = o.image ? '換一張' : '上傳圖片';
   $('openUpload').disabled = openBusy;
   $('openRemove').hidden = !o.image && !o.problem;
@@ -258,7 +262,8 @@ $('copy').addEventListener('click', async () => {
 });
 $('openUpload').addEventListener('click', () => $('openFile').click());
 $('openFile').addEventListener('change', async (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) await uploadOpen(files).catch((err) => { openMsg = { text: err.message, err: true }; renderOpen(); }); });
-$('openRemove').addEventListener('click', () => openDo('/api/cover/open/remove', {}, (n) => `原本的圖移到 ${n.moved.join('、')}。${n.open.image ? '現在改放下面選的那張；也不要的話再按一次「拿掉」。' : '影片會直接開始。'}`));
+$('openRemove').addEventListener('click', () => openDo('/api/cover/open/remove', {}, (n) => `${n.moved.length ? `原本的圖移到 ${n.moved.join('、')}。` : ''}影片會直接開始。`));
+$('openPicked').addEventListener('change', (e) => { const on = e.target.checked; openDo('/api/cover/open/picked', { on }, () => (on ? `會放到影片開頭。${NEXT}` : '影片會直接開始。')); });
 for (const type of ['dragenter', 'dragover']) $('open').addEventListener(type, (e) => { e.preventDefault(); $('open').classList.add('is-dragover'); });
 $('open').addEventListener('dragleave', (e) => { if (!$('open').contains(e.relatedTarget)) $('open').classList.remove('is-dragover'); });
 $('open').addEventListener('drop', (e) => { e.preventDefault(); $('open').classList.remove('is-dragover'); uploadOpen([...e.dataTransfer.files]).catch((err) => { openMsg = { text: err.message, err: true }; renderOpen(); }); });
@@ -276,7 +281,7 @@ $('list').addEventListener('click', async (e) => {
       apply(next);
     } else {
       apply(await api('/api/cover/pick', { scene: id }));
-      message.set(id, { text: `已選：${state.out}/cover.jpg。${state.open?.from === 'studio' ? '影片開頭也會放這張。' : '影片開頭現在放的是你自己的圖；要換成這張，按最上面的「拿掉」。'}` });
+      message.set(id, { text: `已選：${state.out}/cover.jpg。${state.open?.from === 'studio' ? '影片開頭也換成這張。' : state.open?.from === 'folder' ? '影片開頭放的還是你自己的圖。' : '這是縮圖，不會放進影片；要放的話勾最上面的「放到影片開頭」。'}` });
       renderCard(state.scenes.find((x) => x.id === id));
     }
   } catch (err) { message.set(id, { text: err.message, err: true }); renderCard(s); }

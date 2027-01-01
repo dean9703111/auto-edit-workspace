@@ -2,7 +2,7 @@
 // 秒數、要不要漸隱在 plan.json 的 edit.cover（剪輯台時間軸最前面那一塊「封面」可以改）；沒寫＝停 2.5 秒、漸隱 0.3 秒。
 // 一支影片只有一張生效：
 //   1. projects/<專案>/assets/cover/ 裡的那張圖（自己放的，或在封面台上傳的：上傳就是放進這個資料夾）
-//   2. 資料夾沒有圖：封面台「選這張」選定的 output/cover/cover.jpg
+//   2. 資料夾沒有圖：封面台選定的 output/cover/cover.jpg，而且勾了「放到影片開頭」（cover.json 的 open）。只按「選這張」是縮圖，不放進影片（作者 2027-01-01：「不然怕會搞錯」）
 //   資料夾裡有兩張以上不猜用哪一張：build 停下來（✖），封面台也會說
 //
 //   openCover(project)                      → null（沒有封面）｜{ file, from: 'folder'|'studio' }｜{ problem }
@@ -15,7 +15,8 @@
 //   finalLead(project, outDir)              → output/final.mp4 前面有幾秒封面；不知道＝null
 //   coverLead(project, plan)                → 片頭封面佔幾秒（沒有封面＝0）
 //   putOpenCover(project, bytes, ext)       → 上傳：驗過是圖才換進資料夾，原本的移到 work/cover/replaced/
-//   dropOpenCover(project)                  → 拿掉現在這張（一樣移到 work/cover/replaced/，不刪）
+//   useStudioCover(project, on)             → 勾／取消「把選定的那張放到影片開頭」
+//   dropOpenCover(project)                  → 影片開頭不放封面：資料夾的圖移到 work/cover/replaced/（不刪），選定的那張取消勾選（縮圖還在）
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -42,8 +43,8 @@ export function openCover(project) {
   if (images.length > 1) return { problem: `${COVER_DIR}/ 有 ${images.length} 張圖（${images.join('、')}），影片開頭只能放一張 → 留要用的那一張，其他移到別的地方` };
   if (images.length) return { file: path.join(folderOf(project), images[0]), from: 'folder' };
   if (files.length) return { problem: `${COVER_DIR}/${files[0]} 不能當封面 → 換成 JPG、PNG 或 WebP，或把它移走` };
-  const picked = path.join(coverOut(project), 'cover.jpg');
-  return readCover(project).pick && fs.existsSync(picked) ? { file: picked, from: 'studio' } : null;
+  const picked = path.join(coverOut(project), 'cover.jpg'), { pick, open } = readCover(project);
+  return pick && open === true && fs.existsSync(picked) ? { file: picked, from: 'studio' } : null;
 }
 
 // 片頭封面佔幾秒（沒有封面＝0）：plan.json 的 edit.cover，沒寫用預設
@@ -133,12 +134,12 @@ export function putOpenCover(project, bytes, ext) {
   } finally { fs.rmSync(tmp, { force: true }); }
 }
 
+export function useStudioCover(project, on) {
+  const { open, ...rest } = readCover(project);
+  if (on || open != null) writeCover(project, on ? { ...rest, open: true } : rest);
+}
+
 export function dropOpenCover(project) {
-  const files = filesIn(project);
-  if (files.length) return files.map((f) => setAside(project, path.join(folderOf(project), f)));
-  const cur = openCover(project);
-  if (!cur?.file) return [];
-  const { pick, ...rest } = readCover(project);   // 封面台選定的那張：取消選定，三張成品都還在
-  writeCover(project, rest);
-  return [setAside(project, cur.file)];
+  useStudioCover(project, false);
+  return filesIn(project).map((f) => setAside(project, path.join(folderOf(project), f)));
 }

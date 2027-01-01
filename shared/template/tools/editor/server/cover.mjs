@@ -7,14 +7,15 @@
 //   editCover(ctx, body)             → { scene, cover }：改一張的內容，檢查過了才存、重出那一張
 //   pickCoverChoice(ctx, body)       → { scene }：選定，複製成 output/cover/cover.jpg
 //   uploadOpenCover(ctx, body)       → { image: dataURL }：上傳影片開頭的封面，放進 assets/cover/（125，lib/cover-open.mjs）
-//   removeOpenCover(ctx)             → 影片開頭不放現在這張
+//   usePickedCover(ctx, body)        → { on }：勾／取消「把選定的那張放到影片開頭」
+//   removeOpenCover(ctx)             → 影片開頭不放封面
 //   coverAsset(ctx, name)            → 頁面能讀的圖（三張成品、選定的那張、候選格、影片開頭的封面 open）
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { COVER, coverSource, coverInfo, coverProblems, coverPrompt, readCover, writeCover, pickCover, coverOut, coverDir, coverFile } from '../../lib/cover.mjs';
-import { openCover, putOpenCover, dropOpenCover } from '../../lib/cover-open.mjs';
+import { openCover, putOpenCover, dropOpenCover, useStudioCover } from '../../lib/cover-open.mjs';
 
 const TOOLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -127,6 +128,12 @@ export function uploadOpenCover(ctx, body) {
   const bytes = Buffer.from(m[2], 'base64');
   if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw fail('圖片請小於 12 MB。');
   putOpenCover(ctx.P.project, bytes, m[1] === 'jpeg' ? 'jpg' : m[1]);
+  return coverState(ctx);
+}
+export function usePickedCover(ctx, body) {
+  const P = ctx.P, on = body?.on === true;
+  if (on && !(readCover(P.project).pick && fs.existsSync(path.join(coverOut(P.project), 'cover.jpg')))) throw fail('還沒有選定的封面，先在下面按「選這張」。', 409);
+  useStudioCover(P.project, on);
   return coverState(ctx);
 }
 export function removeOpenCover(ctx) {
